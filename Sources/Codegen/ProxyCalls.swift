@@ -114,7 +114,7 @@ func proxyCallTable(of classFile: ClassFile, context: CodegenContext) -> (symbol
         // instead of going through the handler.
         let ref = MethodRef(className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
         if method.accessFlags & 0x0400 == 0, method.code != nil,
-            context.compiledMethods?.contains(ref) ?? true
+            context.isCompiled(ref) ?? true
         {
             entries.append("{ i64, ptr } { i64 \(slot), ptr @\(mangleMethod(className: classFile.thisClass, name: method.name, descriptor: method.descriptor)) }")
             continue

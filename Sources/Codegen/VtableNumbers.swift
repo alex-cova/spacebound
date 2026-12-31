@@ -69,7 +69,7 @@ public func sharedVtableNumbers(
     let base = next
 
     var groups: [[String]] = []
-    for (name, classFile) in hierarchy.classes.sorted(by: { $0.key < $1.key }) {
+    for (name, classFile) in hierarchy.classes.all.sorted(by: { $0.key < $1.key }) {
         groups.append(dispatchedSignatures(of: name, hierarchy: hierarchy).map { "\($0.name)\n\($0.descriptor)" })
         for method in classFile.methods {
             for insn in method.code?.instructions ?? [] where insn.opcode == .invokedynamic {
@@ -123,7 +123,7 @@ public func sharedVtableNumbers(
 extension CodegenContext {
     /// The entry that a call of a method reads, which `owner` declares.
     func vtableIndex(ofMethodIn owner: String, name: String, descriptor: String) -> Int? {
-        vtableIndex["\(slotName(ofMethodIn: owner, name: name, descriptor: descriptor))\n\(descriptor)"]
+        slotNumber(name: slotName(ofMethodIn: owner, name: name, descriptor: descriptor), descriptor: descriptor)
     }
 
     /// The name in the signature of that entry.
@@ -132,7 +132,7 @@ extension CodegenContext {
             isPackagePrivate(method)
         {
             let slot = packageSlotName(of: owner, method: name)
-            if vtableIndex["\(slot)\n\(descriptor)"] != nil { return slot }
+            if slotNumber(name: slot, descriptor: descriptor) != nil { return slot }
         }
         return name
     }
@@ -187,16 +187,17 @@ extension CodegenContext {
     ) -> [String] {
         var entries: [Int: String] = [:]
         for (name, descriptor) in signatures {
-            guard let number = vtableIndex["\(name)\n\(descriptor)"], entries[number] == nil else { continue }
+            guard let number = slotNumber(name: name, descriptor: descriptor), entries[number] == nil else { continue }
             entries[number] = implementation(name, descriptor) ?? "@spacebound_trap_abstract"
         }
         for key in universalSignatures {
-            guard let number = vtableIndex[key], entries[number] == nil else { continue }
             let parts = key.split(separator: "\n")
+            guard let number = slotNumber(name: String(parts[0]), descriptor: String(parts[1])), entries[number] == nil
+            else { continue }
             entries[number] =
                 implementation(String(parts[0]), String(parts[1])) ?? "@spacebound_trap_abstract"
         }
-        let count = sharesVtableNumbers ? (entries.keys.max() ?? -1) + 1 : vtableSlots.count
+        let count = sharesVtableNumbers ? (entries.keys.max() ?? -1) + 1 : slotCount
         return (0..<count).map { "ptr \(entries[$0] ?? "@spacebound_trap_abstract")" }
     }
 }

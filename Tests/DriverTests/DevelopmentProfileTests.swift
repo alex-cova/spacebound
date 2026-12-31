@@ -294,7 +294,12 @@ struct DevelopmentProfileTests {
         _ = try build()
         try Self.readerClass().write(to: reader)
         let undone = try build()
-        #expect((undone["changed_modules"] as? [String] ?? []).contains("Reader"))
+        // The object of the first build is right again, as Holder has the
+        // layout that it had then.
+        #expect(!(undone["changed_modules"] as? [String] ?? []).contains("Reader"))
+        #expect(try Self.run(output.path, []).output == "3\n")
+        let verified = try build(["--verify-module-index"])
+        #expect(verified["modules_regenerated"] as? Int == 3)
         #expect(try Self.run(output.path, []).output == "3\n")
     }
 

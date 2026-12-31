@@ -79,11 +79,10 @@ func threadDefault(of className: String, name: String, descriptor: String, hiera
     return threadFunction(name: name, descriptor: descriptor)
 }
 
-/// Whether a class of the program has its own version of a method of `Thread`,
-/// so that the receiver decides.
-func isOverriddenThreadMethod(name: String, descriptor: String, hierarchy: ClassHierarchy) -> Bool {
+/// `CodegenContext.isOverriddenThreadMethod`, which records that it was asked.
+func hasThreadOverride(name: String, descriptor: String, hierarchy: ClassHierarchy) -> Bool {
     name != "<init>" && threadFunction(name: name, descriptor: descriptor) != nil
-        && hierarchy.classes.contains { className, file in
+        && hierarchy.classes.all.contains { className, file in
             file.superClass != nil
                 && file.methods.contains { $0.name == name && $0.descriptor == descriptor && $0.accessFlags & 0x0008 == 0 }
                 && extendsThread(className, hierarchy: hierarchy)

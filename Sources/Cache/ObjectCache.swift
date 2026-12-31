@@ -165,7 +165,9 @@ public struct ObjectCache: Sendable {
         return digest.finalize()
     }
 
-    private func usagePath() -> String { objects + "/.usage" }
+    /// About how many bytes `prune` counts. The name changes with what that
+    /// is, so that a marker of less is not taken for one of it all.
+    private func usagePath() -> String { objects + "/.usage-all" }
 
     private func readUsage() -> Int64? {
         let fd = open(usagePath(), O_RDONLY)
@@ -179,7 +181,8 @@ public struct ObjectCache: Sendable {
         return Int64(text)
     }
 
-    private func adjustUsage(by delta: Int64) {
+    /// Count bytes that something else wrote into the directory.
+    public func adjustUsage(by delta: Int64) {
         let fd = open(usagePath(), O_RDWR)
         guard fd >= 0 else { return }
         defer { close(fd) }
@@ -230,12 +233,28 @@ public struct ObjectCache: Sendable {
         where now.timeIntervalSince(record.used) > 30 * 24 * 3600 {
             try? FileManager.default.removeItem(at: record.url)
         }
-        // An object's digest goes with it.
-        let entries = files(in: "objects").filter {
-            $0.url.pathExtension != "sha256"
-                && $0.url.lastPathComponent != ".usage"
-                && !$0.url.lastPathComponent.hasPrefix(".usage-")
-        } + files(in: "module-index")
+        // An object's digest goes with it, and a summary of reachability with
+        // the files of the same name that add to it.
+        typealias Entry = (urls: [URL], size: Int, used: Date)
+        let objectEntries: [Entry] = files(in: "objects").filter {
+            $0.url.pathExtension != "sha256" && !$0.url.lastPathComponent.hasPrefix(".usage")
+        }.map { file in
+            let digest = file.url.pathExtension == "o"
+                ? [file.url.deletingPathExtension().appendingPathExtension("sha256")] : []
+            return ([file.url] + digest, file.size, file.used)
+        }
+        var summaries: [String: Entry] = [:]
+        for file in files(in: "reachability") {
+            let name = file.url.lastPathComponent.prefix { $0 != "." }
+            let key = file.url.deletingLastPathComponent().path + "/" + name
+            var entry = summaries[key] ?? ([], 0, .distantPast)
+            entry.urls.append(file.url)
+            entry.size += file.size
+            entry.used = max(entry.used, file.used)
+            summaries[key] = entry
+        }
+        let entries = objectEntries + summaries.values
+            + (files(in: "module-index") + files(in: "layout")).map { ([$0.url], $0.size, $0.used) }
         var size = entries.reduce(0) { $0 + $1.size }
         guard size > limit else {
             writeUsage(Int64(size))
@@ -244,10 +263,7 @@ public struct ObjectCache: Sendable {
         // Some room, so that the next build does not have to do this again.
         for entry in entries.sorted(by: { $0.used < $1.used }) {
             if size <= limit / 5 * 4 || now.timeIntervalSince(entry.used) < 3600 { break }
-            try? FileManager.default.removeItem(at: entry.url)
-            if entry.url.pathExtension == "o" {
-                unlink(entry.url.deletingPathExtension().appendingPathExtension("sha256").path)
-            }
+            for url in entry.urls { unlink(url.path) }
             size -= entry.size
         }
         writeUsage(Int64(size))

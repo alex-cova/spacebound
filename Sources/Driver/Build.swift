@@ -418,8 +418,11 @@ public func runBuild(_ request: BuildRequest) throws {
             return
         }
         let url = BuildRecord.url(cacheDir: cacheDir, output: request.output)
-        // `--emit-ir` asks for the files, which only a build writes.
-        if request.emitIR == nil, let record = BuildRecord.load(url), record.fingerprint == wanted,
+        // `--emit-ir` asks for the files, which only a build writes, and the
+        // checks of the caches have nothing to check without one.
+        let verifies = request.verifyModuleIndex || request.verifyReachability
+            || ProcessInfo.processInfo.environment["SPACEBOUND_VERIFY_MODULE_INDEX"] != nil
+        if request.emitIR == nil, !verifies, let record = BuildRecord.load(url), record.fingerprint == wanted,
             record.output == outputIdentity(request, toolchain: toolchain),
             let stats = try? record.repeatedStats(
                 seconds: Date().timeIntervalSince(started),
@@ -1393,6 +1396,7 @@ private func buildExecutable(
     var objectMisses = 0
     var supportObjectMisses = 0
     var missReasonCounts: [String: Int] = [:]
+    var missFacts: [String: String] = [:]
     var resourcesBytes = 0
     var objectsCompiled = 0
     var changedModules: [String] = []
@@ -1502,6 +1506,7 @@ private func buildExecutable(
             "changed_modules": changedModules,
             "objects_compiled": objectsCompiled,
             "module_miss_reasons": missReasonCounts,
+            "module_miss_facts": missFacts,
             "stack_objects_placed": stackObjectsPlaced,
             "stack_objects_methods": stackObjectsMethods,
             "input_bytes": inputBytes,
@@ -1870,10 +1875,9 @@ private func buildExecutable(
     let moduleIndex: ModuleObjectIndex? = (request.inventory == .full && request.generatedInput == nil)
         ? ModuleObjectIndex(
             cacheDir: request.cacheDir, compiler: compiler, codegen: codegenContext,
-            modules: moduleNames.map { ($0, (byClass[$0] ?? []).map(\.method), unsupportedMethods[$0] ?? []) }, slots: sharedSlots,
-            reflected: reflectedClasses, reflection: request.reflection, missingMode: request.missingClasses,
-            requirements: reachability.reflection,
-            indexedNames: universe.lazyCatalog?.indexedBinaryNames() ?? [],
+            modules: moduleNames.map { ($0, (byClass[$0] ?? []).map(\.method), unsupportedMethods[$0] ?? []) },
+            program: [mainBinaryName, request.swiftLibrary == nil ? "program" : "library"],
+            reflection: request.reflection, missingMode: request.missingClasses,
             libraryDigests: libraryDigests, digests: request.digests)
         : nil
     moduleIndexSeconds = Date().timeIntervalSince(moduleIndexStarted)
@@ -1893,7 +1897,7 @@ private func buildExecutable(
         var diagnostics: [UnsupportedDiagnostic] = []
         var viaJavaIR = 0
         var javaIRFallbacks = 0
-        var dependencies: [String]?
+        var facts: Set<Fact>?
         var inlines = 0
         var oURL: URL
     }
@@ -1954,17 +1958,20 @@ private func buildExecutable(
         let text: [UInt8]
         var consulted: Set<String> = []
         var layouts: Set<String> = []
+        // What the module reads of the rest of the program.
+        let reads = FactRecorder()
+        let moduleContext = inliningContext.recording(reads)
         if methods.isEmpty, unsupported.isEmpty {
             do {
                 (text, layouts, result.reflectionMetadataBytes) = try generateMetadataModule(
-                    allClasses[className]!, context: inliningContext)
+                    allClasses[className]!, context: moduleContext)
             } catch let error as UnsupportedDiagnostic {
                 result.diagnostics = [error]
                 return result
             }
         } else {
             let generated = generateModuleLenient(
-                allClasses[className]!, methods: methods, unsupported: unsupported, context: inliningContext)
+                allClasses[className]!, methods: methods, unsupported: unsupported, context: moduleContext)
             (text, result.diagnostics, result.viaJavaIR) = (generated.module, generated.diagnostics, generated.viaJavaIR)
             result.javaIRFallbacks = generated.javaIRFallbacks
             consulted = generated.consultedInlines
@@ -1986,11 +1993,8 @@ private func buildExecutable(
             throw BuildError.io(
                 "module-index check failed for \(dotted(className)): reused object would differ")
         }
-        // Field offsets and object sizes are numbers in the code, so the
-        // classes they come from are dependencies that no symbol shows.
-        result.dependencies = moduleIndex.map { index in
-            index.dependencies(in: text) + consulted.map(ModuleObjectIndex.inlineDependency)
-                + index.classDependencies(layouts)
+        if moduleIndex != nil {
+            result.facts = reads.facts.union(consulted.map(Fact.inline)).union(layouts.map(Fact.type))
         }
         result.inlines = consulted.count { inliningContext.inlineBodies[$0]?.isEmpty == false }
         if let cachedURL = compiler.cachedObjectURL(digest: result.digest) {
@@ -2162,9 +2166,9 @@ private func buildExecutable(
             pipelineOverlapSeconds = max(0, overlapEnd.timeIntervalSince(overlapStart))
         }
         if irCacheHits < modules.count {
-            var updates: [String: (digest: String, dependencies: [String])] = [:]
+            var updates: [String: (digest: String, facts: Set<Fact>)] = [:]
             for module in modules where !module.skippedIR {
-                updates[module.className] = (module.digest, module.dependencies ?? [])
+                updates[module.className] = (module.digest, module.facts ?? [])
             }
             moduleIndex?.store(updates: updates)
         }
@@ -2200,6 +2204,7 @@ private func buildExecutable(
                 reason = "forced regeneration (--verify-module-index)"
             } else if let miss = moduleIndex.missReasons[module.className] {
                 reason = miss.rawValue
+                if let fact = moduleIndex.missFacts[module.className] { missFacts[module.className] = fact }
             } else if moduleIndex.objects[module.className] != nil {
                 reason = "cached object missing, unreadable or damaged"
             } else {
@@ -2209,7 +2214,9 @@ private func buildExecutable(
         }
     }
     // A few large builds a day would fill a disk in the end.
-    if cacheMisses >= 100 { objectCache?.prune() }
+    let summaryBytes = reachCache?.store?.fullBytesWritten ?? 0
+    if summaryBytes > 0 { objectCache?.adjustUsage(by: Int64(summaryBytes)) }
+    if cacheMisses >= 100 || summaryBytes > 0 { objectCache?.prune() }
     let clangSeconds = backendSpanSeconds
 
     // Link to a temp path, then rename over the output. Library archives

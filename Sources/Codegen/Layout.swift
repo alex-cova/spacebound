@@ -1861,6 +1861,7 @@ final class CodegenMemo: @unchecked Sendable {
 func cachedInstanceLayout(
     of className: String, hierarchy: ClassHierarchy, context: MethodContext, memo: CodegenMemo
 ) throws -> (fields: [String: FieldLayout], size: Int) {
+    hierarchy.classes.note(className)
     if let cached = memo.layout(of: className) { return (cached.fields, cached.size) }
     let value = try instanceLayout(of: className, hierarchy: hierarchy, context: context)
     memo.storeLayout(of: className, CodegenMemo.LayoutValue(fields: value.fields, size: value.size))
@@ -1947,6 +1948,7 @@ public func referenceOffsets(of className: String, hierarchy: ClassHierarchy) ->
 func referenceOffsets(
     of className: String, hierarchy: ClassHierarchy, memo: CodegenMemo?
 ) -> [Int]? {
+    hierarchy.classes.note(className)
     if let memo {
         let cached = memo.referenceOffsets(of: className)
         if cached.found { return cached.value }
@@ -1994,6 +1996,7 @@ let softReferenceFlag = 0x4000_0000
 func weakReferenceOffsets(
     of className: String, hierarchy: ClassHierarchy, memo: CodegenMemo? = nil
 ) -> (referent: Int, queue: Int, soft: Bool)? {
+    hierarchy.classes.note(className)
     if let memo {
         let cached = memo.weakOffsets(of: className)
         if cached.found { return cached.value }

@@ -202,203 +202,6 @@ struct MemoryType: Equatable {
     }
 }
 
-// MARK: - Context
-
-/// Everything the emitter needs beyond one class: hierarchy for field
-/// resolution, the set of loaded classes that define `<clinit>`, and the
-/// LLVM target triple recorded in every module.
-public struct CodegenContext: Sendable {
-    public let hierarchy: ClassHierarchy
-    /// The driver finds them once it has the rest of the context.
-    public var stackObjects = StackObjects(places: [:], into: [:])
-    public let clinits: Set<String>
-    /// For classes of this unit, the interfaces whose initializers run before
-    /// their own; see `initializedInterfaces`. A class that has some and no
-    /// initializer is in `clinits` as well.
-    let interfaceClinits: [String: [String]]
-    public let targetTriple: String
-    /// The sorted (name, descriptor) of every non-static, non-private
-    /// instance method in loaded code.
-    public let vtableSlots: [(name: String, descriptor: String)]
-    /// `name\ndescriptor` → slot. Built once so virtual calls do not scan
-    /// the slot table linearly (a full JDK probe would otherwise be quadratic).
-    let vtableIndex: [String: Int]
-    /// Whether signatures that no class has both of share a number.
-    let sharesVtableNumbers: Bool
-    /// Classes implemented by precompiled archives. Direct calls to their
-    /// methods resolve to archive symbols; their bodies are never compiled
-    /// here, so `code == nil` is expected, not missing.
-    public let libs: Set<String>
-    /// Library method declarations whose bodies are not present in any
-    /// archive; vtable entries for them trap rather than reference a
-    /// missing symbol.
-    public let uncompiledLibraryMethods: Set<MethodRef>
-    /// Invokes a constant-format proof excluded. A taken edge throws.
-    /// Inventory passes an empty set so a probe still reports the real blocker.
-    public let deadInvokes: Set<DeadInvoke>
-    /// Enum types compiled into the image (closed-image enum registration).
-    public let enumClasses: Set<String>
-    /// Bodies compiled in this unit. Nil means every loaded method with
-    /// code is compiled. Vtables only reference compiled bodies.
-    public let compiledMethods: Set<MethodRef>?
-    /// Methods of the JDK without code that calls through a table reach.
-    public let hookedTargets: Set<MethodRef>
-    /// The methods that the program reaches without its expressions. Another
-    /// one that Spacebound cannot compile throws when it is called. Nil if
-    /// that fails the build for all of them.
-    public let requiredMethods: Set<MethodRef>?
-    /// Whether reflection can call a method without looking for one that
-    /// overrides it.
-    var callsExactly: Bool { compiledMethods?.contains(exactCallMethod) ?? true }
-    /// Hide every externally linked symbol this module defines, so a library
-    /// can localize its implementation without rewriting the object's symbol
-    /// table. Public C entry points are defined in the launcher instead.
-    public let hidesInternalSymbols: Bool
-    /// Whether the program asks for the classes of a nest.
-    var nestNames: Bool {
-        compiledMethods?.contains { $0.className == "java/lang/ClassMethods" && $0.name == "getNestMembers" } ?? true
-    }
-    /// Whether the program has a `CallClass`.
-    public var hasCallClasses: Bool { compiledMethods?.contains { CallClass.contains($0.className) } == true }
-
-    /// Whether the program has a `MemberClass`.
-    public var hasMemberClasses: Bool { hierarchy.classes.keys.contains(where: MemberClass.contains) }
-    /// Admitted OpenJDK classes, and those of AspectJ, whose `assert`
-    /// statements compile as disabled (`-ea` is never honored, matching the JVM default). Every
-    /// other class with assert statements is still rejected, because a
-    /// silent pass would contradict `-ea` expectations. The driver only
-    /// lists classes whose `<clinit>` it also enqueues, so
-    /// `$assertionsDisabled` is guaranteed true at run time.
-    public let assertionsAsDisabled: Set<String>
-    /// Every OpenJDK class admitted into this build (default slice,
-    /// `--admit`, and hierarchy shells). Class-level sweeps that exist to
-    /// fail fast on unreached members skip these: reached members still hit
-    /// the method-level diagnostics.
-    public let admittedClasses: Set<String>
-    /// Whether reflection reaches the members of a class: emit accessors for
-    /// them. Minimal mode has none, and leaves images unchanged.
-    public let isReflected: @Sendable (String) -> Bool
-    /// The methods that expressions may call, on these classes of the JDK.
-    public let expressionMethods: Set<String>
-    public let expressionClasses: Set<String>
-    /// Whether the program makes dynamic proxies.
-    public let makesProxies: Bool
-    /// Functional interfaces whose proxy calls the library emits for Swift
-    /// closures.
-    public let callbackInterfaces: Set<String>
-    /// Classes nothing provides, when the build lowers them to run-time errors.
-    public let missingClasses: MissingClasses
-    /// Contents of the `jdkDataFiles` that classes of this build read, by path.
-    public let jdkData: [String: [UInt8]]
-    /// Whether the program records which methods ran; see `emitCoverage`.
-    public let recordsCoverage: Bool
-    /// Whether methods that the optimizer's IR covers are compiled through it.
-    public let usesJavaIR: Bool
-    /// Whether the inputs supply a `java.net.spi.InetAddressResolverProvider`.
-    /// Then `InetAddress.resolver()` runs the JDK's ServiceLoader path instead
-    /// of the built-in resolver hook.
-    public let hasHostResolverProvider: Bool
-    /// Whether reflection tables are kept only for classes reflection can
-    /// reach (`--reflection=app`). Other classes still register their class
-    /// modifiers and nesting but carry no member or annotation tables.
-    public let reflectionTablesForReflectedOnly: Bool
-    /// What subclasses override, or nil where classes outside this build can.
-    let overrides: OverrideIndex?
-    /// See `Inlining.bodies`. Empty without cross-class inlining.
-    public var inlineBodies: [String: String] = [:]
-    /// The methods of `inlineBodies` that start with an entry check.
-    public var entryChecked: Set<String> = []
-    /// Shared memo for layouts and other pure derivations within this build.
-    let memo = CodegenMemo()
-
-    public init(
-        hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
-        vtableSlots: [(name: String, descriptor: String)] = [],
-        sharedVtableNumbers: [String: Int]? = nil,
-        libs: Set<String> = [],
-        uncompiledLibraryMethods: Set<MethodRef> = [],
-        deadInvokes: Set<DeadInvoke> = [],
-        enumClasses: Set<String> = [],
-        compiledMethods: Set<MethodRef>? = nil,
-        hookedTargets: Set<MethodRef> = [],
-        requiredMethods: Set<MethodRef>? = nil,
-        assertionsAsDisabled: Set<String> = [],
-        admittedClasses: Set<String> = [],
-        isReflected: @escaping @Sendable (String) -> Bool = { _ in false },
-        expressionMethods: Set<String> = [],
-        expressionClasses: Set<String> = [],
-        makesProxies: Bool = false,
-        callbackInterfaces: Set<String> = [],
-        missingClasses: MissingClasses = .none,
-        jdkData: [String: [UInt8]] = [:],
-        recordsCoverage: Bool = false,
-        hasHostResolverProvider: Bool = false,
-        reflectionTablesForReflectedOnly: Bool = false,
-        usesJavaIR: Bool = false,
-        hidesInternalSymbols: Bool = false,
-        isClosedProgram: Bool = true
-    ) {
-        self.hidesInternalSymbols = hidesInternalSymbols
-        self.usesJavaIR = usesJavaIR
-        self.recordsCoverage = recordsCoverage
-        self.hasHostResolverProvider = hasHostResolverProvider
-        self.reflectionTablesForReflectedOnly = reflectionTablesForReflectedOnly
-        self.jdkData = jdkData
-        self.missingClasses = missingClasses
-        self.hierarchy = hierarchy
-        var interfaceClinits: [String: [String]] = [:]
-        // Few interfaces have constants to compute and methods with a body.
-        if clinits.contains(where: { hierarchy.isInterface($0) }) {
-            for name in hierarchy.classes.keys where !libs.contains(name) {
-                let interfaces = hierarchy.initializedInterfaces(of: name).filter(clinits.contains)
-                if !interfaces.isEmpty { interfaceClinits[name] = interfaces }
-            }
-        }
-        self.interfaceClinits = interfaceClinits
-        self.clinits = clinits.union(interfaceClinits.keys)
-        self.targetTriple = targetTriple
-        self.vtableSlots = vtableSlots
-        self.enumClasses = enumClasses
-        self.compiledMethods = compiledMethods
-        self.hookedTargets = hookedTargets
-        self.requiredMethods = requiredMethods
-        self.assertionsAsDisabled = assertionsAsDisabled
-        self.admittedClasses = admittedClasses
-        self.isReflected = isReflected
-        self.expressionMethods = expressionMethods
-        self.expressionClasses = expressionClasses
-        self.makesProxies = makesProxies
-        self.callbackInterfaces = callbackInterfaces
-        sharesVtableNumbers = sharedVtableNumbers != nil
-        if let sharedVtableNumbers {
-            self.vtableIndex = sharedVtableNumbers
-        } else {
-            var index: [String: Int] = [:]
-            index.reserveCapacity(vtableSlots.count)
-            for (i, slot) in vtableSlots.enumerated() {
-                index["\(slot.name)\n\(slot.descriptor)"] = i
-            }
-            self.vtableIndex = index
-        }
-        self.libs = libs
-        self.uncompiledLibraryMethods = uncompiledLibraryMethods
-        self.deadInvokes = deadInvokes
-        // A library is compiled before the program that uses it, which may
-        // override any method that the library calls.
-        if isClosedProgram, let compiledMethods, libs.isEmpty {
-            overrides = OverrideIndex(hierarchy: hierarchy) { owner, method in
-                compiledMethods.contains(MethodRef(className: owner, name: method.name, descriptor: method.descriptor))
-            }
-        } else {
-            overrides = nil
-        }
-    }
-}
-
-public func vtableIndex(of name: String, descriptor: String, in context: CodegenContext) -> Int? {
-    context.vtableIndex["\(name)\n\(descriptor)"]
-}
-
 /// Runtime function that answers a call on a built-in receiver. Built-in
 /// classes have no vtable. It takes the same arguments as the Java method.
 func builtinReceiverFunction(name: String, descriptor: String) -> String? {
@@ -488,7 +291,7 @@ public func initGuardClass(for cls: String, context: CodegenContext) -> String? 
     var current: String? = cls
     // The runtime has `Thread`, which needs no initializer.
     while let name = current, name != threadOwner {
-        if context.clinits.contains(name) { return name }
+        if context.hasClinit(name) { return name }
         current = context.hierarchy.classes[name]?.superClass
     }
     return nil
@@ -798,8 +601,8 @@ struct ModuleGen {
 
     mutating func runLenient() -> (module: [UInt8], diagnostics: [UnsupportedDiagnostic]) {
         if let message = betaSubsetClassRejection(
-            classFile, assertionsAsDisabled: context.assertionsAsDisabled,
-            admittedClasses: context.admittedClasses)
+            classFile, assertionsAsDisabled: context.assertionsAsDisabled(in: classFile.thisClass),
+            admittedClasses: context.admittedClasses(in: classFile.thisClass))
         {
             return ([], [UnsupportedDiagnostic(
                 context: MethodContext(
@@ -913,7 +716,7 @@ struct ModuleGen {
                     emitted.append(symbol + StackObjects.intoSuffix)
                 }
             } catch let error as UnsupportedDiagnostic {
-                if context.requiredMethods?.contains(MethodRef(
+                if context.isRequired(MethodRef(
                     className: classFile.thisClass, name: method.name, descriptor: method.descriptor)) == false
                 {
                     unsupported.append(method)
@@ -993,7 +796,7 @@ struct ModuleGen {
             reflectionMetadataBytes += reflectionTableBytes(line)
             emit(line)
         }
-        if context.clinits.contains(classFile.thisClass) {
+        if context.hasClinit(classFile.thisClass) {
             emitGuard()
         }
         emitLambdaArtifacts(lambdas)
@@ -1089,8 +892,8 @@ struct ModuleGen {
         // skip them; application classes stay strict.
         if !isJDKClass,
             let message = betaSubsetClassRejection(
-                classFile, assertionsAsDisabled: context.assertionsAsDisabled,
-                admittedClasses: context.admittedClasses)
+                classFile, assertionsAsDisabled: context.assertionsAsDisabled(in: classFile.thisClass),
+                admittedClasses: context.admittedClasses(in: classFile.thisClass))
         {
             throw UnsupportedDiagnostic(
                 context: MethodContext(
@@ -1107,7 +910,7 @@ struct ModuleGen {
         var metaStringStaticInits: [(global: String, value: [UInt8])] = []
         // The guard lives in no other module for a metadata-only class, so
         // define it here when one exists; its clinit traps as omitted.
-        let metaDefinesGuard = context.clinits.contains(classFile.thisClass)
+        let metaDefinesGuard = context.hasClinit(classFile.thisClass)
         defineReflectedStatics(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
         // Interfaces and classes without bodies still have methods that others
         // implement or a proxy answers.
@@ -1325,8 +1128,7 @@ struct ModuleGen {
         if className == classFile.thisClass {
             return methods.contains { $0.method.name == name && $0.method.descriptor == descriptor }
         }
-        guard let compiled = context.compiledMethods else { return true }
-        return compiled.contains(MethodRef(className: className, name: name, descriptor: descriptor))
+        return context.isCompiled(MethodRef(className: className, name: name, descriptor: descriptor)) ?? true
     }
 
     mutating func compiledReference(toMethodOn cls: String, name: String, descriptor: String) -> String {
@@ -1540,7 +1342,7 @@ struct ModuleGen {
         let stem = mangleComponent(classFile.thisClass)
         var enumConstLabels: [(label: String, len: Int, global: String, ord: Int)] = []
         let enumInit = isEnumClass(classFile.thisClass, hierarchy: context.hierarchy)
-            && context.clinits.contains(classFile.thisClass)
+            && context.hasClinit(classFile.thisClass)
         // Without a compiled `<clinit>` the constants never exist, and this
         // module does not define their globals. The guard then traps.
         if enumInit, methods.contains(where: { $0.method.name == "<clinit>" }) {
@@ -1569,7 +1371,7 @@ struct ModuleGen {
         // up: static String ConstantValue fields and singleton lambda objects.
         let singletonLambdas = lambdaArrays.filter { $0.singleton != nil }
         let needsEnumBind = enumInit || methods.contains(where: { $0.method.name == "<clinit>" })
-            || context.interfaceClinits[classFile.thisClass] != nil
+            || context.interfaceClinits(of: classFile.thisClass) != nil
             || classFile.methods.contains(where: { $0.name == "<clinit>" })
         let hasEagerInit = !stringStaticInits.isEmpty || !singletonLambdas.isEmpty
             || needsEnumBind || !enumConstLabels.isEmpty
@@ -1578,7 +1380,7 @@ struct ModuleGen {
             emit("define internal void @\(initFn)() \(LineTable.caller) {")
             emit("entry:")
             if enumInit || methods.contains(where: { $0.method.name == "<clinit>" })
-                || context.interfaceClinits[classFile.thisClass] != nil
+                || context.interfaceClinits(of: classFile.thisClass) != nil
             {
                 emit(
                     "  call void @spacebound_enum_bind_init(ptr @\(meta), ptr @\(mangleGuard(className: classFile.thisClass)))"
@@ -1746,7 +1548,7 @@ struct ModuleGen {
         let superGuard = context.hierarchy.classes[cls]?.superClass.flatMap {
             initGuardClass(for: $0, context: context)
         }
-        let guards = (superGuard.map { [$0] } ?? []) + (context.interfaceClinits[cls] ?? [])
+        let guards = (superGuard.map { [$0] } ?? []) + (context.interfaceClinits(of: cls) ?? [])
         // Declares and string constants are already out; emit our own.
         let nameLabel = ".clinit.name"
         emit("@\(nameLabel) = private unnamed_addr constant [\(Array(cls.utf8).count + 1) x i8] c\"\(llvmEscape(cls))\\00\"")
@@ -1968,7 +1770,7 @@ struct MethodEmitter {
                 return
             }
             visit(context.hierarchy.classes[cls]?.superClass)
-            (context.interfaceClinits[cls] ?? []).forEach(visit)
+            (context.interfaceClinits(of: cls) ?? []).forEach(visit)
         }
         if method.name == "<clinit>" {
             visit(classFile.thisClass)
@@ -4785,7 +4587,7 @@ struct MethodEmitter {
         // A constant format string or expression never takes this edge. Throw instead of
         // compiling the callee. This runs before the intrinsic short-circuit
         // so a suppressed `lineSeparator` does not execute either.
-        if let conversion = context.deadInvokes.conversion(
+        if let conversion = context.deadConversion(
             caller: MethodRef(
                 className: methodContext.className, name: methodContext.methodName,
                 descriptor: methodContext.descriptor),
@@ -4807,7 +4609,7 @@ struct MethodEmitter {
         // Intrinsics first (JDK methods with runtime implementations).
         let hookOwner = self.hookOwner(of: insn.opcode, owner: owner, name: name, descriptor: descriptor)
         if insn.opcode == .invokevirtual, hookOwner == threadOwner,
-            isOverriddenThreadMethod(name: name, descriptor: descriptor, hierarchy: context.hierarchy)
+            context.isOverriddenThreadMethod(name: name, descriptor: descriptor)
         {
             try emitThreadCall(insn: insn, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
             return
@@ -12900,7 +12702,7 @@ extension ModuleGen {
     var keepsReflectionTables: Bool {
         guard context.reflectionTablesForReflectedOnly else { return true }
         return context.isReflected(classFile.thisClass)
-            || context.expressionClasses.contains(classFile.thisClass)
+            || context.isExpressionClass(classFile.thisClass)
             || MemberClass.contains(classFile.thisClass)
             || classFile.accessFlags & 0x2000 != 0
     }

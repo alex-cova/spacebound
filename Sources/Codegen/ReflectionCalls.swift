@@ -31,7 +31,7 @@ extension ModuleGen {
     /// Whether reflection can call a member of this class.
     private var isCalledByReflection: Bool {
         guard keepsReflectionTables else { return false }
-        guard context.isReflected(classFile.thisClass) || context.expressionClasses.contains(classFile.thisClass)
+        guard context.isReflected(classFile.thisClass) || context.isExpressionClass(classFile.thisClass)
             || isRecordClassFile, !MemberClass.contains(classFile.thisClass)
         else { return false }
         return classFile.methods.contains { $0.name != "<clinit>" }
@@ -72,7 +72,7 @@ extension ModuleGen {
         // A method that the runtime implements, if expressions may call it.
         let caller = CallClass.method(calling: method, of: cls)
         let callClass = CallClass.prefix + cls
-        if context.compiledMethods?.contains(
+        if context.isCompiled(
             MethodRef(className: callClass, name: caller.name, descriptor: caller.descriptor)) == true,
             let parsed = try? parseMethodDescriptor(caller.descriptor)
         {

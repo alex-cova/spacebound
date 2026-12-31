@@ -198,14 +198,34 @@ let builtinClassTable: [String: BuiltinClassInfo] = {
 /// external (the JDK, unloaded libraries): assignability through an
 /// external class degrades to identity-or-Object, which stays sound.
 public struct ClassHierarchy: Sendable {
-    public private(set) var classes: [String: ClassFile]
+    public private(set) var classes: ClassTable
 
     public init(classes: [String: ClassFile] = [:]) {
-        self.classes = classes
+        self.classes = ClassTable(classes)
     }
 
     public mutating func add(_ classFile: ClassFile) {
-        classes[classFile.thisClass] = classFile
+        classes.files[classFile.thisClass] = classFile
+    }
+
+    /// Where lookups are noted, if anywhere.
+    var recorder: FactRecorder? {
+        get { classes.recorder }
+        set { classes.recorder = newValue }
+    }
+
+    /// The same hierarchy, which records nothing.
+    public var unrecorded: ClassHierarchy {
+        var copy = self
+        copy.classes.recorder = nil
+        return copy
+    }
+
+    /// The same hierarchy, which notes in `reads` every class that is looked up.
+    public func recording(_ reads: FactRecorder) -> ClassHierarchy {
+        var copy = self
+        copy.classes.recorder = reads
+        return copy
     }
 
     public func isLoaded(_ name: String) -> Bool {

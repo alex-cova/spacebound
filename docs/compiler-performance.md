@@ -344,3 +344,42 @@ On `fixtures/phase8` (a small program) a build after editing one method body
 regenerates one of 27 modules and reuses the other 26; `--verify-module-index`
 regenerates all 27 and matches. The object files of `LangCore` are
 byte-identical after PRs 1, 2 and 4.
+
+## Invalidation by recorded facts (2026-12-31)
+
+`fixtures/core` `LangCore` (486 modules), release compiler, JDK 21, 18 cores,
+`-O0`; medians of five runs, `HEAD` (`c945ada`) against the working tree.
+
+| Build | Before | After |
+|---|---:|---:|
+| Cold: total | 3.346 s | 3.370 s |
+| Cold: reachability | 0.147 s | 0.163 s |
+| Body edit: total | 0.334 s | 0.358 s |
+| Body edit: modules regenerated | 1 | 1 |
+| Added method: total | 0.481 s | 0.368 s |
+| Added method: modules regenerated | 486 | 1 |
+| Added method: summaries reused / scanned | 0 / 2637 | 2623 / 14 |
+
+Checking facts costs a body edit 24 ms. The summary file grew from about 1.0 MB
+to 1.5 MB. A run of all programs of `check-happy.py` took 28-29 s whether each
+build got all cores or a third of them, so the job settings are unchanged.
+
+### Spring Boot
+
+`fixtures/boot` (15,104 modules), `--reflection=app --missing-classes=runtime`,
+medians of five runs on the same machine.
+
+| Build | Before | After |
+|---|---:|---:|
+| Cold: total | 22.4 s | 24.3 s |
+| Method-body edit: total | 8.1 s | 8.8 s |
+| Added method: total | 17.6 s | 9.6 s |
+| Added method: modules regenerated | 15,104 | 3 |
+
+**Cold builds and body edits are slower**, unlike the 24 ms above: recording
+facts adds about 1 s to cold reachability, and a body edit spends 0.3 s more
+there and 0.3 s more in the module index, which is a text file of about 48 MB.
+The index refers to facts by number; looking them up by string made a body edit
+9.6 s.
+
+Not measured: PetClinic and Linux.

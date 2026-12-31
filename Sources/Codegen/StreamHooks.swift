@@ -397,7 +397,7 @@ extension MethodEmitter {
     /// it, but compiled only as `needsPrintStreamClass` says.
     func hasJDKVersion(_ owner: String) -> Bool {
         context.hierarchy.isLoaded(owner)
-            && (owner != printStreamClass || context.compiledMethods?.contains(printStreamMethods[2]) ?? true)
+            && (owner != printStreamClass || context.isCompiled(printStreamMethods[2]) ?? true)
     }
 
     /// What `System.out` or `System.err` is now. Only a program with the JDK's

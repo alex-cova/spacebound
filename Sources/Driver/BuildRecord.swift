@@ -53,6 +53,7 @@ struct BuildRecord: Codable {
         stats["changed_modules"] = [String]()
         stats["objects_compiled"] = 0
         stats["module_miss_reasons"] = [String: Int]()
+        stats["module_miss_facts"] = [String: String]()
         stats["clang_invocations"] = 0
         stats["backend_pipeline_enabled"] = false
         stats["ir_modules"] = 0

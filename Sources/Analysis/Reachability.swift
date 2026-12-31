@@ -116,6 +116,30 @@ private let runtimeClassInterfaces = [
     "java/util/stream/BaseStream",
 ]
 
+/// The structural member shape of one class: what reachability's scan-time
+/// decisions may depend on (hierarchy, members, modifiers and body presence),
+/// without bytecode, attributes or constant-pool indices. A body edit keeps
+/// this shape; adding/removing a member or changing the hierarchy does not.
+public func reachabilityMemberShape(of file: ClassFile) -> String {
+    var parts: [String] = [
+        "class", file.thisClass, String(file.accessFlags),
+        file.superClass ?? "", String(file.interfaces.count),
+    ]
+    parts += file.interfaces
+    parts.append("fields:\(file.fields.count)")
+    for field in file.fields {
+        parts += [field.name, field.descriptor, String(field.accessFlags)]
+    }
+    parts.append("methods:\(file.methods.count)")
+    for method in file.methods {
+        parts += [
+            method.name, method.descriptor, String(method.accessFlags),
+            method.code == nil ? "no-code" : "code",
+        ]
+    }
+    return cacheKey(parts: parts)
+}
+
 /// `deadInvokes` are calls a constant-format proof says cannot run. They
 /// are not enqueued and do not record a virtual site.
 /// `stopsAt` tells whether code of one class that uses another ends the program
@@ -162,7 +186,7 @@ public final class ReachabilitySession {
     let findClasses: (_ prefix: String) -> [String]
 
     var result = ReachabilityResult()
-    var workingClasses: [String: ClassFile]
+    /// The loaded classes. A live scan records what it looks up here.
     var hierarchy: ClassHierarchy
     var makesPrintStreams = false
     var rules: FrameworkRules! = nil
@@ -249,8 +273,13 @@ public final class ReachabilitySession {
     private var summaryRecording: [ScanAction]?
     private var summaryDepth = 0
     let summaryConfigKey: String
-    var summaryStateKey: String
-    var summaryInitialClassKey: String
+    /// The classes that the scan in progress has loaded.
+    private var loadedByScan: Set<String> = []
+    /// Whether there is a class file for a name that is not loaded yet.
+    private var loadable: [String: Bool] = [:]
+    /// Set while a live scan records what it reads.
+    private var reads: FactRecorder?
+    private var factAnswers: [String: String] = [:]
     /// The key of the calls that a proof drops from each method. A summary is
     /// the scan of a method without them, so it holds only for the same ones.
     private var summaryDeadByCaller: [MethodRef: String]
@@ -295,8 +324,7 @@ public final class ReachabilitySession {
         hasRuntimeBody: @escaping (MethodRef) -> Bool,
         findServiceProviders: @escaping () -> [String: [String]],
         findClasses: @escaping (_ prefix: String) -> [String],
-        summaryStore: ReachabilitySummaryStore? = nil,
-        summaryStateKey: String = ""
+        summaryStore: ReachabilitySummaryStore? = nil
     ) {
         self.entries = entries
         self.entryClasses = Set(entries.map(\.className))
@@ -327,7 +355,6 @@ public final class ReachabilitySession {
         self.hasRuntimeBody = hasRuntimeBody
         self.findServiceProviders = findServiceProviders
         self.findClasses = findClasses
-        self.workingClasses = classes
         self.hierarchy = ClassHierarchy(classes: classes)
         self.hintsByCondition = Dictionary(
             grouping: hints.filter { $0.condition != nil }, by: { $0.condition! })
@@ -338,20 +365,10 @@ public final class ReachabilitySession {
             keepsNamedConstructors: keepsNamedConstructors, externalOwnerSites: externalOwnerSites,
             inferReflection: inferReflection, namedTextClasses: namedTextClasses,
             inferenceClasses: inferenceClasses)
-        self.summaryStateKey = summaryStateKey
-        let initialClassKey = cacheKey(parts: ["initial-classes"] + classes.keys.sorted())
-        self.summaryInitialClassKey = initialClassKey
         self.summaryDeadByCaller = reachabilityDeadVariants(deadInvokes)
-        let base = summaryConfigKey + "|state=" + summaryStateKey + "|initial=" + initialClassKey
-        self.summaryVariantPool0 = base + "|pool=0"
-        self.summaryVariantPool1 = base + "|pool=1"
+        self.summaryVariantPool0 = summaryConfigKey + "|pool=0"
+        self.summaryVariantPool1 = summaryConfigKey + "|pool=1"
         result.deadInvokes = deadInvokes
-    }
-
-    private func refreshSummaryVariants() {
-        let base = summaryConfigKey + "|state=" + summaryStateKey + "|initial=" + summaryInitialClassKey
-        summaryVariantPool0 = base + "|pool=0"
-        summaryVariantPool1 = base + "|pool=1"
     }
 
     /// Continue this session for a later build pass that only appends roots,
@@ -364,8 +381,7 @@ public final class ReachabilitySession {
         entries newEntries: [MethodRef], expressions newExpressions: ExpressionNames,
         classes newClasses: [String: ClassFile], includeObjectToString newInclude: Bool,
         hints newHints: [ReachabilityHint], requirements newRequirements: ReflectionRequirements,
-        configKey newConfigKey: String, stateKey newStateKey: String,
-        initialClassKey newInitialClassKey: String
+        configKey newConfigKey: String
     ) -> Bool {
         guard started, queue.isEmpty, reflectionQueue.isEmpty, conditional.isEmpty,
             annotated.isEmpty, signed.isEmpty, !listsMembers,
@@ -380,7 +396,7 @@ public final class ReachabilitySession {
         else { return false }
         var addedClasses: [ClassFile] = []
         for (name, newFile) in newClasses {
-            guard let old = workingClasses[name] else {
+            guard let old = hierarchy.classes[name] else {
                 // Only generated call classes may appear between passes. They
                 // are not named by existing bytecode, so old scans stay valid.
                 guard CallClass.contains(name) else { return false }
@@ -415,12 +431,11 @@ public final class ReachabilitySession {
                 addedClasses.append(newFile)
             }
         }
-        for name in workingClasses.keys where newClasses[name] == nil { return false }
+        for name in hierarchy.classes.all.keys where newClasses[name] == nil { return false }
         let addedMethods = newExpressions.methods.subtracting(expressions.methods)
         let addedTypes = newExpressions.types.subtracting(expressions.types)
         if !addedClasses.isEmpty {
             for file in addedClasses {
-                workingClasses[file.thisClass] = file
                 hierarchy.add(file)
             }
             resolveCache.removeAll(keepingCapacity: true)
@@ -432,9 +447,8 @@ public final class ReachabilitySession {
         let newRoots = Array(newEntries[entries.count...])
         entries = newEntries
         entryClasses.formUnion(newRoots.map(\.className))
-        summaryStateKey = newStateKey
-        summaryInitialClassKey = newInitialClassKey
-        refreshSummaryVariants()
+        factAnswers = [:]
+        loadable = [:]
         scanned = nil
         if !addedTypes.isEmpty {
             for type in addedTypes.sorted() { keepExpressionType(type) }
@@ -453,7 +467,7 @@ public final class ReachabilitySession {
     }
 
     /// The classes currently loaded, including those loaded during the search.
-    public var loadedClasses: [String: ClassFile] { workingClasses }
+    public var loadedClasses: [String: ClassFile] { hierarchy.classes.all }
     public var currentDeadInvokes: Set<DeadInvoke> { deadInvokes }
 
     @inline(__always)
@@ -461,8 +475,94 @@ public final class ReachabilitySession {
         guard summaryRecording != nil, summaryDepth == 0 else { return body() }
         summaryRecording!.append(action())
         summaryDepth += 1
-        defer { summaryDepth -= 1 }
+        // Only where the scan cannot go on by what the action returns.
+        let recorder = T.self == Void.self ? reads : nil
+        if recorder != nil {
+            reads = nil
+            hierarchy.recorder = nil
+        }
+        defer {
+            summaryDepth -= 1
+            if let recorder {
+                reads = recorder
+                hierarchy.recorder = recorder
+            }
+        }
         return body()
+    }
+
+    /// The classes whose names start with `prefix`.
+    private func classNames(startingWith prefix: String) -> [String] {
+        reads?.note(.names(prefix))
+        return findClasses(prefix)
+    }
+
+    private func isSameArchive(_ first: String, _ second: String) -> Bool? {
+        reads?.note(.type(first))
+        reads?.note(.type(second))
+        return sameArchive?(first, second)
+    }
+
+    /// What an encoded `Fact` is in this program, where the search is now.
+    private func answer(_ encoded: String) -> String {
+        let fact = Fact(encoded: encoded)
+        let result: String
+        if let known = factAnswers[encoded] {
+            result = known
+        } else {
+            switch fact {
+            case .type(let name):
+                let token = summaryStore?.classToken?(name)
+                    ?? hierarchy.classes.all[name].map(reachabilityMemberShape) ?? "-"
+                result = "\(namedTextClasses?.contains(name) == true) "
+                    + "\(inferenceClasses?.contains(name) == true) \(token)"
+            case .names(let prefix):
+                result = cacheKey(parts: findClasses(prefix).sorted())
+            default:
+                result = "?"
+            }
+            factAnswers[encoded] = result
+        }
+        guard case .type(let name) = fact else { return result }
+        // A scan goes by whether the class is there, and by whether loading it
+        // finds one. Both can differ in another program with the same classes.
+        let isLoaded = hierarchy.classes.all[name] != nil
+        let wasLoaded = isLoaded && !loadedByScan.contains(name)
+        return "\(wasLoaded) \(isLoaded || canLoad(name)) \(result)"
+    }
+
+    private func canLoad(_ name: String) -> Bool {
+        guard name != printStreamClass || makesPrintStreams else { return false }
+        if let known = loadable[name] { return known }
+        let found = (try? loadClass?(name)) ?? nil ?? (try? loadShell?(name)) ?? nil
+        loadable[name] = found != nil
+        return found != nil
+    }
+
+    /// Scan a method and record both what follows from it and what was read
+    /// for that.
+    private func scanRecording(
+        ref: MethodRef, classFile: ClassFile, method: MethodInfo, code: CodeAttribute,
+        store: ReachabilitySummaryStore, digest: String, variant: String
+    ) {
+        let recorder = FactRecorder()
+        recorder.note(.type(ref.className))
+        reads = recorder
+        hierarchy.recorder = recorder
+        loadedByScan = []
+        // A memo would answer without the lookups that the summary has to have.
+        rules?.forgetMemos()
+        summaryRecording = []
+        summaryDepth = 0
+        scanLive(ref: ref, classFile: classFile, method: method, code: code)
+        let actions = summaryRecording ?? []
+        summaryRecording = nil
+        summaryDepth = 0
+        reads = nil
+        hierarchy.recorder = nil
+        let facts = recorder.facts.map(\.encoded).sorted().map { (fact: $0, answer: answer($0)) }
+        loadedByScan = []
+        store.record(ref, classDigest: digest, variant: variant, facts: facts, actions: actions)
     }
 
     private func summaryVariant(for ref: MethodRef) -> String {
@@ -685,7 +785,7 @@ public final class ReachabilitySession {
                 // none, so the types of all of them have to be there.
                 let interfaces = proxiedPlatformInterfaces(
                     of: entryClasses.union(result.namedClasses), making: entries, in: result,
-                    classes: hierarchy.classes)
+                    classes: hierarchy.classes.all)
                 let types = interfaces.subtracting(result.proxiedPlatformInterfaces).sorted().flatMap {
                     hierarchy.classes[$0]?.methods.flatMap { signatureClasses(of: $0.descriptor) } ?? []
                 }
@@ -709,8 +809,8 @@ public final class ReachabilitySession {
         if let loadClass { loadedFile = try? loadClass(name) }
         if loadedFile == nil, asShell, let loadShell { loadedFile = try? loadShell(name) }
         guard let classFile = loadedFile else { return }
-        workingClasses[name] = classFile
         hierarchy.add(classFile)
+        if reads != nil || summaryRecording != nil { loadedByScan.insert(name) }
         if let member = generatedMemberClasses.removeValue(forKey: name),
             result.classes.remove(member) != nil
         {
@@ -756,28 +856,28 @@ public final class ReachabilitySession {
         in className: String, name: String, descriptor: String, kind: InvokeKind
     ) -> ResolvedMethod {
         let key = ResolveKey(className: className, name: name, descriptor: descriptor, kind: kind)
-        if let hit = resolveCache[key] { return hit }
+        if reads == nil, let hit = resolveCache[key] { return hit }
         let result = hierarchy.method(in: className, name: name, descriptor: descriptor, kind: kind)
         resolveCache[key] = result
         return result
     }
 
     @inline(__always) func superChain(of name: String) -> [String] {
-        if let hit = superChainCache[name] { return hit }
+        if reads == nil, let hit = superChainCache[name] { return hit }
         let chain = hierarchy.superclassChain(of: name)
         superChainCache[name] = chain
         return chain
     }
 
     @inline(__always) func orderedInterfaces(of name: String) -> [String] {
-        if let hit = interfacesCache[name] { return hit }
+        if reads == nil, let hit = interfacesCache[name] { return hit }
         let chain = hierarchy.orderedInterfaces(of: name)
         interfacesCache[name] = chain
         return chain
     }
 
     func ancestors(of name: String) -> [String] {
-        if let cached = ancestorsCache[name] { return cached }
+        if reads == nil, let cached = ancestorsCache[name] { return cached }
         var out = [name]
         var current: String? = name
         while let cls = current, hierarchy.isLoaded(cls) {
@@ -860,7 +960,7 @@ public final class ReachabilitySession {
 
     func keepProvider(_ provider: String) {
         ensureLoaded(provider)
-        guard let file = workingClasses[provider] else { return }
+        guard let file = hierarchy.classes[provider] else { return }
         noteClass(provider)
         let constructor = MethodRef(className: provider, name: "<init>", descriptor: "()V")
         guard file.accessFlags & 0x0400 == 0,
@@ -897,7 +997,7 @@ public final class ReachabilitySession {
     func keepExpressionType(_ name: String) {
         guard isPlatformClassName(name) else { return }
         ensureLoaded(name)
-        guard let file = workingClasses[name] else {
+        guard let file = hierarchy.classes[name] else {
             // An expression can write a dot before the name of a member class.
             if let slash = name.lastIndex(of: "/"),
                 name[..<slash].split(separator: "/").last?.first?.isUppercase == true
@@ -1521,8 +1621,8 @@ public final class ReachabilitySession {
     /// the same name and types by chance.
     private func followName(_ slot: Int, to searcher: MethodRef, from call: TextCall) {
         let caller = call.caller
-        guard call.owner == searcher.className || sameArchive?(searcher.className, caller.className) != false,
-            let file = workingClasses[caller.className],
+        guard call.owner == searcher.className || isSameArchive(searcher.className, caller.className) != false,
+            let file = hierarchy.classes[caller.className],
             let method = file.methods.first(where: { $0.name == caller.name && $0.descriptor == caller.descriptor }),
             let name = namePassed(byCallAt: call.offset, slot: slot, in: method, of: file)
         else { return }
@@ -1567,7 +1667,7 @@ public final class ReachabilitySession {
             follow(hint)
         }
         enqueueThrowableOverrides(name)
-        if runsPrivilegedActions(name), workingClasses[name]?.interfaces.contains(privilegedExceptionAction) == true {
+        if runsPrivilegedActions(name), hierarchy.classes[name]?.interfaces.contains(privilegedExceptionAction) == true {
             noteCall(MethodRef(className: name, name: "run", descriptor: "()Ljava/lang/Object;"))
         }
         if usesThreadPool { keepCopyConstructor(of: name) }
@@ -1588,7 +1688,7 @@ public final class ReachabilitySession {
 
     /// The interfaces of a class that its initialization initializes too.
     func enqueueInterfaceClinits(of name: String) {
-        for interface in workingClasses[name]?.interfaces ?? [] { noteClass(interface) }
+        for interface in hierarchy.classes[name]?.interfaces ?? [] { noteClass(interface) }
         for interface in hierarchy.initializedInterfaces(of: name) { enqueueClinit(interface) }
     }
 
@@ -1614,7 +1714,7 @@ public final class ReachabilitySession {
     /// exception of the same class, which a constructor with a cause makes, or
     /// else one without parameters.
     func keepCopyConstructor(of name: String) {
-        guard let file = workingClasses[name], file.accessFlags & 0x0400 == 0,
+        guard let file = hierarchy.classes[name], file.accessFlags & 0x0400 == 0,
             superChain(of: name).contains("java/lang/Throwable")
         else { return }
         let descriptor = ["(Ljava/lang/Throwable;)V", "()V"].first { descriptor in
@@ -1649,7 +1749,7 @@ public final class ReachabilitySession {
     }
 
     func enqueueClinit(_ name: String) {
-        if workingClasses[name]?.methods.contains(where: {
+        if hierarchy.classes[name]?.methods.contains(where: {
             $0.name == "<clinit>" && $0.descriptor == "()V"
         }) == true {
             enqueue(MethodRef(className: name, name: "<clinit>", descriptor: "()V"))
@@ -1671,7 +1771,7 @@ public final class ReachabilitySession {
             for name in serializableLater { keepSerializationHooks(of: name) }
             serializableLater = []
         }
-        if let classFile = workingClasses[ref.className] {
+        if let classFile = hierarchy.classes[ref.className] {
             for interface in classFile.interfaces {
                 noteClass(interface)
             }
@@ -2012,7 +2112,7 @@ public final class ReachabilitySession {
         else { return }
         let base = text.replacingOccurrences(of: ".", with: "/")
         ensureLoaded(base)
-        for name in Set(findClasses(base + "_") + (hierarchy.isLoaded(base) ? [base] : [])).sorted() {
+        for name in Set(classNames(startingWith: base + "_") + (hierarchy.isLoaded(base) ? [base] : [])).sorted() {
             var hint = ReachabilityHint(type: name)
             hint.publicConstructors = true
             follow(hint)
@@ -2067,7 +2167,7 @@ public final class ReachabilitySession {
         // lookup; library code must name the class right where it loads it.
         if keepsNamedConstructors, isQualifiedName(text), !isPlatformClassName(name) {
             let fromApplication = namedTextClasses?.contains(classFile.thisClass) ?? true
-            let sameInput = sameArchive?(classFile.thisClass, name) ?? false
+            let sameInput = isSameArchive(classFile.thisClass, name) ?? false
             if fromApplication || sameInput {
                 ensureLoaded(name)
                 if hierarchy.isLoaded(name) { return name }
@@ -2186,7 +2286,7 @@ public final class ReachabilitySession {
         else { return }
         if ref.name == "<init>" { noteInitialized(ref.className) }
         // `valueOf` reads the constants.
-        if ref.name == "valueOf", workingClasses[definingClass]?.superClass == "java/lang/Enum" {
+        if ref.name == "valueOf", hierarchy.classes[definingClass]?.superClass == "java/lang/Enum" {
             noteInitialized(definingClass)
         }
         enqueue(MethodRef(className: definingClass, name: ref.name, descriptor: ref.descriptor))
@@ -2331,7 +2431,7 @@ public final class ReachabilitySession {
         case .poolScan(let target): poolScanValue(target)
         case .methodHandle(let caller, let kind, let refIndex):
             let cf: ClassFile?
-            if caller == ref { cf = classFile } else { cf = workingClasses[caller.className] }
+            if caller == ref { cf = classFile } else { cf = hierarchy.classes[caller.className] }
             if let cf {
                 recordHandle(
                     kind: kind, refIndex: refIndex, classFile: cf, source: caller.className,
@@ -2341,7 +2441,7 @@ public final class ReachabilitySession {
             rules.noteSpringDataRepositoryCall(owner: owner, name: name)
         case .springBeanDefinitionFactory(let owner, let name, let descriptor, let offset, let caller):
             let cf: ClassFile?
-            if caller == ref.className { cf = classFile } else { cf = workingClasses[caller] }
+            if caller == ref.className { cf = classFile } else { cf = hierarchy.classes[caller] }
             if let cf, let position = code.instructions.firstIndex(where: { $0.offset == offset }) {
                 rules.keepSpringBeanDefinitionFactory(
                     target: MemberTarget(owner: owner, name: name, descriptor: descriptor),
@@ -2349,7 +2449,7 @@ public final class ReachabilitySession {
             }
         case .reflectionGetMethod(let owner, let name, let descriptor, let offset, let caller):
             let cf: ClassFile?
-            if caller == ref.className { cf = classFile } else { cf = workingClasses[caller] }
+            if caller == ref.className { cf = classFile } else { cf = hierarchy.classes[caller] }
             if let cf, let position = code.instructions.firstIndex(where: { $0.offset == offset }) {
                 rules.keepReflectionGetMethod(
                     target: MemberTarget(owner: owner, name: name, descriptor: descriptor),
@@ -2360,7 +2460,7 @@ public final class ReachabilitySession {
         case .reflectionInference(let target):
             if target == ref {
                 runReflectionInference(target, classFile: classFile, method: method)
-            } else if let cf = workingClasses[target.className],
+            } else if let cf = hierarchy.classes[target.className],
                 let targetMethod = cf.methods.first(where: {
                     $0.name == target.name && $0.descriptor == target.descriptor
                 })
@@ -2377,14 +2477,15 @@ public final class ReachabilitySession {
             summaryStore?.scanCount += 1
         }
         scanned = ref
-        guard let classFile = workingClasses[ref.className] else { return }
+        guard let classFile = hierarchy.classes[ref.className] else { return }
         guard let method = classFile.methods.first(where: {
             $0.name == ref.name && $0.descriptor == ref.descriptor
         }) else { return }
         guard let code = method.code else { return }
         if let store = summaryStore, let digest = classFile.sourceDigest {
             let variant = summaryVariant(for: ref)
-            if let actions = store.lookup(ref, classDigest: digest, variant: variant) {
+            loadedByScan = []
+            if let actions = store.lookup(ref, classDigest: digest, variant: variant, answer: { self.answer($0) }) {
                 let replayStarted = Date()
                 summaryRecording = nil
                 summaryDepth = 0
@@ -2394,13 +2495,9 @@ public final class ReachabilitySession {
                 store.replaySeconds += Date().timeIntervalSince(replayStarted)
                 return
             }
-            summaryRecording = []
-            summaryDepth = 0
-            scanLive(ref: ref, classFile: classFile, method: method, code: code)
-            let actions = summaryRecording ?? []
-            summaryRecording = nil
-            summaryDepth = 0
-            store.record(ref, classDigest: digest, variant: variant, actions: actions)
+            scanRecording(
+                ref: ref, classFile: classFile, method: method, code: code, store: store, digest: digest,
+                variant: variant)
             return
         }
         summaryRecording = nil
@@ -2413,20 +2510,16 @@ public final class ReachabilitySession {
     private func scanForced(_ ref: MethodRef) {
         if scanned == ref { scanned = nil }
         scanned = ref
-        guard let classFile = workingClasses[ref.className] else { return }
+        guard let classFile = hierarchy.classes[ref.className] else { return }
         guard let method = classFile.methods.first(where: {
             $0.name == ref.name && $0.descriptor == ref.descriptor
         }) else { return }
         guard let code = method.code else { return }
         if let store = summaryStore, let digest = classFile.sourceDigest {
             let variant = summaryVariant(for: ref)
-            summaryRecording = []
-            summaryDepth = 0
-            scanLive(ref: ref, classFile: classFile, method: method, code: code)
-            let actions = summaryRecording ?? []
-            summaryRecording = nil
-            summaryDepth = 0
-            store.record(ref, classDigest: digest, variant: variant, actions: actions)
+            scanRecording(
+                ref: ref, classFile: classFile, method: method, code: code, store: store, digest: digest,
+                variant: variant)
             return
         }
         summaryRecording = nil
@@ -2502,7 +2595,7 @@ public final class ReachabilitySession {
                         types.insert(type)
                     }
                     for type in types.sorted() {
-                        for name in findClasses(type + "_") where name.contains("$logger") || name.contains("$bundle") {
+                        for name in classNames(startingWith: type + "_") where name.contains("$logger") || name.contains("$bundle") {
                             ensureLoaded(name)
                             guard let file = hierarchy.classes[name] else { continue }
                             insertNamedClass(name)
@@ -2856,7 +2949,7 @@ public func computeReachability(
         stopsAt: stopsAt, hasRuntimeBody: hasRuntimeBody,
         findServiceProviders: findServiceProviders, findClasses: findClasses)
     let result = session.run(deadInvokes: deadInvokes, includeObjectToString: includeObjectToString)!
-    classes = session.workingClasses
+    classes = session.loadedClasses
     return result
 }
 

@@ -1147,8 +1147,6 @@ private func computeProgramReachabilityCore(
     // The formatter loads on demand. Its body tells which calls can go, before
     // the first pass loads what they need.
     let formatCache = summaryStore?.formatCache ?? FormatCollectionCache()
-    let callStateKey = reachabilityCallStateKey(
-        entries: entries, hints: hints, requirements: requirements, expressions: expressions)
     let specifier = "java/util/Formatter$FormatSpecifier"
     let formatter = classes[specifier] ?? (try? loadClass?(specifier)) ?? nil
     var formats = maximumFormatSuppression(classes: formatter.map { [specifier: $0] } ?? classes)
@@ -1170,7 +1168,7 @@ private func computeProgramReachabilityCore(
             inferReflection: inferReflection, inferenceClasses: inferenceClasses,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
             findServiceProviders: findServiceProviders, findClasses: findClasses,
-            summaryStore: summaryStore, summaryStateKey: callStateKey)
+            summaryStore: summaryStore)
     }
 
     var continuedSession: ReachabilitySession?
@@ -1178,13 +1176,11 @@ private func computeProgramReachabilityCore(
         keepsNamedConstructors: keepsNamedConstructors, externalOwnerSites: externalOwnerSites,
         inferReflection: inferReflection, namedTextClasses: namedTextClasses,
         inferenceClasses: inferenceClasses)
-    let newInitialClassKey = cacheKey(parts: ["initial-classes"] + classes.keys.sorted())
     if let candidate = continuation?.session {
         if candidate.extend(
             entries: entries, expressions: expressions, classes: classes,
             includeObjectToString: includeObjectToString, hints: hints,
-            requirements: requirements, configKey: newConfigKey, stateKey: callStateKey,
-            initialClassKey: newInitialClassKey)
+            requirements: requirements, configKey: newConfigKey)
         {
             continuedSession = candidate
             continuation?.extendedPasses += 1

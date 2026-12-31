@@ -10,97 +10,102 @@ private struct ModuleRecord: Sendable {
     var sourceDigest: String
     var signature: String
     var objectDigest: String
-    /// Of the metadata of `dependencies` when the object was made.
-    var dependencyDigest: String
-    var dependencies: [String]
+    /// Of the facts and their answers when the object was made.
+    var factsDigest: String
+    /// Numbers in `FactAnswers`, in the order of the encoded facts.
+    var facts: [Int32]
 
-    /// The digest of the metadata of `dependencies`, or nil if one is gone.
-    static func digest(of dependencies: [String], in metadata: [String: String]) -> String? {
-        var parts: [String] = []
-        parts.reserveCapacity(2 * dependencies.count)
-        for name in dependencies {
-            guard let digest = metadata[name] else { return nil }
-            parts += [name, digest]
-        }
-        return cacheKey(parts: parts)
+    static func digest(of facts: [Int32], in answers: FactAnswers) -> String {
+        var stream: [UInt8] = []
+        stream.reserveCapacity(facts.count * 32)
+        for fact in facts { stream.append(contentsOf: answers.answer(fact).digest) }
+        var digest = SHA256.Digest()
+        digest.update(stream)
+        return digest.finalize()
     }
 }
 
-/// Maps the IR symbols of a module back to the classes they name, so a module
-/// records what it actually read from the class hierarchy.
-private final class ClassSymbolIndex: @unchecked Sendable {
-    private struct Node {
-        var firstChild: Int32 = -1
-        var nextSibling: Int32 = -1
-        var byte: UInt8 = 0
-        var classIndex: Int32 = -1
+/// The answers of this build to encoded facts, each found once.
+/// and known by a number: a program has a few hundred thousand facts, and its
+/// modules refer to them some millions of times.
+private final class FactAnswers: @unchecked Sendable {
+    struct Answer {
+        /// Short, and without tabs or newlines.
+        let value: String
+        /// Of the fact and its answer, as the digest of a record has them.
+        let digest: [UInt8]
     }
-    private let names: [String]
-    private var nodes: [Node] = [Node()]
 
-    init(classNames: some Sequence<String>) {
-        let sorted = classNames.sorted()
-        names = sorted
-        for (index, name) in sorted.enumerated() {
-            // `scan` starts at the byte after the `sb_` marker.
-            let prefix = Array(mangleComponent(name).utf8)
-            var node = 0
-            for byte in prefix {
-                var child = nodes[node].firstChild
-                var found: Int32 = -1
-                while child != -1 {
-                    if nodes[Int(child)].byte == byte {
-                        found = child
-                        break
-                    }
-                    child = nodes[Int(child)].nextSibling
-                }
-                if found == -1 {
-                    let added = Int32(nodes.count)
-                    nodes.append(Node(byte: byte))
-                    nodes[Int(added)].nextSibling = nodes[node].firstChild
-                    nodes[node].firstChild = added
-                    found = added
-                }
-                node = Int(found)
-            }
-            nodes[node].classIndex = Int32(index)
+    /// The encoded facts, by number.
+    private(set) var facts: [String]
+    /// Numbers by fact, made when first asked for.
+    private var numbers: [String: Int32]?
+    private var answers: [Answer?]
+    private let codegen: CodegenContext
+    private let classes: [String: ClassFile]
+    private var own: [String: String] = [:]
+    private var shapes: [String: String] = [:]
+    private var visiting = Set<String>()
+    private let lock = NSLock()
+
+    init(codegen: CodegenContext, facts: [String]) {
+        self.codegen = codegen
+        classes = codegen.hierarchy.classes.all
+        self.facts = facts
+        answers = Array(repeating: nil, count: facts.count)
+    }
+
+    func number(of encoded: String) -> Int32 {
+        lock.lock()
+        defer { lock.unlock() }
+        if numbers == nil {
+            numbers = Dictionary(
+                facts.enumerated().map { ($1, Int32($0)) }, uniquingKeysWith: { first, _ in first })
         }
+        if let known = numbers![encoded] { return known }
+        let number = Int32(facts.count)
+        facts.append(encoded)
+        answers.append(nil)
+        numbers![encoded] = number
+        return number
     }
 
-    func dependencies(in text: [UInt8]) -> [String] {
-        text.withUnsafeBufferPointer { scan($0) }
-    }
-
-    private func scan(_ bytes: UnsafeBufferPointer<UInt8>) -> [String] {
-        var found = Set<Int>()
-        let count = bytes.count
-        var i = 0
-        while i + 2 < count {
-            if bytes[i] == 115 && bytes[i + 1] == 98 && bytes[i + 2] == 95 { // "sb_"
-                var node = 0
-                var j = i + 3
-                while j < count {
-                    var child = nodes[node].firstChild
-                    var next: Int32 = -1
-                    while child != -1 {
-                        if nodes[Int(child)].byte == bytes[j] {
-                            next = child
-                            break
-                        }
-                        child = nodes[Int(child)].nextSibling
-                    }
-                    if next == -1 { break }
-                    node = Int(next)
-                    if nodes[node].classIndex >= 0 {
-                        found.insert(Int(nodes[node].classIndex))
-                    }
-                    j += 1
-                }
-            }
-            i += 1
+    func answer(_ number: Int32) -> Answer {
+        lock.lock()
+        defer { lock.unlock() }
+        if let known = answers[Int(number)] { return known }
+        let encoded = facts[Int(number)]
+        var parts: [String] = []
+        if let fact = Fact(encoded: encoded) {
+            parts = [codegen.answer(fact)]
+            if case .type(let name) = fact { parts.append(shape(name)) }
         }
-        return found.map { names[$0] }.sorted()
+        var value = parts.joined(separator: " ")
+        if value.utf8.count > 32 || value.utf8.contains(where: { $0 == 9 || $0 == 10 }) {
+            value = cacheKey(parts: parts)
+        }
+        let digest = SHA256.hex(Array("\(encoded)\t\(value)\n".utf8))
+        let result = Answer(value: value, digest: Array(digest.utf8.prefix(32)))
+        answers[Int(number)] = result
+        return result
+    }
+
+    /// The metadata of a class together with its superclass and interface
+    /// chains, or "" if it is not loaded. Method code is left out: an edit
+    /// inside a body is the module's own source digest.
+    private func shape(_ name: String) -> String {
+        if let known = shapes[name] { return known }
+        guard let classFile = classes[name] else { return "" }
+        let ownDigest = own[name] ?? ModuleObjectIndex.metadataDigest(classFile)
+        own[name] = ownDigest
+        guard visiting.insert(name).inserted else { return ownDigest }
+        defer { visiting.remove(name) }
+        var parts = [ownDigest]
+        if let superName = classFile.superClass { parts.append(shape(superName)) }
+        for interface in classFile.interfaces { parts.append(shape(interface)) }
+        let result = cacheKey(parts: parts)
+        shapes[name] = result
+        return result
     }
 }
 
@@ -116,30 +121,29 @@ enum ModuleMissReason: String, Sendable, CaseIterable {
     case sourceChanged = "source changed"
 }
 
-/// The objects of earlier builds, keyed per module by what the module read
-/// from the rest of the program. A method-body edit changes only the module
-/// of that class; a signature, layout or hierarchy change also changes the
-/// metadata digest of the classes that depend on it. Anything this index
-/// cannot prove unchanged is simply regenerated.
+/// The objects of earlier builds, keyed per module by what code generation
+/// read from the rest of the program: the `Fact`s that a module recorded and
+/// their answers. A method-body edit changes only the module of that class; a
+/// change elsewhere regenerates the modules that asked about it. What is not a
+/// fact is in the key of the index file.
 struct ModuleObjectIndex: Sendable {
     /// Valid prior object digests by module name.
     let objects: [String: String]
     /// Explainable reasons for modules whose object was not reused.
     let missReasons: [String: ModuleMissReason]
+    /// For a module that missed for a changed dependency, one such fact.
+    let missFacts: [String: String]
     private let file: URL
     private let globalKey: String
     private let moduleSources: [String: String]
     private let moduleSignatures: [String: String]
-    private let metadata: [String: String]
-    private let classNames: Set<String>
+    private let answers: FactAnswers
     private let prior: [String: [ModuleRecord]]
-    private let symbolIndex: ClassSymbolIndex
 
     init?(
         cacheDir: String?, compiler: ObjectCompiler, codegen: CodegenContext,
-        modules: [(name: String, methods: [MethodInfo], unsupported: [MethodInfo])], slots: [String: Int]?,
-        reflected: Set<String>, reflection: ReflectionMode, missingMode: MissingClassesMode,
-        requirements: ReflectionRequirements = [:], indexedNames: [String],
+        modules: [(name: String, methods: [MethodInfo], unsupported: [MethodInfo])], program: [String],
+        reflection: ReflectionMode, missingMode: MissingClassesMode,
         libraryDigests: [String] = [], digests: DigestCache? = nil
     ) {
         // Library classes have only their names and metadata, not their code,
@@ -150,11 +154,7 @@ struct ModuleObjectIndex: Sendable {
             let programDigest = digests.digest(of: executable)
         else { return nil }
         var parts = [
-            "module-index-v7", programDigest, codegen.targetTriple, String(describing: reflection),
-            String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage), String(codegen.usesJavaIR),
-            String(!codegen.inlineBodies.isEmpty),
-            String(codegen.hasHostResolverProvider),
-            String(codegen.reflectionTablesForReflectedOnly),
+            "module-index-v9", programDigest, String(describing: reflection), String(describing: missingMode),
             String(loopStripLength),
         ]
         func append(_ name: String, _ values: [String]) {
@@ -162,78 +162,9 @@ struct ModuleObjectIndex: Sendable {
         }
         append("compiler", compiler.identity(for: .ir))
         append("libraries", libraryDigests)
-        let classes = codegen.hierarchy.classes
-        append("class-names", classes.keys.sorted())
-        // Which calls need no table depends on every class below the receiver's.
-        append("superclasses", classes.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value.superClass ?? ""] })
-        for module in modules {
-            append("module", [module.name] + module.methods.flatMap { method in
-                let ref = MethodRef(className: module.name, name: method.name, descriptor: method.descriptor)
-                let isRequired = codegen.requiredMethods?.contains(ref) != false
-                return [method.name, method.descriptor, String(isRequired)]
-            })
-            append("unsupported", module.unsupported.flatMap { [$0.name, $0.descriptor] })
-        }
-        append("indexed", indexedNames)
-        append("clinits", codegen.clinits.sorted())
-        append("enums", codegen.enumClasses.sorted())
-        append("admitted", codegen.admittedClasses.sorted())
-        append("assertions", codegen.assertionsAsDisabled.sorted())
-        append("reflected", reflected.sorted())
-        append("requirements", requirements.keys.map {
-            cacheKey(parts: [$0.target.identity, $0.capability.rawValue])
-        }.sorted())
-        append("expression-methods", codegen.expressionMethods.sorted())
-        append("expression-classes", codegen.expressionClasses.sorted())
-        append("dead", codegen.deadInvokes.map {
-            cacheKey(parts: [
-                $0.caller.className, $0.caller.name, $0.caller.descriptor,
-                $0.owner, $0.name, $0.descriptor, $0.conversion,
-            ])
-        }.sorted())
-        func appendMethodSet(_ label: String, _ methods: Set<MethodRef>?) {
-            let list = methods ?? []
-            // Order-independent 128-bit set digest: XOR two deterministic
-            // FNV-1a lanes per method, then frame count and lanes in one
-            // SHA-256 digest. This avoids constructing a hash object per
-            // method while keeping collisions negligible for cache keys.
-            var lane1: UInt64 = 0
-            var lane2: UInt64 = 0
-            func mix(_ text: String) {
-                var a: UInt64 = 0xcbf29ce484222325
-                var b: UInt64 = 0x9e3779b97f4a7c15
-                for byte in text.utf8 {
-                    let value = UInt64(byte)
-                    a = (a ^ value) &* 0x100000001b3
-                    b = (b &+ value) &* 0x9e3779b185ebca87
-                    b ^= b >> 29
-                }
-                a = (a ^ (b &* 0x9e3779b97f4a7c15))
-                lane1 ^= a
-                lane2 ^= b &+ (a >> 31)
-            }
-            for method in list {
-                mix(method.className)
-                mix(method.name)
-                mix(method.descriptor)
-            }
-            var packed = [UInt8](repeating: 0, count: 16)
-            for index in 0 ..< 8 {
-                packed[index] = UInt8(truncatingIfNeeded: lane1 >> (index * 8))
-                packed[8 + index] = UInt8(truncatingIfNeeded: lane2 >> (index * 8))
-            }
-            var digest = SHA256.Digest()
-            updateCacheKeyPart(&digest, String(list.count))
-            digest.update(packed)
-            append(label, [digest.finalize()])
-        }
-        appendMethodSet("compiled", codegen.compiledMethods)
-        appendMethodSet("hooked", codegen.hookedTargets)
-        appendMethodSet("required", codegen.requiredMethods)
-        append("vtable", codegen.vtableSlots.flatMap { [$0.name, $0.descriptor] })
-        append(slots == nil ? "own slots" : "shared slots", (slots ?? [:]).sorted { $0.key < $1.key }.flatMap {
-            [$0.key, String($0.value)]
-        })
+        // Programs with other main classes keep indexes of their own.
+        append("program", program)
+        append("context", codegen.programKeyParts)
         for (name, bytes) in codegen.jdkData.sorted(by: { $0.key < $1.key }) {
             append("jdk-data", [name, SHA256.hex(bytes)])
         }
@@ -241,190 +172,153 @@ struct ModuleObjectIndex: Sendable {
         self.globalKey = globalKey
         let directory = URL(fileURLWithPath: cacheDir, isDirectory: true)
             .appendingPathComponent("module-index", isDirectory: true)
-            .appendingPathComponent("v2", isDirectory: true)
+            .appendingPathComponent("v3", isDirectory: true)
         file = directory.appendingPathComponent(globalKey + ".txt")
 
-        // Structural digests of class metadata and of each class together
-        // with its superclass and interface chains. Method code bytes are
-        // deliberately left out: an edit inside a body is the module's own
-        // source digest.
-        var own: [String: String] = [:]
-        own.reserveCapacity(classes.count)
-        for (name, classFile) in classes {
-            own[name] = Self.metadataDigest(classFile)
-        }
-        var memo: [String: String] = [:]
-        var visiting = Set<String>()
-        func recursive(_ name: String) -> String {
-            if let hit = memo[name] { return hit }
-            guard let classFile = classes[name] else { return "" }
-            guard visiting.insert(name).inserted else { return own[name] ?? "" }
-            defer { visiting.remove(name) }
-            var parts = [own[name] ?? ""]
-            if let superName = classFile.superClass { parts.append(recursive(superName)) }
-            for interface in classFile.interfaces { parts.append(recursive(interface)) }
-            let result = cacheKey(parts: parts)
-            memo[name] = result
-            return result
-        }
-        var metadata: [String: String] = [:]
-        metadata.reserveCapacity(classes.count)
-        for name in classes.keys {
-            metadata[name] = recursive(name)
-        }
-        // A module depends on what it could inline of each method that it
-        // calls, which its body decides, and on whether that method starts
-        // with an entry check, which lets a loop that calls it leave out its poll.
-        for (symbol, body) in codegen.inlineBodies {
-            metadata[Self.inlineDependency(symbol)] =
-                body.isEmpty ? (codegen.entryChecked.contains(symbol) ? "-checked" : "-") : cacheKey(parts: [body])
-        }
-        self.metadata = metadata
-
+        let classes = codegen.hierarchy.classes.all
         var moduleSources: [String: String] = [:]
         var moduleSignatures: [String: String] = [:]
-        var moduleSignaturesByName: [String: String] = [:]
         for module in modules {
             guard let classFile = classes[module.name], let source = classFile.sourceDigest else { return nil }
             moduleSources[module.name] = source
             var signatureParts: [String] = [module.name]
             for method in module.methods {
-                let ref = MethodRef(className: module.name, name: method.name, descriptor: method.descriptor)
-                if codegen.requiredMethods?.contains(ref) == false {
-                    signatureParts.append("optional:\(method.name)\(method.descriptor)")
-                } else {
-                    signatureParts.append("required:\(method.name)\(method.descriptor)")
-                }
+                signatureParts.append("method:\(method.name)\(method.descriptor)")
             }
             for method in module.unsupported {
                 signatureParts.append("unsupported:\(method.name)\(method.descriptor)")
             }
             signatureParts += codegen.stackObjects.signature(ofMethods: module.methods, in: module.name)
-            let signature = cacheKey(parts: signatureParts)
-            moduleSignatures[module.name] = signature
-            moduleSignaturesByName[module.name] = signature
+            moduleSignatures[module.name] = cacheKey(parts: signatureParts)
         }
         self.moduleSources = moduleSources
         self.moduleSignatures = moduleSignatures
-        symbolIndex = ClassSymbolIndex(classNames: classes.keys)
-        classNames = Set(classes.keys)
-
-        // Read the prior file for this global context, if any.
         let prior = Self.read(file)
+        let answers = FactAnswers(codegen: codegen, facts: prior.facts)
+        self.answers = answers
         self.prior = prior.records
         var candidates: [String: String] = [:]
         var reasons: [String: ModuleMissReason] = [:]
-        if let oldMetadata = prior.metadata {
-            var changed = Set<String>()
-            for (name, digest) in metadata where oldMetadata[name] != digest { changed.insert(name) }
-            for name in oldMetadata.keys where metadata[name] == nil { changed.insert(name) }
-            for name in moduleSignaturesByName.keys {
+        var facts: [String: String] = [:]
+        if let old = prior.answers {
+            for name in moduleSignatures.keys {
                 let records = prior.records[name] ?? []
                 var matchedSource = false
                 var matchedSignature = false
+                var stale: ModuleRecord?
                 for record in records {
                     let sameSource = record.sourceDigest == moduleSources[name]
                     let sameSignature = record.signature == moduleSignatures[name]
                     if sameSource { matchedSource = true }
                     if sameSignature { matchedSignature = true }
                     guard sameSource, sameSignature else { continue }
-                    // Not the last build's metadata: a record can be from
-                    // before an edit that was undone since.
-                    guard ModuleRecord.digest(of: record.dependencies, in: metadata) == record.dependencyDigest
-                    else { continue }
+                    // Not the answers of the last build: a record can be
+                    // from before an edit that was undone since.
+                    guard ModuleRecord.digest(of: record.facts, in: answers) == record.factsDigest
+                    else {
+                        stale = record
+                        continue
+                    }
                     candidates[name] = record.objectDigest
                     break
                 }
                 guard candidates[name] == nil else { continue }
                 if records.isEmpty {
                     reasons[name] = .newModule
-                } else if records.contains(where: {
-                    $0.sourceDigest == moduleSources[name] && $0.signature == moduleSignatures[name]
-                }) {
+                } else if let stale {
                     reasons[name] = .dependencyChanged
+                    facts[name] = stale.facts.first { old[Int($0)] != answers.answer($0).value }
+                        .flatMap { Fact(encoded: answers.facts[Int($0)])?.description }
                 } else if matchedSource {
                     reasons[name] = .signatureChanged
                 } else if matchedSignature {
-                    reasons[name] = changed.contains(name) ? .metadataChanged : .bodyChanged
+                    let ownType = answers.number(of: Fact.type(name).encoded)
+                    let before = Int(ownType) < old.count ? old[Int(ownType)] : nil
+                    reasons[name] = before != answers.answer(ownType).value ? .metadataChanged : .bodyChanged
                 } else {
                     reasons[name] = .sourceChanged
                 }
             }
         } else {
             let reason: ModuleMissReason = prior.unreadable ? .unreadableIndex : .noPriorContext
-            for name in moduleSignaturesByName.keys where candidates[name] == nil {
+            for name in moduleSignatures.keys {
                 reasons[name] = reason
             }
         }
         objects = candidates
         missReasons = reasons
+        missFacts = facts
     }
 
     /// Record the objects of modules that code generation ran for, keeping
     /// the prior records of modules whose objects were reused.
-    func store(updates: [String: (digest: String, dependencies: [String])]) {
+    func store(updates: [String: (digest: String, facts: Set<Fact>)]) {
         var records = prior
         for name in moduleSources.keys {
-            if let update = updates[name] {
-                let dependencies = Array(Set(update.dependencies + [name])).sorted()
-                // Without metadata for one, the record could never be used.
-                guard let dependencyDigest = ModuleRecord.digest(of: dependencies, in: metadata) else { continue }
-                let record = ModuleRecord(
-                    sourceDigest: moduleSources[name]!,
-                    signature: moduleSignatures[name]!,
-                    objectDigest: update.digest,
-                    dependencyDigest: dependencyDigest,
-                    dependencies: dependencies)
-                var list = records[name] ?? []
-                if let index = list.firstIndex(where: {
-                    $0.sourceDigest == record.sourceDigest && $0.signature == record.signature
-                }) {
-                    list[index] = record
-                } else {
-                    list.append(record)
-                    if list.count > 16 { list.removeFirst(list.count - 16) }
-                }
-                records[name] = list
+            guard let update = updates[name] else { continue }
+            let facts = update.facts.union([.type(name)]).map(\.encoded).sorted().map(answers.number(of:))
+            let record = ModuleRecord(
+                sourceDigest: moduleSources[name]!,
+                signature: moduleSignatures[name]!,
+                objectDigest: update.digest,
+                factsDigest: ModuleRecord.digest(of: facts, in: answers),
+                facts: facts)
+            var list = records[name] ?? []
+            // The same source can have an object for each set of answers that
+            // an edit elsewhere goes back and forth between.
+            list.removeAll {
+                $0.sourceDigest == record.sourceDigest && $0.signature == record.signature
+                    && $0.factsDigest == record.factsDigest
             }
+            list.append(record)
+            if list.count > 16 { list.removeFirst(list.count - 16) }
+            records[name] = list
         }
         guard !records.isEmpty else { return }
-        var lines = ["v2\t" + globalKey]
-        for (name, digest) in metadata.sorted(by: { $0.key < $1.key }) {
-            lines.append("meta\t\(name)\t\(digest)")
+        // The file numbers the facts that are still used, in their order.
+        var used = [Bool](repeating: false, count: answers.facts.count)
+        for list in records.values {
+            for record in list {
+                for fact in record.facts { used[Int(fact)] = true }
+            }
+        }
+        let table = used.indices.filter { used[$0] }.sorted { answers.facts[$0] < answers.facts[$1] }
+        var numbers = [[UInt8]](repeating: [], count: used.count)
+        var text: [UInt8] = []
+        func add(_ part: String, _ end: UInt8) {
+            text.append(contentsOf: part.utf8)
+            text.append(end)
+        }
+        let tab = UInt8(ascii: "\t"), newline = UInt8(ascii: "\n")
+        add("v3", tab)
+        add(globalKey, newline)
+        for (number, fact) in table.enumerated() {
+            numbers[fact] = Array(String(number).utf8)
+            add("fact", tab)
+            add(answers.facts[fact], tab)
+            add(answers.answer(Int32(fact)).value, newline)
         }
         for (name, list) in records.sorted(by: { $0.key < $1.key }) {
             for record in list {
-                var fields = [
-                    "mod", name, record.sourceDigest, record.signature, record.objectDigest, record.dependencyDigest,
-                ]
-                fields += record.dependencies
-                lines.append(fields.joined(separator: "\t"))
+                add("mod", tab)
+                add(name, tab)
+                add(record.sourceDigest, tab)
+                add(record.signature, tab)
+                add(record.objectDigest, tab)
+                add(record.factsDigest, tab)
+                for (index, fact) in record.facts.enumerated() {
+                    if index > 0 { text.append(UInt8(ascii: ",")) }
+                    text.append(contentsOf: numbers[Int(fact)])
+                }
+                text.append(newline)
             }
         }
         try? FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+        try? Data(text).write(to: file, options: .atomic)
     }
 
-    /// What a module that calls `symbol` of another class depends on.
-    static func inlineDependency(_ symbol: String) -> String {
-        "inline " + symbol
-    }
-
-    /// The classes whose symbols appear in `text`, for the module's next key.
-    func dependencies(in text: [UInt8]) -> [String] {
-        symbolIndex.dependencies(in: text)
-    }
-
-    /// The loaded classes among those whose layout a module consulted. The
-    /// layout of a class that is not loaded has no fields of its own, and
-    /// loading it changes the global key; a name without metadata would only
-    /// keep the record from ever being reused.
-    func classDependencies(_ names: Set<String>) -> [String] {
-        names.filter { classNames.contains($0) }.sorted()
-    }
-
-    private static func metadataDigest(_ file: ClassFile) -> String {
+    fileprivate static func metadataDigest(_ file: ClassFile) -> String {
         // Build the exact same length-prefixed byte stream as before in one
         // array, then hash it once instead of calling the hasher for every
         // field/attribute fragment.
@@ -505,7 +399,10 @@ struct ModuleObjectIndex: Sendable {
 
     private struct PriorIndex {
         var records: [String: [ModuleRecord]] = [:]
-        var metadata: [String: String]?
+        /// The encoded facts of the file, by number.
+        var facts: [String] = []
+        /// Their answers in the last build, by number.
+        var answers: [String]?
         var unreadable = false
     }
 
@@ -515,32 +412,55 @@ struct ModuleObjectIndex: Sendable {
             return PriorIndex(unreadable: exists)
         }
         var result = PriorIndex()
-        var finalMetadata: [String: String] = [:]
+        var table: [String] = []
+        var answers: [String] = []
         var sawVersion = false
         var malformed = false
-        for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
-            let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            guard let kind = fields.first else { continue }
-            if kind == "v2", fields.count == 2 {
+        func string(_ bytes: Substring.UTF8View) -> String { String(Substring(bytes)) }
+        for line in text.utf8.split(separator: UInt8(ascii: "\n")) {
+            let fields = Substring(line).utf8.split(separator: UInt8(ascii: "\t"), omittingEmptySubsequences: false)
+            guard let kind = fields.first.map(string) else { continue }
+            if kind == "v3", fields.count == 2 {
                 sawVersion = true
-                continue
-            }
-            if kind == "meta", fields.count == 3 {
-                finalMetadata[fields[1]] = fields[2]
-            } else if kind == "mod", fields.count >= 6 {
-                let record = ModuleRecord(
-                    sourceDigest: fields[2], signature: fields[3], objectDigest: fields[4],
-                    dependencyDigest: fields[5], dependencies: Array(fields.dropFirst(6)))
-                result.records[fields[1], default: []].append(record)
+            } else if kind == "fact", fields.count == 3 {
+                let fact = string(fields[1])
+                table.append(fact)
+                answers.append(string(fields[2]))
+            } else if kind == "mod", fields.count == 7 {
+                var facts: [Int32] = []
+                var number = 0
+                var digits = 0
+                // By hand: these are most of the file.
+                for byte in fields[6] {
+                    if byte == UInt8(ascii: ",") {
+                        if digits == 0 || number >= table.count { malformed = true }
+                        facts.append(Int32(truncatingIfNeeded: number))
+                        number = 0
+                        digits = 0
+                    } else if byte >= 48, byte <= 57, digits < 9 {
+                        number = number * 10 + Int(byte - 48)
+                        digits += 1
+                    } else {
+                        malformed = true
+                    }
+                }
+                if digits == 0 || number >= table.count { malformed = true }
+                facts.append(Int32(truncatingIfNeeded: number))
+                if malformed { break }
+                result.records[string(fields[1]), default: []].append(
+                    ModuleRecord(
+                        sourceDigest: string(fields[2]), signature: string(fields[3]),
+                        objectDigest: string(fields[4]), factsDigest: string(fields[5]), facts: facts))
             } else {
                 malformed = true
             }
         }
-        if !sawVersion || malformed || finalMetadata.isEmpty || result.records.isEmpty {
+        if !sawVersion || malformed || answers.isEmpty || result.records.isEmpty {
             // An empty or truncated file is a safe cache miss, never a hit.
             return PriorIndex(unreadable: true)
         }
-        result.metadata = finalMetadata
+        result.facts = table
+        result.answers = answers
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
         return result
     }

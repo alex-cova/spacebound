@@ -16,12 +16,12 @@ struct OverrideIndex: Sendable {
     /// it makes no object that would run them. An abstract method counts: it
     /// takes the place of the one above it.
     init(hierarchy: ClassHierarchy, isCompiled: (String, MethodInfo) -> Bool) {
-        for (name, file) in hierarchy.classes where file.accessFlags & 0x0200 == 0 {
+        for (name, file) in hierarchy.classes.all where file.accessFlags & 0x0200 == 0 {
             var above: [UInt64] = []
             var current = file.superClass
             while let superName = current, superName != "java/lang/Object", above.count < 256 {
                 above.append(number(ofClass: superName))
-                current = hierarchy.classes[superName]?.superClass
+                current = hierarchy.classes.all[superName]?.superClass
             }
             if above.isEmpty { continue }
             for method in file.methods
@@ -94,20 +94,20 @@ extension CodegenContext {
     /// reaches, if there is only one. `cls` declares the method that the call
     /// names.
     func onlyTarget(owner: String, declaredBy cls: String, method: MethodInfo) -> Bool {
-        guard let overrides, method.code != nil, method.accessFlags & 0x0408 == 0,
-            compiledMethods?.contains(MethodRef(className: cls, name: method.name, descriptor: method.descriptor)) == true,
+        guard knowsOverrides, method.code != nil, method.accessFlags & 0x0408 == 0,
+            isCompiled(MethodRef(className: cls, name: method.name, descriptor: method.descriptor)) == true,
             hierarchy.classes[owner] != nil, !hierarchy.isInterface(owner), !hierarchy.isInterface(cls),
             !canHaveRuntimeObjects(owner, hierarchy: hierarchy), !canHaveRuntimeObjects(cls, hierarchy: hierarchy),
             !isThrowableBody(owner: cls, name: method.name, descriptor: method.descriptor)
         else { return false }
-        return !overrides.isOverridden(below: owner, name: method.name, descriptor: method.descriptor)
+        return !isOverridden(below: owner, name: method.name, descriptor: method.descriptor)
     }
 
     /// Whether the module of `owner` has the functions that calls of its
     /// methods go through: `dispatchFunctions`. A precompiled library is
     /// without them, and so is the class that nothing loads.
     func hasDispatchFunctions(_ owner: String, name: String, descriptor: String) -> Bool {
-        guard overrides != nil, libs.isEmpty, let file = hierarchy.classes[owner],
+        guard knowsOverrides, libs.isEmpty, let file = hierarchy.classes[owner],
             needsDispatchFunction(owner)
         else { return false }
         return file.methods.contains {
@@ -127,7 +127,7 @@ extension CodegenContext {
     func canBeProxy(_ owner: String) -> Bool {
         guard let file = hierarchy.classes[owner] else { return true }
         return file.accessFlags & 0x0200 != 0
-            && (makesProxies || overrides == nil || file.accessFlags & 0x2000 != 0
+            && (makesProxies || !knowsOverrides || file.accessFlags & 0x2000 != 0
                 || owner == "java/lang/annotation/Annotation")
     }
 
@@ -144,7 +144,7 @@ extension CodegenContext {
     /// The functions that calls of the methods of a class go through, for the
     /// module of that class.
     func dispatchFunctions(of file: ClassFile, constant: (String) -> String) -> [String] {
-        guard overrides != nil, libs.isEmpty, needsDispatchFunction(file.thisClass) else { return [] }
+        guard knowsOverrides, libs.isEmpty, needsDispatchFunction(file.thisClass) else { return [] }
         var out: [String] = []
         for method in file.methods where isDispatched(method) {
             guard let slot = vtableIndex(ofMethodIn: file.thisClass, name: method.name, descriptor: method.descriptor)

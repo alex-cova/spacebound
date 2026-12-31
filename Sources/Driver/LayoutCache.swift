@@ -184,6 +184,8 @@ enum LayoutCache {
             enums.insert(name)
         }
         guard index == lines.count else { return nil }
+        // `ObjectCache.prune` removes what was not used for the longest time.
+        utimes(url.path, nil)
         return LayoutCacheData(slots: slots, sharedSlots: sharedSlots, enumClasses: enums)
     }
 

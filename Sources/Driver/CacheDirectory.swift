@@ -30,7 +30,8 @@ public enum CacheLayout {
     /// cached dependency packs (`.sbmeta` archives plus manifests); `layout`
     /// holds the derived vtable and enum layout of `LayoutCache`.
     public static let categories = ["objects", "links", "builds", "module-index", "reachability", "packs", "layout"]
-    /// `ObjectCache.prune` starts removing least-recently-used objects above this size.
+    /// `ObjectCache.prune` starts removing least-recently-used entries (objects,
+    /// module indexes, reachability summaries and layouts) above this size.
     public static let pruneLimitBytes: Int64 = Int64(5) << 30
 }
 

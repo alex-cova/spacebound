@@ -4,30 +4,6 @@ import ClassFile
 import Foundation
 import BuildSupport
 
-/// The structural member shape of one class: what reachability's scan-time
-/// decisions may depend on (hierarchy, members, modifiers and body presence),
-/// without bytecode, attributes or constant-pool indices. A body edit keeps
-/// this shape; adding/removing a member or changing the hierarchy does not.
-func reachabilityMemberShape(of file: ClassFile) -> String {
-    var parts: [String] = [
-        "class", file.thisClass, String(file.accessFlags),
-        file.superClass ?? "", String(file.interfaces.count),
-    ]
-    parts += file.interfaces
-    parts.append("fields:\(file.fields.count)")
-    for field in file.fields {
-        parts += [field.name, field.descriptor, String(field.accessFlags)]
-    }
-    parts.append("methods:\(file.methods.count)")
-    for method in file.methods {
-        parts += [
-            method.name, method.descriptor, String(method.accessFlags),
-            method.code == nil ? "no-code" : "code",
-        ]
-    }
-    return cacheKey(parts: parts)
-}
-
 private struct ManifestEntry {
     var fingerprint: String
     var token: String
@@ -92,7 +68,7 @@ final class ReachabilityCache {
             .appendingPathComponent("reachability", isDirectory: true)
         let compilerPath = Bundle.main.executablePath ?? ""
         var contextParts: [String] = [
-            "reachability-cache-v1", Toolchain.version, String(Toolchain.runtimeABIVersion),
+            "reachability-cache-v2", Toolchain.version, String(Toolchain.runtimeABIVersion),
             compilerPath, fileIdentity(compilerPath) ?? "",
             toolchain.targetTriple, request.reflection.rawValue,
             String(request.reflectionStrict), String(request.inferApplicationReflection),
@@ -103,6 +79,8 @@ final class ReachabilityCache {
             jdkRelease?.osArch ?? "", jdkRelease?.osName ?? "",
             "libs:\(request.libs.count)",
         ]
+        contextParts.append("admits:\(request.admits.count)")
+        contextParts += request.admits.map { String(describing: $0) }
         if let home = request.jdkHome {
             contextParts += platformKeyParts(javaHome: home, source: request.platformSource)
         }
@@ -114,7 +92,9 @@ final class ReachabilityCache {
         }
         contextParts.append("inputs:\(request.inputs.count)")
         contextParts += request.inputs
-        var shapeParts: [String] = []
+        // The key of each class's members. A summary has those of the classes
+        // that its scan looked up, so they are not part of the file's key.
+        var tokens: [String: String] = [:]
 
         if let catalog = lazyCatalog {
             let fingerprints = catalog.indexedFingerprints()
@@ -137,7 +117,7 @@ final class ReachabilityCache {
                         entry.shape = shape
                     }
                     updated.entries[name] = entry
-                    shapeParts.append("\(name)=\(previous.token)")
+                    tokens[name] = previous.token
                 } else if let previous = old.entries[name] {
                     // The archive entry changed. Only a body edit is a reuse;
                     // parse this class to compare its member shape.
@@ -150,12 +130,12 @@ final class ReachabilityCache {
                     if let shape, let oldShape = previous.shape, oldShape == shape {
                         updated.entries[name] = ManifestEntry(
                             fingerprint: fingerprint, token: previous.token, shape: shape)
-                        shapeParts.append("\(name)=\(previous.token)")
+                        tokens[name] = previous.token
                     } else {
                         let token = shape.map { "s:" + $0 } ?? ("fp:" + fingerprint)
                         updated.entries[name] = ManifestEntry(
                             fingerprint: fingerprint, token: token, shape: shape)
-                        shapeParts.append("\(name)=\(token)")
+                        tokens[name] = token
                     }
                 } else {
                     // Root application classes are few: remember their member
@@ -166,7 +146,7 @@ final class ReachabilityCache {
                     let token = shape.map { "s:" + $0 } ?? ("fp:" + fingerprint)
                     updated.entries[name] = ManifestEntry(
                         fingerprint: fingerprint, token: token, shape: shape)
-                    shapeParts.append("\(name)=\(token)")
+                    tokens[name] = token
                 }
             }
             old = updated
@@ -180,13 +160,13 @@ final class ReachabilityCache {
                 && !isPlatformClassName(name)
             {
                 if old.entries[name] == nil && !name.hasPrefix("java/") && !name.hasPrefix("jdk/") {
-                    shapeParts.append("eager:\(name)=\(reachabilityMemberShape(of: file))")
+                    tokens[name] = reachabilityMemberShape(of: file)
                 }
             }
         } else {
             for name in workingClasses.keys.sorted() where !isPlatformClassName(name) {
                 if let file = workingClasses[name] {
-                    shapeParts.append("\(name)=\(reachabilityMemberShape(of: file))")
+                    tokens[name] = reachabilityMemberShape(of: file)
                 }
             }
             self.manifest = nil
@@ -194,10 +174,28 @@ final class ReachabilityCache {
             self.catalog = nil
             self.manifestInputNames = []
         }
-        let contextKey = cacheKey(parts: contextParts + shapeParts)
+        let contextKey = cacheKey(parts: contextParts)
         let summaryURL = root.appendingPathComponent("summaries", isDirectory: true)
             .appendingPathComponent(contextKey + ".bin")
-        self.store = ReachabilitySummaryStore(fileURL: summaryURL)
+        let store = ReachabilitySummaryStore(fileURL: summaryURL)
+        let locations = lazyCatalog?.indexedLocations() ?? [:]
+        store.classToken = { [tokens] name in
+            // A generated class follows from the one that it is made for.
+            var base = name[...]
+            for prefix in [CallClass.prefix, MemberClass.prefix] where base.hasPrefix(prefix) {
+                base = base.dropFirst(prefix.count)
+            }
+            let binary = String(base)
+            // The JDK is part of the file's key.
+            let token = tokens[binary] ?? (isPlatformClassName(binary) ? "jdk" : "-")
+            // Calls within one archive are followed further than others.
+            let archive = locations[binary].map { location in
+                String(location.displayName.prefix(upTo: location.displayName.lastIndex(of: "!")
+                    ?? location.displayName.startIndex))
+            } ?? ""
+            return token + " " + archive
+        }
+        self.store = store
     }
 
     /// Persist newly scanned summaries and remember the shapes of classes

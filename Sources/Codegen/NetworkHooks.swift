@@ -340,7 +340,7 @@ extension ModuleGen {
     }
 
     private func adoptedMethod(_ method: MethodRef) -> String? {
-        guard context.compiledMethods?.contains(method) ?? true, context.hierarchy.isLoaded(method.className)
+        guard context.isCompiled(method) ?? true, context.hierarchy.isLoaded(method.className)
         else { return nil }
         return mangleMethod(className: method.className, name: method.name, descriptor: method.descriptor)
     }
@@ -354,7 +354,7 @@ extension MethodEmitter {
     mutating func emitURLHandler(depth: inout Int, offset: Int) throws {
         let protocolName = try popRefSlot(depth: &depth)
         // Only a program that can make such a URL has them.
-        let handlers = urlHandlers.filter { context.compiledMethods?.contains($0) ?? true }
+        let handlers = urlHandlers.filter { context.isCompiled($0) ?? true }
         declares.insert("declare i32 @spacebound_url_protocol(ptr, i32)")
         let which = fresh("%up")
         emit("  \(which) = call i32 @spacebound_url_protocol(ptr \(protocolName), i32 \(handlers.count))")

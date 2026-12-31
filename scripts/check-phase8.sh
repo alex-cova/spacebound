@@ -253,4 +253,174 @@ field_layout_step field-layout-undo \
   'class A { long p = 7, q = 8; int a = 1; int b = 2; }' \
   'class B { static int read(A x) { return x.b; } }'
 
+# Edits of one program, each built on the caches of the builds before it:
+# the original, the edit, and the original again. One cache measures what was
+# reused. The other only gets verifying builds, which make everything afresh
+# and fail if a reused object or analysis result differs.
+MUT=$NATIVE_OUT/mutations
+rm -rf "$MUT"
+mkdir -p "$MUT/a"
+cat >"$MUT/a/Main.java" <<'JAVA'
+public class Main {
+    public static void main(String[] args) {
+        System.out.println(Util.describe(new Square(3)));
+        System.out.println(Util.sum(new int[] {1, 2, 3}));
+        System.out.println(new Greeter().greet("x"));
+        System.out.println(new Dog().sound());
+        System.out.println(new Box().total());
+    }
+}
+JAVA
+echo 'interface Shape { int area(); }' >"$MUT/a/Shape.java"
+echo 'class Square implements Shape { final int side; Square(int s) { side = s; } public int area() { return side * side; } }' >"$MUT/a/Square.java"
+cat >"$MUT/a/Util.java" <<'JAVA'
+class Util {
+    static String describe(Shape s) { return "area " + s.area(); }
+    static int sum(int[] values) { int total = 0; for (int v : values) total += v; return twice(total); }
+    static int twice(int v) { return v * 2; }
+}
+JAVA
+echo 'class Greeter { String greet(String name) { return "hello " + name; } }' >"$MUT/a/Greeter.java"
+echo 'class Animal { String sound() { return "..."; } }' >"$MUT/a/Animal.java"
+echo 'class Dog extends Animal {}' >"$MUT/a/Dog.java"
+echo 'class Box { int a = 1; int b = 2; int total() { return a * 10 + b; } }' >"$MUT/a/Box.java"
+
+mutation() { # name: the edited files are on stdin, each after "=== File.java"
+  rm -rf "$MUT/$1"
+  cp -R "$MUT/a" "$MUT/$1"
+  awk -v dir="$MUT/$1" '/^=== / { file = dir "/" $2; printf "" >file; next } { print >file }'
+}
+mutation body <<'JAVA'
+=== Util.java
+class Util {
+    static String describe(Shape s) { return "area " + s.area(); }
+    static int sum(int[] values) { int total = 1; for (int v : values) total += v; return twice(total); }
+    static int twice(int v) { return v * 2; }
+}
+JAVA
+mutation constant <<'JAVA'
+=== Greeter.java
+class Greeter { String greet(String name) { return "howdy " + name; } }
+JAVA
+mutation lambda <<'JAVA'
+=== Greeter.java
+class Greeter {
+    String greet(String name) {
+        java.util.function.Supplier<String> text = () -> "hello " + name;
+        return text.get();
+    }
+}
+JAVA
+mutation new-method <<'JAVA'
+=== Greeter.java
+class Greeter {
+    String greet(String name) { return "hello " + mark(name); }
+    static String mark(String name) { return "<" + name + ">"; }
+}
+JAVA
+mutation removed-method <<'JAVA'
+=== Util.java
+class Util {
+    static String describe(Shape s) { return "area " + s.area(); }
+    static int sum(int[] values) { int total = 0; for (int v : values) total += v; return total * 2; }
+}
+JAVA
+mutation jdk-method <<'JAVA'
+=== Greeter.java
+class Greeter { String greet(String name) { return Integer.toHexString(name.repeat(3).hashCode()); } }
+JAVA
+mutation new-class <<'JAVA'
+=== Circle.java
+class Circle implements Shape { public int area() { return 3; } }
+=== Greeter.java
+class Greeter { String greet(String name) { return Util.describe(new Circle()) + name; } }
+JAVA
+mutation override <<'JAVA'
+=== Dog.java
+class Dog extends Animal { @Override String sound() { return "woof"; } }
+JAVA
+mutation field-layout <<'JAVA'
+=== Box.java
+class Box { long p = 7, q = 8; int a = 1; int b = 2; int total() { return a * 10 + b + (int) (p + q); } }
+JAVA
+mutation interface-default <<'JAVA'
+=== Shape.java
+interface Shape { int area(); default String unit() { return "cm"; } }
+=== Util.java
+class Util {
+    static String describe(Shape s) { return "area " + s.area() + s.unit(); }
+    static int sum(int[] values) { int total = 0; for (int v : values) total += v; return twice(total); }
+    static int twice(int v) { return v * 2; }
+}
+JAVA
+
+mutation_build() { # variant sources label [build flags...]
+  local variant=$1 sources=$2 label=$3 cache; shift 3
+  local dir=$MUT/$variant
+  rm -rf "$dir/classes"
+  javac --release 17 -d "$dir/classes" "$MUT/$sources"/*.java
+  java -cp "$dir/classes" Main >"$dir/jvm.out"
+  for cache in cache verified; do
+    local flags=(--stats-json "$dir/$label.$cache.json")
+    [ "$cache" = cache ] || flags+=(--verify-module-index --verify-reachability)
+    if ! "$SPACEBOUND" build --cache-dir "$dir/$cache" -o "$dir/app-$cache" --main-class Main \
+      "${flags[@]}" "$@" "$dir/classes" >"$dir/build.log" 2>&1; then
+      echo "FAIL $variant $label ($cache): build"; tail -20 "$dir/build.log"; fail=1; return
+    fi
+    if ! "$dir/app-$cache" >"$dir/native.out" 2>&1 || ! cmp -s "$dir/jvm.out" "$dir/native.out"; then
+      echo "FAIL $variant $label ($cache)"; diff "$dir/jvm.out" "$dir/native.out" | head -5; fail=1; return
+    fi
+  done
+  # An edit regenerates the modules that asked about what it changed: a few
+  # here. Undoing it finds the objects of before.
+  local most=4
+  case $label in
+    original) most=1000000 ;;
+    *-undone) most=0 ;;
+    body | constant) most=1 ;;
+  esac
+  python3 - "$dir/$label.cache.json" "$variant $label" "$most" <<'EOF' || fail=1
+import json, sys
+s = json.load(open(sys.argv[1]))
+ok = s["modules_regenerated"] <= int(sys.argv[3])
+print("%s %-40s modules %4d/%4d  summaries %5d hit %5d missed" % (
+    "ok" if ok else "FAIL", sys.argv[2], s["modules_regenerated"],
+    s["modules_regenerated"] + s["modules_reused"],
+    s["reachability_summary_hits"], s["reachability_summary_misses"]))
+if not ok:
+    print("  missed:", s["module_miss_reasons"], s["module_miss_facts"])
+    sys.exit(1)
+EOF
+}
+mutations() { # variant [build flags...]
+  local variant=$1 edit; shift
+  mkdir -p "$MUT/$variant"
+  mutation_build "$variant" a original "$@"
+  for edit in body constant lambda new-method removed-method jdk-method new-class override field-layout \
+    interface-default; do
+    mutation_build "$variant" "$edit" "$edit" "$@"
+    mutation_build "$variant" a "$edit-undone" "$@"
+  done
+}
+mutations plain
+mutations reflection-app --reflection=app
+mutations optimized -O2
+
+# Summaries are kept by input path, not by what the program has in it, so the
+# JDK methods of one program are offered to the next one there. Each build
+# compares them with a fresh analysis.
+CROSS=$MUT/cross
+mkdir -p "$CROSS"
+for program in core/src:LangCore streams/src:OwnCollector reflection/src:ReflectCalls enums/src:EnumBasics core/src:LangCore; do
+  src=fixtures/${program%:*} main=${program#*:}
+  rm -rf "$CROSS/classes"
+  javac --release 21 -d "$CROSS/classes" $(find "$src" -name "*.java") 2>/dev/null
+  if "$SPACEBOUND" build --cache-dir "$CROSS/cache" -o "$CROSS/app" --main-class "$main" --reflection=app \
+    --verify-reachability "$CROSS/classes" >"$CROSS/build.log" 2>&1; then
+    echo "ok summaries verify across programs ($main)"
+  else
+    echo "FAIL summaries across programs ($main)"; tail -c 600 "$CROSS/build.log"; fail=1
+  fi
+done
+
 exit "$fail"

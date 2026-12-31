@@ -131,7 +131,7 @@ extension ModuleGen {
     /// a subclass of `AtomicReference` and an interface with a `get`.
     /// With `exactly`, it does not call a method that overrides that one.
     mutating func hookCallerReference(to method: MethodInfo, of owner: String, exactly: Bool = false) -> String? {
-        guard context.hookedTargets.contains(MethodRef(
+        guard context.isHooked(MethodRef(
             className: owner, name: method.name, descriptor: method.descriptor))
         else { return nil }
         let function = nativeCaller(of: method, in: owner)

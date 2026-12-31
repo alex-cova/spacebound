@@ -18,6 +18,15 @@ public struct MissingClasses: Sendable {
 
     public static let none = MissingClasses()
 
+    /// Where the classes that are asked about are noted.
+    var reads: FactRecorder?
+
+    var unrecorded: MissingClasses {
+        var copy = self
+        copy.reads = nil
+        return copy
+    }
+
     private init() {
         causes = [:]
         isMissing = { _ in false }
@@ -53,7 +62,7 @@ public struct MissingClasses: Sendable {
             }
             return nil
         }
-        for name in hierarchy.classes.keys { _ = cause(of: name) }
+        for name in hierarchy.classes.all.keys { _ = cause(of: name) }
         self.causes = causes
         self.isMissing = isMissing
     }
@@ -69,6 +78,7 @@ public struct MissingClasses: Sendable {
             element = element.dropFirst().dropLast()
         }
         let binary = String(element)
+        reads?.note(.type(binary))
         return causes[binary] ?? (isMissing(binary) ? name : nil)
     }
 

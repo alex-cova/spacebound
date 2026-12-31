@@ -50,7 +50,7 @@ struct HierarchyTests {
 
     @Test("A class whose superclass is not loaded can extend anything")
     func unloadedSuperclass() {
-        let known = hierarchyFixture().classes
+        let known = hierarchyFixture().classes.all
         let lost = Asm().build(thisClass: "Lost", superClass: "Middle", methods: [])
         let hierarchy = ClassHierarchy(classes: known.merging(["Lost": lost]) { a, _ in a })
         #expect(hierarchy.isAssignable(from: .object("Derived"), to: .object("Base")))

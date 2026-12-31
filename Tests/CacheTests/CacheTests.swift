@@ -171,6 +171,35 @@ struct ObjectCacheTests {
         }
     }
 
+    @Test("Pruning removes reachability summaries with their sidecars, and layouts")
+    func pruneAnalysisCaches() throws {
+        try withCache { cache, dir in
+            let now = Date()
+            func write(_ path: String, hours: Double) throws -> URL {
+                let url = cache.dir.appendingPathComponent(path)
+                try FileManager.default.createDirectory(
+                    at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(repeating: 7, count: 100).write(to: url)
+                try FileManager.default.setAttributes(
+                    [.modificationDate: now.addingTimeInterval(-hours * 3600)], ofItemAtPath: url.path)
+                return url
+            }
+            // The base of `used` is old, but its delta was written lately.
+            let used = try [
+                write("reachability/summaries/used.bin", hours: 50),
+                write("reachability/summaries/used.bin.delta", hours: 2),
+            ]
+            let unused = try [
+                write("reachability/summaries/unused.bin", hours: 40),
+                write("reachability/summaries/unused.fmt", hours: 40),
+                write("layout/v1/unused.txt", hours: 30),
+            ]
+            cache.prune(limit: 300, now: now)
+            #expect(used.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+            #expect(unused.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+        }
+    }
+
     @Test("A new cache is marked; one with other files is not, and is never pruned")
     func marker() throws {
         let files = FileManager.default

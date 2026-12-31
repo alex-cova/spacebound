@@ -140,8 +140,8 @@ Fixes and additions in this change:
    classes, bootstrap entries, and so on). Method code bytes remain the
    module source digest. Unknown attributes are kept verbatim,
    conservatively.
-3. **Corrupt/truncated index safety.** The module index is versioned (`v2`
-   header); missing/malformed/truncated entries are safe, explained misses
+3. **Corrupt/truncated index safety.** The module index is versioned (`v3`
+   header, see [Invalidation by recorded facts](#invalidation-by-recorded-facts)); missing/malformed/truncated entries are safe, explained misses
    and are rebuilt. Older index files are rejected rather than
    misinterpreted.
 4. **Atomic publish and last-good output.** A successful link publishes the
@@ -166,19 +166,17 @@ Reachability now keeps persistent semantic summaries under
   fingerprint, its member shape (`superclass`, interfaces, fields, method
   declarations and code presence, not method bodies or attributes) and a
   stable shape token. Root archive classes have their shape computed on first
-  use; nested repository jars remain lazy. A body edit that keeps the member
-  shape reuses the same token and context, while added/removed members or
-  classes change the context and conservatively miss every summary.
+  use; nested repository jars remain lazy. A body edit keeps the token.
 - `summaries/<context>.bin` stores per-method scan action summaries keyed by
-  method, class source digest, session configuration, call state (entries,
-  hints, requirements, expressions), initial class names and the Formatter
-  dead-invoke variant where it matters. Actions carry semantic inputs (calls,
-  classes, virtual sites, hints, reflection results) and are replayed on a fresh
-  session, so unchanged methods skip bytecode decoding, resolution and rule
-  scanning while changed methods are scanned and recorded live. The file format
-  interns strings and action payloads; corrupt/missing files are safe misses.
-  Summary entries are only loaded from the same compiler binary identity,
-  toolchain, inputs and structural context.
+  method, class source digest, session configuration and the Formatter
+  dead-invoke variant where it matters, together with the facts that the scan
+  read. Actions carry semantic inputs (calls, classes, virtual sites, hints,
+  reflection results) and are replayed on a fresh session, so unchanged methods
+  skip bytecode decoding, resolution and rule scanning while changed methods
+  are scanned and recorded live. The file format interns strings and action
+  payloads; corrupt/missing files are safe misses. The context is the compiler
+  binary, toolchain, options, JDK, libraries, `--admit` and input paths, not the
+  classes in the inputs.
 - `summaries/<context>.fmt` caches per-method format-closure collections and
   class "names a format method" results across passes and builds.
 - `loadShell` completes JDK superclass/interface shells from `java.base` while
@@ -264,10 +262,8 @@ Reachability now keeps persistent semantic summaries under
   fell from 0.473 s to 0.456 s and summary replay from 279 ms to 264 ms
   (`docs/development-evidence/replay-fast-paths/summary.json`).
 
-The summaries are conservative around semantic state: changed member shape,
-changed call state/initial classes, or a different compiler binary invalidates
-the affected context instead of guessing. Within a matching context, unchanged
-methods replay their recorded scan actions. On the Boot body-edit benchmark
+A summary is replayed only while its facts have their answers.
+On the Boot body-edit benchmark
 (JDK 21, release compiler, fresh cache) session continuation, layout caching,
 searched-method batching, allocation-free cache-key hashing, direct cached
 object linking, set-digest module indexing, streamed metadata hashing and
@@ -288,6 +284,61 @@ append a delta), layout key and text-cache lookup still cost ~0.30 s, and the
 `docs/development-evidence/module-index-fast/summary.json`,
 `docs/development-evidence/search-batch/summary.json` and
 `docs/development-evidence/layout-cache/summary.json`.
+
+### Invalidation by recorded facts
+
+Both the module index and the reachability summaries record what they read about
+the rest of the program (`Sources/Analysis/Facts.swift`) and are reused while
+the answers are the same. This replaces keys that held every class name,
+superclass, method list and member shape, so that adding one method missed
+everything.
+
+**Code generation** (`module-index/v3`). The whole-program properties of
+`CodegenContext` are private, and their accessors record a fact: a class (its
+metadata with that of its supertypes, or that there is none), what the program
+does with a method, a vtable number, whether something overrides a method, or
+what could be inlined. `ClassTable` records each lookup of a class. A new
+whole-program property needs an accessor and an answer in `answer(_:)`.
+`ClassTable.all` records nothing: use it only for what has a fact of its own,
+and note the class in `instanceLayout`-like memos, which answer without a
+lookup. What is not a fact is in the key of the index file: compiler, options,
+libraries, JDK data, main class and `CodegenContext.programKeyParts`. A module
+keeps up to 16 records, so undoing an edit finds the object of before. The
+`module_miss_facts` stat names a fact that changed.
+
+**Reachability** (summary format 5). While a method is scanned, the lookups of
+classes, class-name prefix searches and archive comparisons are recorded. Memos
+of the session and of `FrameworkRules` are not used then. What a recorded
+action does is not recorded, because replay does it again. A class fact says
+whether the class was loaded before the scan, whether loading it finds a class
+file, its member shape and its archive. **The first two matter:** which JDK
+classes can be loaded differs between programs with the same JDK, and without
+them summaries of one program gave a wrong result in the next one.
+
+Checks: `check-phase8.sh` edits a program in ten ways and back, with
+`--verify-module-index --verify-reachability`, and builds four unrelated
+programs from one path so that their JDK summaries meet. Both flags now build
+even when the output is up to date; before, they checked nothing then.
+
+To roll back: `--no-cache` builds without any of this, and
+`spacebound cache clean` removes the stored files. The older `module-index/v2`
+files are not read, and pruning removes them in time.
+
+**Not done: skipping replay.** An unchanged program still replays every summary
+after an edit. Comparing only the changed methods' new actions with the stored
+ones is not sound as it stands, since a scan's result depends on which classes
+were loaded when it ran. The replay took 39 ms of a 356 ms body edit of
+`LangCore`.
+
+**Open: cost on large programs.** On Spring Boot, cold builds and body edits are
+about 9% slower than before; see `compiler-performance.md`.
+
+### Cache eviction
+
+`spacebound cache` pruning now also covers `reachability/` (a summary leaves
+with its `.delta` and `.fmt` files) and `layout/`, by last use, and runs after a
+whole summary file is written as well as after 100 object misses. A large cache
+from before is cut to about 4 GB by the next such build.
 
 ### Dependency packs (Phase 4)
 

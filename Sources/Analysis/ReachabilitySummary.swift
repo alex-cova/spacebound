@@ -56,22 +56,14 @@ public func reachabilitySummaryConfigKey(
     namedTextClasses: Set<String>?, inferenceClasses: Set<String>?
 ) -> String {
     var parts = [
-        "reachability-summary-v4",
+        "reachability-summary-v5",
         "keepsNamed=\(keepsNamedConstructors)",
         "externalOwnerSites=\(externalOwnerSites)",
         "inferReflection=\(inferReflection)",
     ]
-    for (label, values) in [
-        ("namedText", namedTextClasses), ("inference", inferenceClasses),
-    ] {
-        if let values {
-            let sorted = values.sorted()
-            parts.append("\(label)=1:\(sorted.count)")
-            parts += sorted
-        } else {
-            parts.append("\(label)=0")
-        }
-    }
+    // Which classes are in them is a fact of the scans that ask.
+    parts.append("namedText=\(namedTextClasses != nil)")
+    parts.append("inference=\(inferenceClasses != nil)")
     return cacheKey(parts: parts)
 }
 
@@ -86,36 +78,6 @@ func reachabilityDeadVariant(_ deadInvokes: Set<DeadInvoke>) -> String {
 
 func reachabilityDeadVariants(_ deadInvokes: Set<DeadInvoke>) -> [MethodRef: String] {
     Dictionary(grouping: deadInvokes, by: \.caller).mapValues { reachabilityDeadVariant(Set($0)) }
-}
-
-/// The call-level inputs that determine traversal order and initial state for
-/// one reachability computation. Summaries are valid only for the same key.
-public func reachabilityCallStateKey(
-    entries: [MethodRef], hints: [ReachabilityHint], requirements: ReflectionRequirements,
-    expressions: ExpressionNames
-) -> String {
-    var writer = SummaryWriter()
-    writer.u32(UInt32(entries.count))
-    for entry in entries { writer.methodRef(entry) }
-    writer.u32(UInt32(hints.count))
-    for hint in hints { writer.hint(hint) }
-    let requirements = requirements.keys.sorted {
-        ($0.target.identity, $0.capability.rawValue) < ($1.target.identity, $1.capability.rawValue)
-    }
-    writer.u32(UInt32(requirements.count))
-    for requirement in requirements {
-        writer.string(requirement.target.identity)
-        writer.string(requirement.capability.rawValue)
-    }
-    let (methods, fields, types) = (
-        expressions.methods.sorted(), expressions.fields.sorted(), expressions.types.sorted())
-    writer.strings(methods)
-    writer.strings(fields)
-    writer.strings(types)
-    var digest = SHA256.Digest()
-    digest.update(writer.bytes)
-    // cacheKey also handles ordering and length prefixes for string tables.
-    return cacheKey(parts: [SHA256.hex(writer.bytes)])
 }
 
 // MARK: - Binary coding
@@ -554,6 +516,32 @@ private func decodeAction(_ reader: inout SummaryReader) -> ScanAction? {
     }
 }
 
+/// The facts of a summary, after its string table.
+private func decodeFacts(_ reader: inout SummaryReader) -> [(fact: String, answer: String)]? {
+    guard let count = reader.u32(), let count = Int(exactly: count), count <= reader.remaining / 2 else { return nil }
+    var facts: [(fact: String, answer: String)] = []
+    facts.reserveCapacity(count)
+    for _ in 0 ..< count {
+        guard let fact = reader.string(), let answer = reader.string() else { return nil }
+        facts.append((fact, answer))
+    }
+    return facts
+}
+
+private func decodeEntryFacts(_ bytes: [UInt8], range: Range<Int>) -> [(fact: String, answer: String)]? {
+    var header = SummaryReader(bytes: bytes, start: range.lowerBound, end: range.upperBound)
+    guard let count = header.u32(), let count = Int(exactly: count), count <= header.remaining / 4
+    else { return nil }
+    var table: [String] = []
+    table.reserveCapacity(count)
+    for _ in 0 ..< count {
+        guard let value = header.rawString() else { return nil }
+        table.append(value)
+    }
+    var reader = SummaryReader(bytes: bytes, start: header.position, end: range.upperBound, stringTable: table)
+    return decodeFacts(&reader)
+}
+
 private func decodeEntryActions(_ bytes: [UInt8], range: Range<Int>) -> [ScanAction]? {
     var header = SummaryReader(bytes: bytes, start: range.lowerBound, end: range.upperBound)
     guard let count = header.u32(), let count = Int(exactly: count),
@@ -567,6 +555,7 @@ private func decodeEntryActions(_ bytes: [UInt8], range: Range<Int>) -> [ScanAct
     }
     var reader = SummaryReader(
         bytes: bytes, start: header.position, end: range.upperBound, stringTable: table)
+    guard decodeFacts(&reader) != nil else { return nil }
     var actions: [ScanAction] = []
     while reader.position < reader.end {
         guard let action = decodeAction(&reader) else { return nil }
@@ -610,6 +599,8 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     public private(set) var fullWrites = 0
     public private(set) var deltaRewrites = 0
     public private(set) var fullCompactions = 0
+    /// The bytes of the files that `save` wrote as a whole.
+    public private(set) var fullBytesWritten = 0
     public private(set) var verificationChecks = 0
     public private(set) var verificationFailure: String?
     public let formatCache: FormatCollectionCache
@@ -642,7 +633,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     }
 
     private static let magic: [UInt8] = Array("SBRH".utf8)
-    private static let version: UInt32 = 4
+    private static let version: UInt32 = 5
 
     private func load() {
         guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
@@ -725,6 +716,8 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             payloads[key] = payload
             order.append(key)
         }
+        // `ObjectCache.prune` removes what was not used for the longest time.
+        utimes(fileURL.path, nil)
         archive = bytes
         payloadRanges = ranges
         priorPayloads = payloads
@@ -803,35 +796,54 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             classDigest: classDigest, variant: variant)
     }
 
+    /// What a class is now: the key of its members, which the driver knows
+    /// also for one that is not loaded.
+    public var classToken: ((String) -> String)?
+
     /// The actions of one method under this class digest and session variant,
-    /// or nil when there is no valid summary.
-    func lookup(_ ref: MethodRef, classDigest: String, variant: String) -> [ScanAction]? {
+    /// or nil when there is no summary whose facts still have their answers.
+    func lookup(
+        _ ref: MethodRef, classDigest: String, variant: String, answer: (String) -> String = { _ in "" }
+    ) -> [ScanAction]? {
         let key = key(ref, classDigest, variant)
+        let started = Date()
+        defer { decodeSeconds += Date().timeIntervalSince(started) }
+        let bytes: [UInt8]
+        let range: Range<Int>
+        if let new = newEntries[key] {
+            (bytes, range) = (new, 0 ..< new.count)
+        } else if let payload = priorPayloads[key], payload < payloadRanges.count {
+            (bytes, range) = (archive, payloadRanges[payload])
+        } else {
+            misses += 1
+            return nil
+        }
+        // Checked each time: a later pass can have another answer.
+        guard let facts = decodeEntryFacts(bytes, range: range),
+            facts.allSatisfy({ answer($0.fact) == $0.answer })
+        else {
+            misses += 1
+            return nil
+        }
         if let cached = decodedCache[key] {
             hits += 1
             return cached
         }
-        let started = Date()
-        defer { decodeSeconds += Date().timeIntervalSince(started) }
-        if let bytes = newEntries[key], let actions = decodeEntryActions(bytes, range: 0 ..< bytes.count) {
-            hits += 1
-            decodedCache[key] = actions
-            return actions
+        guard let actions = decodeEntryActions(bytes, range: range) else {
+            misses += 1
+            return nil
         }
-        if let payload = priorPayloads[key], payload < payloadRanges.count,
-            let actions = decodeEntryActions(archive, range: payloadRanges[payload])
-        {
-            hits += 1
-            decodedCache[key] = actions
-            return actions
-        }
-        misses += 1
-        return nil
+        hits += 1
+        decodedCache[key] = actions
+        return actions
     }
 
     /// Save one method's scan in order. Repeated actions are kept because a
     /// later repeat can observe state changed by actions between the two.
-    func record(_ ref: MethodRef, classDigest: String, variant: String, actions: [ScanAction]) {
+    func record(
+        _ ref: MethodRef, classDigest: String, variant: String, facts: [(fact: String, answer: String)] = [],
+        actions: [ScanAction]
+    ) {
         let table = SummaryStringTable()
         var actionWriter = SummaryWriter()
         actionWriter.stringTable = table
@@ -844,11 +856,21 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
                 actionWriter.bytes.removeSubrange(start ..< actionWriter.bytes.count)
             }
         }
+        var factWriter = SummaryWriter()
+        factWriter.stringTable = table
+        factWriter.u32(UInt32(facts.count))
+        for (fact, answer) in facts {
+            factWriter.string(fact)
+            factWriter.string(answer)
+        }
         var encoded = SummaryWriter()
         encoded.u32(UInt32(table.entries.count))
         for value in table.entries { encoded.rawString(value) }
+        encoded.bytes.append(contentsOf: factWriter.bytes)
         encoded.bytes.append(contentsOf: actionWriter.bytes)
-        newEntries[key(ref, classDigest, variant)] = encoded.bytes
+        let entry = key(ref, classDigest, variant)
+        decodedCache[entry] = nil
+        newEntries[entry] = encoded.bytes
         dirty = true
         recorded += 1
     }
@@ -947,6 +969,8 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             deltaIndex = [:]
             deltaWrites = 0 // counts only the current delta file
             fullWrites += 1
+            let format = formatURL.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path) }
+            fullBytesWritten += writer.bytes.count + ((format?[.size] as? NSNumber)?.intValue ?? 0)
             dirty = false
         } catch {
             // Cache I/O is best-effort; the build already has its result.

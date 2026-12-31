@@ -457,7 +457,7 @@ extension MethodEmitter {
         if let callee = directCalls.first {
             guard let parsed = try? parseMethodDescriptor(callee.ref.descriptor),
                 parsed.parameters.count + (callee.isStatic ? 0 : 1) == arguments,
-                context.compiledMethods?.contains(callee.ref) == true
+                context.isCompiled(callee.ref) == true
             else { return nil }
             symbol = "@" + mangleMethod(className: callee.ref.className, name: callee.ref.name, descriptor: callee.ref.descriptor) + "("
             result = .method(callee.ref)
@@ -756,13 +756,13 @@ extension StackObjects {
                     }
                 })
             }
-            for file in context.hierarchy.classes.values {
+            for file in context.hierarchy.classes.all.values {
                 for method in file.methods where method.accessFlags & 0x000A == 0 {
                     guard let number = numbers[method.name + method.descriptor] else { continue }
                     let ref = MethodRef(className: file.thisClass, name: method.name, descriptor: method.descriptor)
                     if let use = index[ref] {
                         signatures[number].methods.append(use)
-                    } else if method.accessFlags & 0x0100 != 0 || context.compiledMethods?.contains(ref) != false {
+                    } else if method.accessFlags & 0x0100 != 0 || context.isCompiled(ref) != false {
                         signatures[number].hasOther = true
                     }
                 }

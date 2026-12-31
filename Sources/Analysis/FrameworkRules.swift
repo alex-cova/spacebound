@@ -21,6 +21,11 @@ final class FrameworkRules {
     private let sameArchive: ((String, String) -> Bool)?
 
     private var springDataRepositoryTypes: [String: Bool] = [:]
+
+    /// Drop what answers without looking at a class again.
+    func forgetMemos() {
+        springDataRepositoryTypes = [:]
+    }
     private var repositoryMethodNames = Set<String>()
     private var repositoryImplementationClasses = Set<String>()
     private var rootedHandlerClasses = Set<String>()
