@@ -52,7 +52,9 @@ func runtimeDirectory() throws -> String {
         let bundleURL = base.appendingPathComponent(bundleName)
         guard let bundle = Bundle(url: bundleURL),
             let runtime = bundle.url(forResource: "runtime", withExtension: nil),
-            FileManager.default.fileExists(atPath: runtime.appendingPathComponent("spacebound_runtime.c").path)
+            ["spacebound_runtime.c", "manifest.json"].allSatisfy({
+                FileManager.default.fileExists(atPath: runtime.appendingPathComponent($0).path)
+            })
         else { continue }
         return runtime.path
     }

@@ -44,6 +44,7 @@ struct BuildRecord: Codable {
             layers["build_record"] = ["hit": true]
             layers["module_index"] = ["skipped": true]
             layers["object"] = ["skipped": true]
+            layers["runtime"] = ["skipped": true]
             layers["reachability"] = ["skipped": true]
             layers["link"] = ["skipped": true]
             stats["cache_layers"] = layers
@@ -52,6 +53,7 @@ struct BuildRecord: Codable {
         stats["modules_regenerated"] = 0
         stats["changed_modules"] = [String]()
         stats["objects_compiled"] = 0
+        stats["runtime_unit_seconds"] = [String: Double]()
         stats["module_miss_reasons"] = [String: Int]()
         stats["module_miss_facts"] = [String: String]()
         stats["clang_invocations"] = 0

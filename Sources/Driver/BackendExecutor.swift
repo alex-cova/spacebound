@@ -14,6 +14,8 @@ struct BackendStats: Sendable {
     var moduleLineTableSeconds = 0.0
     var moduleStoreSeconds = 0.0
     var supportTaskSeconds = 0.0
+    /// What Clang took for each support job, by the path of its object.
+    var singleSeconds: [String: Double] = [:]
     var firstWorkStarted: Date?
     var lastWorkEnded: Date?
     var firstIRStarted: Date?
@@ -249,6 +251,7 @@ final class BackendExecutor: @unchecked Sendable {
                 stats.supportJobs += 1
                 stats.clangProcesses += 1
                 stats.supportTaskSeconds += ended.timeIntervalSince(started)
+                stats.singleSeconds[job.output.path] = ended.timeIntervalSince(started)
                 recordEndLocked(ended, ir: false)
                 condition.unlock()
             case .ir(let queued):

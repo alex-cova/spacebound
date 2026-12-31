@@ -1395,6 +1395,9 @@ private func buildExecutable(
     var objectHits = 0
     var objectMisses = 0
     var supportObjectMisses = 0
+    var runtimeUnits = 0
+    var runtimeMisses = 0
+    var runtimeUnitSeconds: [String: Double] = [:]
     var missReasonCounts: [String: Int] = [:]
     var missFacts: [String: String] = [:]
     var resourcesBytes = 0
@@ -1505,6 +1508,8 @@ private func buildExecutable(
             "modules_regenerated": modulesRegenerated,
             "changed_modules": changedModules,
             "objects_compiled": objectsCompiled,
+            "runtime_units": runtimeUnits,
+            "runtime_unit_seconds": runtimeUnitSeconds,
             "module_miss_reasons": missReasonCounts,
             "module_miss_facts": missFacts,
             "stack_objects_placed": stackObjectsPlaced,
@@ -1514,6 +1519,7 @@ private func buildExecutable(
             "cache_layers": [
                 "module_index": ["hits": moduleIndexHits, "misses": moduleIndexMisses],
                 "object": ["hits": objectHits, "misses": objectMisses],
+                "runtime": ["hits": runtimeUnits - runtimeMisses, "misses": runtimeMisses],
                 "reachability": [
                     "hits": reachCache?.store?.hits ?? 0,
                     "misses": reachCache?.store?.misses ?? 0,
@@ -2060,9 +2066,8 @@ private func buildExecutable(
     // Runtime + launcher go through the same cache.
     let resourcesStarted = Date()
     let runtimeURL = URL(fileURLWithPath: request.runtimeDir)
-    let runtimeC = runtimeURL.appendingPathComponent("spacebound_runtime.c")
-    let runtimeContent = try runtimeSources(runtimeURL)
-    var runtimeO = tempDir.appendingPathComponent("spacebound_runtime.o")
+    let runtime = try RuntimeSources.load(directory: runtimeURL, targetTriple: report.targetTriple)
+    var runtimeObjects = runtime.units.map { tempDir.appendingPathComponent($0.objectName) }
     let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
     let launcherC = tempDir.appendingPathComponent("_launcher.c")
     var launcherO = tempDir.appendingPathComponent("_launcher.o")
@@ -2111,33 +2116,39 @@ private func buildExecutable(
         try resources.data.write(to: resourceFile)
         resourceSeconds = Date().timeIntervalSince(resourcesStarted)
         resourcesBytes = resources.data.count
-        let supportJobs = [
-            ClangJob(
-                language: .runtime, digest: compiler.digest(language: .runtime, key: ["file", runtimeContent]),
-                args: [
-                    "-c", runtimeC.path,
-                    "-o", runtimeO.path, "-I", runtimeURL.path, "--target=\(report.targetTriple)",
-                ] + targetSDKFlags(report.targetTriple)
-                    + (request.swiftLibrary != nil ? ["-fvisibility=hidden"] : []),
-                output: runtimeO),
-            ClangJob(
-                language: .c,
-                digest: compiler.digest(
-                    language: .c, key: ["source", launcherSource, runtimeContent, resourceDigest]),
-                args: [
-                    "-c", launcherC.path, "-o", launcherO.path,
-                    "-I", runtimeURL.path, "--target=\(report.targetTriple)",
-                    "-DSPACEBOUND_RESOURCES=\"\(resourceFile.path)\"",
-                ] + targetSDKFlags(report.targetTriple)
-                    + (request.swiftLibrary != nil ? ["-fvisibility=hidden"] : []),
-                output: launcherO),
-        ]
-        for job in supportJobs {
-            if let cachedURL = compiler.cachedObjectURL(digest: job.digest) {
-                if job.language == .runtime { runtimeO = cachedURL } else { launcherO = cachedURL }
+        let targetFlags = ["--target=\(report.targetTriple)"] + targetSDKFlags(report.targetTriple)
+        // A library keeps the names of its runtime to itself, so its objects
+        // are not those of a program.
+        let visibility = request.swiftLibrary != nil ? ["-fvisibility=hidden"] : []
+        for (index, unit) in runtime.units.enumerated() {
+            let digest = compiler.digest(
+                language: .runtime, key: ["unit", unit.source, unit.digest] + visibility)
+            if let cachedURL = compiler.cachedObjectURL(digest: digest) {
+                runtimeObjects[index] = cachedURL
                 continue
             }
-            clangJobs.append(job)
+            runtimeMisses += 1
+            clangJobs.append(ClangJob(
+                language: .runtime, digest: digest,
+                args: [
+                    "-c", runtimeURL.appendingPathComponent(unit.source).path,
+                    "-o", runtimeObjects[index].path, "-I", runtimeURL.path,
+                ] + targetFlags + visibility,
+                output: runtimeObjects[index]))
+        }
+        let launcherDigest = compiler.digest(
+            language: .c,
+            key: ["source", launcherSource, runtime.headerDigest, resourceDigest] + visibility)
+        if let cachedURL = compiler.cachedObjectURL(digest: launcherDigest) {
+            launcherO = cachedURL
+        } else {
+            clangJobs.append(ClangJob(
+                language: .c, digest: launcherDigest,
+                args: [
+                    "-c", launcherC.path, "-o", launcherO.path, "-I", runtimeURL.path,
+                    "-DSPACEBOUND_RESOURCES=\"\(resourceFile.path)\"",
+                ] + targetFlags + visibility,
+                output: launcherO))
         }
         for job in clangJobs {
             backend.submitSingle(
@@ -2147,6 +2158,12 @@ private func buildExecutable(
         objectsCompiled = modules.filter { !$0.cached }.count + clangJobs.count
         backend.finishProducing()
         backendStats = try backend.wait()
+        for (index, unit) in runtime.units.enumerated() {
+            // What came from the cache took no time.
+            if let seconds = backendStats.singleSeconds[runtimeObjects[index].path] {
+                runtimeUnitSeconds[unit.source] = seconds
+            }
+        }
         clangSupportSeconds = backendStats.supportTaskSeconds
         backendModulesSumSeconds = backendStats.moduleTaskSeconds
         backendIRModules = backendStats.irModules
@@ -2187,12 +2204,13 @@ private func buildExecutable(
     }
     let objectFiles = modules.map(\.oURL.path)
     let cacheMisses = clangJobs.count + modules.filter { !$0.cached }.count
-    let cacheHits = modules.count + 2 - cacheMisses
+    let supportJobs = runtime.units.count + 1
+    let cacheHits = modules.count + supportJobs - cacheMisses
     var clangInvocations = cacheMisses
     // Per-layer cache accounting. A module whose object was found by the
     // module index counts as a module-index hit; one whose IR was regenerated
     // but whose identical object was already in the object store is an object hit.
-    let supportJobs = 2
+    runtimeUnits = runtime.units.count
     objectHits = modules.filter { $0.cached && !$0.skippedIR }.count + (supportJobs - supportObjectMisses)
     objectMisses = modules.filter { !$0.cached }.count + supportObjectMisses
     moduleIndexHits = irCacheHits
@@ -2244,7 +2262,9 @@ private func buildExecutable(
         target: report.targetTriple, abi: Toolchain.runtimeABIVersion,
         version: Toolchain.version, clang: clang.path, optimization: request.optimization,
         output: outputPath, linkerFlags: linkFlags,
-        modules: modules.map(\.digest), runtime: runtimeContent, launcher: launcherSource + resourceDigest,
+        modules: modules.map(\.digest),
+        runtime: runtime.units.map { "\($0.source) \($0.digest)" }.joined(separator: "\n"),
+        launcher: launcherSource + runtime.headerDigest + resourceDigest,
         archives: archiveDigests, profile: request.profile)
     let stampURL = request.cacheDir.map { dir in
         URL(fileURLWithPath: dir, isDirectory: true)
@@ -2284,7 +2304,7 @@ private func buildExecutable(
             archiveArgs = ["-Wl,--whole-archive"] + universe.archives + ["-Wl,--no-whole-archive"]
         }
         do {
-            let objects = objectFiles + [runtimeO.path, launcherO.path]
+            let objects = objectFiles + runtimeObjects.map(\.path) + [launcherO.path]
             if let library = request.swiftLibrary {
                 try linkLibrary(
                     objects, archives: universe.archives,
@@ -2438,43 +2458,6 @@ func canonicalOutputPath(_ output: String) -> String {
     return URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
         .appendingPathComponent(url.lastPathComponent).path
 }
-
-/// Every file in the runtime directory, by name, for cache keys and the
-/// link stamp: the launcher and runtime both include the header.
-private func runtimeSources(_ runtimeURL: URL) throws -> String {
-    let names: [String]
-    do {
-        names = try FileManager.default.contentsOfDirectory(atPath: runtimeURL.path)
-            .filter { $0.hasSuffix(".c") || $0.hasSuffix(".h") }.sorted()
-    } catch {
-        throw BuildError.io("cannot read runtime directory \(runtimeURL.path): \(error)")
-    }
-    guard names.contains("spacebound_runtime.c") else {
-        throw BuildError.io("no spacebound_runtime.c in runtime directory \(runtimeURL.path)")
-    }
-    var parts: [String] = []
-    for name in names {
-        let url = runtimeURL.appendingPathComponent(name)
-        do {
-            parts.append("\(name)\n\(try String(contentsOf: url, encoding: .utf8))")
-        } catch {
-            throw BuildError.io("cannot read \(url.path): \(error)")
-        }
-    }
-    // The runtime includes these as they are.
-    let languages = runtimeURL.appendingPathComponent("languages")
-    for name in ((try? FileManager.default.contentsOfDirectory(atPath: languages.path)) ?? []).sorted() {
-        var hash = SHA256.Digest()
-        do {
-            try Data(contentsOf: languages.appendingPathComponent(name)).withUnsafeBytes { hash.update($0) }
-        } catch {
-            throw BuildError.io("cannot read \(languages.path)/\(name): \(error)")
-        }
-        parts.append("\(name)\n\(hash.finalize())")
-    }
-    return parts.joined(separator: "\n")
-}
-
 
 extension MethodRef {
     /// Among `GenericReflection.methods`.

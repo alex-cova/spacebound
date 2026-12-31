@@ -1,0 +1,15 @@
+{
+  "units": [
+    {
+      "source": "spacebound_runtime.c",
+      "assets": [
+        "languages/compact.dat",
+        "languages/currencies.dat",
+        "languages/dates.dat",
+        "languages/names.dat",
+        "languages/numbers.dat",
+        "languages/zones.dat"
+      ]
+    }
+  ]
+}
