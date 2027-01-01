@@ -119,7 +119,7 @@ loaded and replayed. A reused search loads none.
   something new to the program, costs a whole search. See
   `incremental-expansion-design.md`.
 - The proof of an added action reads summaries once for each search of a build:
-  0.4 s on the Boot fixture.
+  about 0.23 s on the Boot fixture.
 - The classes that the search loaded are still loaded, because code generation
   needs them.
 - Builds of two copies of one program in one cache share a snapshot, which the

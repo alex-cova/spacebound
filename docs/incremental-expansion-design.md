@@ -138,3 +138,64 @@ So the recommendation is to build neither now, and instead:
 4.3 can be reconsidered if edits that grow a program are common in the fallback
 counters, and what is left after these two is large enough to be worth the open
 point about the proofs for strings. 4.4 gains nothing over a search as designed.
+
+## Proving added actions without reading summaries
+
+Investigated, not built. The Boot fixture, with an added call that the program
+makes elsewhere: 5 added actions in each of three searches, 45,000 summaries
+read for each before all are found among 91,000 methods. That costs about
+0.23 s in the build: 0.09 s to filter and sort the methods, 0.14 s to find,
+decode and check summaries.
+
+### A set of the performed actions
+
+**Correctness.** Let `P` be the actions that a search performed. Its result is
+closed under each of them. A reuse adds only actions in `P` and removes none
+from any reached method, except the old code of a changed method, which the new
+one contains in order. So `P` of the search is still right after any number of
+reuses, and is only replaced by a full search. An added action `a` can be
+reused if `a` is in `P`. With a digest of 128 bits for each action, a wrong
+"yes" takes a collision, which the caches trust SHA-256 not to have. A missing
+or damaged set is a reason to read summaries, not to reuse.
+
+`P` must be what the search performed, not what summaries say now: another
+program can have replaced a summary. Taken from summaries later, each one needs
+its facts checked, as today.
+
+**Size and cost.** A replaying Boot search performs 1.3 million top-level
+actions, 320,000 of them distinct: 34 MB encoded, about 5 MB as digests, which
+is a fifth more than the snapshot. Encoding each action into a set took 0.55 s.
+A cheaper hash would cost less, but every full search would pay it, on the
+thread of the search, to save 0.23 s in builds that add a call. Building the
+set from summaries in the first build that needs it avoids that and adds a
+section to the snapshot.
+
+**Not recommended.** It needs a new part of the persistent format for at most
+0.23 s.
+
+### Cheaper: what the build already has
+
+- The second and third search of a build extend the first, so the methods that
+  proved the first proof are in their results. Trying those first should remove
+  most of two of the three scans, about 0.1 s, with nothing new on disk.
+- The sort only makes the counters repeatable. An order kept with the result
+  would avoid it.
+- Looking actions up in the sets of the result (`methods`, `classes`) needs no
+  summaries, but holds only for actions whose whole effect is there. A JDK call
+  also has `noteHookEdges`, whose effect is flags of the session that are not
+  kept.
+
+## Centralizing what a search reads
+
+`ReachabilityReadsTests` matches source text. To make the compiler enforce it,
+the search would have to see class files only through an interface that
+records, and `ClassFile`'s pool and code are public to the module that the
+search is in. That is a move of about 40 functions behind a new module
+boundary, which nothing has yet justified.
+
+A smaller step, worth taking when one of them next changes: the reads of a
+class as a whole (whether its constants name a format or pattern method,
+whether it finds methods by name, the names of JDK types among them) become one
+`Equatable` value with one initializer, used by both the search and
+`ReachabilityEffects`. These are the reads that a scan's actions do not cover,
+so the ones where a forgotten comparison is most likely.
