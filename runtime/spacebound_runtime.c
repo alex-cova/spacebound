@@ -15183,73 +15183,6 @@ void *spacebound_md5(void *digest, void *bytes) {
     return result;
 }
 
-// java.util.zip.CRC32 and CRC32C
-
-static uint32_t crc_step(uint32_t crc, uint8_t byte, uint32_t polynomial) {
-    crc ^= byte;
-    for (int bit = 0; bit < 8; bit++) {
-        crc = crc >> 1 ^ (crc & 1 ? polynomial : 0);
-    }
-    return crc;
-}
-
-// What a byte does to the state when 0 to 7 more bytes follow it, so that eight
-// bytes take eight look-ups.
-typedef struct {
-    uint32_t polynomial;
-    pthread_once_t once;
-    uint32_t after[8][256];
-} crc_table;
-
-static crc_table crc32_table = {0xedb88320u, PTHREAD_ONCE_INIT, {{0}}};
-static crc_table crc32c_table = {0x82f63b78u, PTHREAD_ONCE_INIT, {{0}}};
-
-static void fill_crc_table(crc_table *table) {
-    for (int byte = 0; byte < 256; byte++) {
-        uint32_t state = crc_step(0, (uint8_t)byte, table->polynomial);
-        for (int more = 0; more < 8; more++) {
-            table->after[more][byte] = state;
-            state = crc_step(state, 0, table->polynomial);
-        }
-    }
-}
-
-static void fill_crc32_table(void) { fill_crc_table(&crc32_table); }
-static void fill_crc32c_table(void) { fill_crc_table(&crc32c_table); }
-
-static uint32_t crc_of(uint32_t state, const uint8_t *memory, int count, crc_table *table) {
-    if (count < 16) {
-        while (count-- > 0) {
-            state = crc_step(state, *memory++, table->polynomial);
-        }
-        return state;
-    }
-    pthread_once(&table->once, table == &crc32_table ? fill_crc32_table : fill_crc32c_table);
-    for (; count >= 8; count -= 8, memory += 8) {
-        state ^= memory[0] | (uint32_t)memory[1] << 8 | (uint32_t)memory[2] << 16 | (uint32_t)memory[3] << 24;
-        state = table->after[7][state & 0xff] ^ table->after[6][state >> 8 & 0xff]
-            ^ table->after[5][state >> 16 & 0xff] ^ table->after[4][state >> 24]
-            ^ table->after[3][memory[4]] ^ table->after[2][memory[5]]
-            ^ table->after[1][memory[6]] ^ table->after[0][memory[7]];
-    }
-    while (count-- > 0) {
-        state = state >> 8 ^ table->after[0][(state ^ *memory++) & 0xff];
-    }
-    return state;
-}
-
-int spacebound_crc32_byte(int crc, int byte) {
-    return (int)~crc_step(~(uint32_t)crc, (uint8_t)byte, crc32_table.polynomial);
-}
-
-int spacebound_crc32_bytes(int crc, void *bytes, int from, int count) {
-    return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)ARRAY_DATA(bytes) + from, count, &crc32_table);
-}
-
-int spacebound_crc32_memory(int crc, long long address, int from, int count) {
-    return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)(intptr_t)address + from, count, &crc32_table);
-}
-
 // URLConnection.guessContentTypeFromName: the types in the JDK's
 // sun/net/www/content-types.properties, sorted by file extension.
 static const char *const content_types[][2] = {
@@ -32622,7 +32555,6 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
 }
 
 #include "sb_options.h"
-#include "sb_zip.h"
 #include "sb_process.h"
 #include "sb_exec.h"
 #include "sb_system.h"

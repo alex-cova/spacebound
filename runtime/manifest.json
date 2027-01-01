@@ -11,6 +11,7 @@
         "languages/zones.dat"
       ]
     },
-    { "source": "crypto/aes.c" }
+    { "source": "crypto/aes.c" },
+    { "source": "io/zip.c" }
   ]
 }
