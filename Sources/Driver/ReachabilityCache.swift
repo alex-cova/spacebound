@@ -14,10 +14,10 @@ private struct ShapeManifest {
     var entries: [String: ManifestEntry] = [:]
 
     static func load(_ url: URL) -> ShapeManifest? {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        guard let text = Sealed.text(of: url) else { return nil }
         var manifest = ShapeManifest()
         var lines = text.split(separator: "\n")[...]
-        guard lines.first == "v1" else { return nil }
+        guard lines.first == "v2" else { return nil }
         lines = lines.dropFirst()
         for line in lines {
             let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
@@ -30,7 +30,7 @@ private struct ShapeManifest {
     }
 
     func save(_ url: URL) {
-        var lines = ["v1"]
+        var lines = ["v2"]
         for name in entries.keys.sorted() {
             guard let entry = entries[name] else { continue }
             lines.append("\(name)\t\(entry.fingerprint)\t\(entry.token)\t\(entry.shape ?? "")")
@@ -38,7 +38,7 @@ private struct ShapeManifest {
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+            try Sealed.write(lines.joined(separator: "\n") + "\n", to: url)
         } catch {
             // A missing manifest only makes the next build miss its summaries.
         }

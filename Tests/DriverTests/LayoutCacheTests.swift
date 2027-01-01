@@ -48,12 +48,13 @@ struct LayoutCacheTests {
     func keyStability() throws {
         let a1 = Self.classFile("A", code: [0x04, 0xAC]) // iconst_1; ireturn
         let a2 = Self.classFile("A", code: [0x05, 0xAC]) // iconst_2; ireturn
-        func key(_ classes: [String: ClassFile]) -> String {
+        func key(_ classes: [String: ClassFile], compiler: String = "one") -> String {
             LayoutCache.key(
-                classes: classes, reserved: [], libraries: [], pinnedNumbers: [:],
+                compiler: compiler, classes: classes, reserved: [], libraries: [], pinnedNumbers: [:],
                 extraParts: ["test"], cacheDir: nil)
         }
         #expect(key(["A": a1]) == key(["A": a2]))
+        #expect(key(["A": a1]) != key(["A": a1], compiler: "another"))
         let asm = Asm()
         let changed = asm.build(
             thisClass: "A",

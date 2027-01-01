@@ -121,12 +121,19 @@ public func probeBuildToolchain(explicitClangPath: String?, cacheDir: String? = 
         struct Cached: Codable {
             var clangVersion: String
             var targetTriple: String
+            /// Of the two others. The file stays JSON.
+            var check: String
+
+            static func check(_ version: String, _ triple: String) -> String {
+                cacheKey(parts: [version, triple])
+            }
         }
         let clangVersion = currentClangVersion(clang)
         if let data = try? Data(contentsOf: file),
             let cached = try? JSONDecoder().decode(Cached.self, from: data),
             !cached.clangVersion.isEmpty, !cached.targetTriple.isEmpty,
-            cached.clangVersion == clangVersion
+            cached.clangVersion == clangVersion,
+            cached.check == Cached.check(cached.clangVersion, cached.targetTriple)
         {
             try? FileManager.default.setAttributes(
                 [.modificationDate: Date()], ofItemAtPath: file.path)
@@ -136,7 +143,9 @@ public func probeBuildToolchain(explicitClangPath: String?, cacheDir: String? = 
         }
         let probed = try probeToolchainWith(
             clang: clang, clangVersion: clangVersion, requireTriple: true)
-        let cached = Cached(clangVersion: probed.clangVersion, targetTriple: probed.targetTriple)
+        let cached = Cached(
+            clangVersion: probed.clangVersion, targetTriple: probed.targetTriple,
+            check: Cached.check(probed.clangVersion, probed.targetTriple))
         if let data = try? JSONEncoder().encode(cached) {
             try? FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

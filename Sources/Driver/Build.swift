@@ -1750,7 +1750,7 @@ private func compileExecutable(
         layoutParts += platformKeyParts(javaHome: home, source: request.platformSource, digests: request.digests)
     }
     let layoutKey = LayoutCache.key(
-        classes: universe.all, reserved: universe.reserved, libraries: universe.libNames,
+        compiler: compilerDigest(request.digests) ?? "", classes: universe.all, reserved: universe.reserved, libraries: universe.libNames,
         pinnedNumbers: universe.libraryVtableNumbers, extraParts: layoutParts, cacheDir: request.cacheDir)
     let layoutKeySeconds = Date().timeIntervalSince(layoutStarted)
     let layoutStartedLookup = Date()

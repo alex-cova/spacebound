@@ -1,3 +1,4 @@
+import Cache
 import ClassFile
 import Foundation
 
@@ -650,8 +651,7 @@ public final class FormatCollectionCache: @unchecked Sendable {
     }
 
     private func load() {
-        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return }
-        let bytes = [UInt8](data)
+        guard let fileURL, let bytes = Sealed.bytes(of: fileURL) else { return }
         guard bytes.count >= 8, Array(bytes[0 ..< 4]) == Array("SBFF".utf8) else { return }
         var reader = SummaryReader(bytes: bytes, start: 4, end: bytes.count)
         guard let version = reader.u32(), version == 2,
@@ -692,10 +692,7 @@ public final class FormatCollectionCache: @unchecked Sendable {
     private func loadDelta() {
         guard let fileURL else { return }
         let deltaURL = fileURL.appendingPathExtension("delta")
-        guard FileManager.default.fileExists(atPath: deltaURL.path),
-            let data = try? Data(contentsOf: deltaURL)
-        else { return }
-        let bytes = [UInt8](data)
+        guard let bytes = Sealed.bytes(of: deltaURL) else { return }
         guard bytes.count >= 12, Array(bytes[0 ..< 4]) == Self.deltaMagic else { return }
         var reader = SummaryReader(bytes: bytes, start: 4, end: bytes.count)
         guard let version = reader.u32(), version == 2,
@@ -777,7 +774,7 @@ public final class FormatCollectionCache: @unchecked Sendable {
             do {
                 try FileManager.default.createDirectory(
                     at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try Data(deltaBytes).write(to: deltaURL, options: .atomic)
+                try Sealed.seal(deltaBytes).write(to: deltaURL, options: .atomic)
                 deltaNames = updatedNames
                 deltaCollections = updatedCollections
                 pendingNames = [:]
@@ -815,7 +812,7 @@ public final class FormatCollectionCache: @unchecked Sendable {
         do {
             try FileManager.default.createDirectory(
                 at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(writer.bytes).write(to: fileURL, options: .atomic)
+            try Sealed.seal(writer.bytes).write(to: fileURL, options: .atomic)
             try? FileManager.default.removeItem(at: deltaURL)
             deltaNames = [:]
             deltaCollections = [:]

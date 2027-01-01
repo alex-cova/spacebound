@@ -638,7 +638,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     private func load() {
         guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
         loadedIdentity = Self.identity(fileURL) + Self.identity(deltaURL)
-        guard let bytes = Self.unsealed(fileURL), bytes.count >= 12, Array(bytes[0 ..< 4]) == Self.magic else {
+        guard let bytes = Sealed.bytes(of: fileURL), bytes.count >= 12, Array(bytes[0 ..< 4]) == Self.magic else {
             unreadable = true
             return
         }
@@ -727,18 +727,6 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     /// Of one file of summaries. The oldest entries go first.
     static let byteLimit = 256 << 20
 
-    /// `bytes` followed by their digest.
-    private static func sealed(_ bytes: [UInt8]) -> [UInt8] {
-        bytes + Array(SHA256.hex(bytes).utf8)
-    }
-
-    /// What was sealed, or nil if the file is not as it was written.
-    private static func unsealed(_ url: URL) -> [UInt8]? {
-        guard let data = try? Data(contentsOf: url), data.count >= 64 else { return nil }
-        let bytes = [UInt8](data.dropLast(64))
-        return Array(data.suffix(64)) == Array(SHA256.hex(bytes).utf8) ? bytes : nil
-    }
-
     /// What the file is now, to tell whether another build replaced it.
     private static func identity(_ url: URL?) -> String {
         guard let url, let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
@@ -750,7 +738,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
 
     private func loadDelta() {
         guard let deltaURL, FileManager.default.fileExists(atPath: deltaURL.path),
-            let bytes = Self.unsealed(deltaURL)
+            let bytes = Sealed.bytes(of: deltaURL)
         else { return }
         guard bytes.count >= 12, Array(bytes[0 ..< 4]) == Self.deltaMagic else { return }
         var reader = SummaryReader(bytes: bytes, start: 4, end: bytes.count)
@@ -936,7 +924,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             }
         }
         let baseExists = FileManager.default.fileExists(atPath: fileURL.path)
-        let deltaBytes = Self.sealed(encodeDelta(updatedDelta))
+        let deltaBytes = Sealed.seal(encodeDelta(updatedDelta))
         let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
         let baseSize = (attributes?[.size] as? NSNumber)?.intValue ?? 0
         let deltaLimit = min(1 << 20, max(64 << 10, baseSize / 4))
@@ -944,7 +932,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             deltaBytes.count <= deltaLimit, updatedDelta.count <= 4096
         {
             do {
-                try Data(deltaBytes).write(to: deltaURL, options: .atomic)
+                try deltaBytes.write(to: deltaURL, options: .atomic)
                 dirty = false
                 deltaEntries = updatedDelta
                 deltaIndex = updatedIndex
@@ -1009,8 +997,8 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             writer.u32(c); writer.u32(m); writer.u32(d); writer.u32(g); writer.u32(v); writer.u32(p)
         }
         do {
-            writer.bytes = Self.sealed(writer.bytes)
-            try Data(writer.bytes).write(to: fileURL, options: .atomic)
+            let sealed = Sealed.seal(writer.bytes)
+            try sealed.write(to: fileURL, options: .atomic)
             if let deltaURL { try? FileManager.default.removeItem(at: deltaURL) }
             if !deltaEntries.isEmpty {
                 fullCompactions += 1
@@ -1020,7 +1008,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             deltaWrites = 0 // counts only the current delta file
             fullWrites += 1
             let format = formatURL.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path) }
-            fullBytesWritten += writer.bytes.count + ((format?[.size] as? NSNumber)?.intValue ?? 0)
+            fullBytesWritten += sealed.count + ((format?[.size] as? NSNumber)?.intValue ?? 0)
             dirty = false
         } catch {
             // Cache I/O is best-effort; the build already has its result.

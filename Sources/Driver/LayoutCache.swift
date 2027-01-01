@@ -13,7 +13,7 @@ struct LayoutCacheData: Sendable {
 }
 
 enum LayoutCache {
-    static let version = "layout-cache-v1"
+    static let version = "layout-cache-v2"
 
     static func classShape(of file: ClassFile) -> String {
         var parts: [String] = [
@@ -46,17 +46,15 @@ enum LayoutCache {
         return cacheKey(parts: parts)
     }
 
-    private static func shapesURL(_ cacheDir: String) -> URL {
+    private static func shapesURL(_ cacheDir: String, compiler: String) -> URL {
         URL(fileURLWithPath: cacheDir, isDirectory: true)
             .appendingPathComponent("layout", isDirectory: true)
             .appendingPathComponent("v1", isDirectory: true)
-            .appendingPathComponent("shapes.txt")
+            .appendingPathComponent("shapes-\(compiler).txt")
     }
 
-    private static func loadShapes(cacheDir: String?) -> [String: (digest: String, shape: String)] {
-        guard let cacheDir,
-            let text = try? String(contentsOf: shapesURL(cacheDir), encoding: .utf8)
-        else { return [:] }
+    private static func loadShapes(cacheDir: String?, compiler: String) -> [String: (digest: String, shape: String)] {
+        guard let cacheDir, let text = Sealed.text(of: shapesURL(cacheDir, compiler: compiler)) else { return [:] }
         var lines = text.split(separator: "\n").map(String.init)
         guard lines.first == version else { return [:] }
         lines.removeFirst()
@@ -69,32 +67,36 @@ enum LayoutCache {
         return result
     }
 
-    private static func saveShapes(_ shapes: [String: (digest: String, shape: String)], cacheDir: String?) {
+    private static func saveShapes(
+        _ shapes: [String: (digest: String, shape: String)], cacheDir: String?, compiler: String
+    ) {
         guard let cacheDir else { return }
         var lines = [version]
         for name in shapes.keys.sorted() {
             guard let entry = shapes[name] else { continue }
             lines.append("\(name)\t\(entry.digest)\t\(entry.shape)")
         }
-        let url = shapesURL(cacheDir)
+        let url = shapesURL(cacheDir, compiler: compiler)
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+            try Sealed.write(lines.joined(separator: "\n") + "\n", to: url)
         } catch {
             // A missing shape cache only costs reparsing classes next time.
         }
     }
 
+    /// `compiler` tells builds of the compiler apart, which may derive another
+    /// layout from the same classes.
     static func key(
-        classes: [String: ClassFile], reserved: [(name: String, descriptor: String)],
+        compiler: String, classes: [String: ClassFile], reserved: [(name: String, descriptor: String)],
         libraries: Set<String>, pinnedNumbers: [String: Int], extraParts: [String],
         cacheDir: String?
     ) -> String {
-        let oldShapes = loadShapes(cacheDir: cacheDir)
+        let oldShapes = loadShapes(cacheDir: cacheDir, compiler: compiler)
         var shapes: [String: (digest: String, shape: String)] = [:]
         var reused = 0
-        var parts = [version] + extraParts
+        var parts = [version, compiler] + extraParts
         parts.append("classes:\(classes.count)")
         for name in classes.keys.sorted() {
             guard let file = classes[name] else { continue }
@@ -114,7 +116,7 @@ enum LayoutCache {
         if shapes.count != oldShapes.count || reused != shapes.count
             || shapes.contains(where: { oldShapes[$0.key]?.digest != $0.value.digest || oldShapes[$0.key]?.shape != $0.value.shape })
         {
-            saveShapes(shapes, cacheDir: cacheDir)
+            saveShapes(shapes, cacheDir: cacheDir, compiler: compiler)
         }
         parts.append("reserved:\(reserved.count)")
         for slot in reserved { parts += [slot.name, slot.descriptor] }
@@ -135,7 +137,7 @@ enum LayoutCache {
             .appendingPathComponent("layout", isDirectory: true)
             .appendingPathComponent("v1", isDirectory: true)
             .appendingPathComponent(key + ".txt")
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        guard let text = Sealed.text(of: url) else { return nil }
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         if lines.last == "" { lines.removeLast() }
         guard lines.first == version, !lines.isEmpty else { return nil }
@@ -216,7 +218,7 @@ enum LayoutCache {
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+            try Sealed.write(lines.joined(separator: "\n") + "\n", to: url)
         } catch {
             // A missing layout cache only makes the next build compute it again.
         }

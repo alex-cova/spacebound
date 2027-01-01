@@ -73,7 +73,7 @@ final class DigestCache: @unchecked Sendable {
                 .appendingPathComponent("builds", isDirectory: true)
                 .appendingPathComponent("digests-" + cacheKey(parts: key) + ".txt")
         }
-        guard let file, let text = try? String(contentsOf: file, encoding: .utf8) else { return }
+        guard let file, let text = Sealed.text(of: file) else { return }
         for line in text.split(separator: "\n") {
             let fields = line.split(separator: "\t", maxSplits: 6, omittingEmptySubsequences: false)
             guard fields.count == 7, let stamp = Stamp(fields: Array(fields[1 ..< 6])) else { continue }
@@ -121,7 +121,7 @@ final class DigestCache: @unchecked Sendable {
             }
             try? FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? Data(lines.utf8).write(to: file, options: .atomic)
+            try? Sealed.write(lines, to: file)
             modified = false
         }
     }
