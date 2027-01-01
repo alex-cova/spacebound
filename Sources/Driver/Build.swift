@@ -2874,7 +2874,7 @@ private func launcherSource(
             release.javaVersion, release.javaRuntimeVersion, release.javaVersionDate, release.implementor,
             release.implementorVersion,
         ].map { "\"\(cEscape($0))\"" }
-        let flags = [messages.execSaysErrorEquals, messages.viewAccessUnnamed].map { $0 ? "1" : "0" }
+        let flags = [messages.execSaysErrorEquals, messages.viewAccessUnnamed, messages.viewHeapPlainOnly].map { $0 ? "1" : "0" }
         lines.append("static const spacebound_java_release_t java_release = {\((texts + flags).joined(separator: ", "))};")
     }
     let beforeMain = lines.count

@@ -19314,7 +19314,9 @@ int64_t spacebound_view_access(
         abort();
     }
     int width = sb_primitive_width(kind);
-    if ((width == 2 && operation > 1) || ((kind == 'F' || kind == 'D') && operation > 4)) {
+    // Newer JDKs have plain access only for a view of a byte array.
+    if ((width == 2 && operation > 1) || ((kind == 'F' || kind == 'D') && operation > 4)
+        || (!is_buffer && (letters & 16) && sb_java_release.view_heap_plain_only)) {
         spacebound_throw_builtin(
             "java/lang/UnsupportedOperationException", sb_java_release.view_access_unnamed ? NULL : method);
         return 0;
@@ -19326,6 +19328,11 @@ int64_t spacebound_view_access(
         if (spacebound_pending) {
             return 0;
         }
+    }
+    // Newer JDKs give a buffer in an array plain access only, and look for that first.
+    if (is_buffer && bytes && (letters & 16) && sb_java_release.view_heap_plain_only) {
+        spacebound_throw_builtin("java/lang/IllegalStateException", "Atomic access not supported for heap buffer");
+        return 0;
     }
     if (!is_buffer) {
         start = MEMORY_BASE;

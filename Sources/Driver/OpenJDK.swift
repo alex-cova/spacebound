@@ -25,6 +25,7 @@ struct JDKRelease: Sendable {
 struct JDKMessages {
     var execSaysErrorEquals = false
     var viewAccessUnnamed = false
+    var viewHeapPlainOnly = false
 }
 
 func jdkMessages(javaHome: String?, catalog: OnDemandJDKCatalog?) throws -> JDKMessages {
@@ -42,6 +43,10 @@ func jdkMessages(javaHome: String?, catalog: OnDemandJDKCatalog?) throws -> JDKM
             if case .utf8("valueFromOrdinal") = $0.entry { return true }
             return false
         }
+    }
+    // Every view class has the same check.
+    if let view = try catalog?.declaration(of: "java/lang/invoke/VarHandleByteArrayAsInts$ByteBufferHandle") {
+        messages.viewHeapPlainOnly = view.methods.contains { $0.name == "checkNullHeapBase" }
     }
     return messages
 }
