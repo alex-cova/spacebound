@@ -20,7 +20,8 @@ The initial port was verified on Ubuntu 24.04 with a Swift 6.0 toolchain, Clang
 17 and OpenJDK 21; current CI runs `swift:6.2-noble` for both runners (see
 [Linux CI](#linux-ci)). Fixes needed for Linux were:
 
-- `runtime/spacebound_runtime.c`: define `_GNU_SOURCE` before headers; include
+- `runtime/spacebound_runtime.c` (now several units, which get `_GNU_SOURCE` from
+  `runtime/internal/common.h`): define `_GNU_SOURCE` before headers; include
   `<xlocale.h>` only on Apple; use glibc's 4/2/3-argument `fgetxattr`/
   `fsetxattr`/`fremovexattr`/`flistxattr` signatures on Linux; obtain the
   current thread stack with `pthread_getattr_np`/`pthread_attr_getstack`

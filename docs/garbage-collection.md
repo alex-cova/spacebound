@@ -1,6 +1,6 @@
 # Garbage collection
 
-Compiled programs free unreachable objects. The collector is part of the C runtime: [`runtime/sb_gc.h`](../runtime/sb_gc.h) holds the heap and the algorithm, and the end of [`runtime/spacebound_runtime.c`](../runtime/spacebound_runtime.c) tells it about roots and runtime tables.
+Compiled programs free unreachable objects. The collector is part of the C runtime: [`runtime/sb_gc.h`](../runtime/sb_gc.h) holds the heap and the algorithm, [`runtime/internal/gc.h`](../runtime/internal/gc.h) what other units of the runtime use of it, and the end of [`runtime/spacebound_runtime.c`](../runtime/spacebound_runtime.c) tells it about roots and runtime tables.
 
 The [v10 contract](beta-subset-v10.md) includes the collector.
 

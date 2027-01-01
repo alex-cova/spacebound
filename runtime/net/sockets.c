@@ -1,3 +1,6 @@
+// The native methods of java.net and sun.nio.ch.Net, for the JDK's own sockets.
+// A FileDescriptor arrives as the address of its number.
+
 #include "internal/posix.h"
 #include "internal/object.h"
 #include "internal/strings.h"
@@ -6,10 +9,6 @@
 #include "internal/gc.h"
 #include "internal/net.h"
 
-// ---------------------------------------------------------------------------
-// The native methods of java.net and sun.nio.ch.Net, for the JDK's own sockets.
-// A FileDescriptor arrives as the address of its number.
-// ---------------------------------------------------------------------------
 
 
 static struct {
