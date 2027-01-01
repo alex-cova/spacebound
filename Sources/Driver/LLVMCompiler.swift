@@ -113,13 +113,13 @@ final class LLVMCompiler {
 func effectiveTriple(clang: String, target: String, cacheDir: String?) -> String {
     let file = cacheDir.map { directory in
         let key = cacheKey(parts: [
-            "triple-v1", clang, fileIdentity(clang) ?? "", currentClangVersion(ResolvedClang(path: clang, fromExplicitFlag: false)), target,
+            "triple-v2", clang, fileIdentity(clang) ?? "", currentClangVersion(ResolvedClang(path: clang, fromExplicitFlag: false)), target,
         ] + clangEnvironment)
         return URL(fileURLWithPath: directory, isDirectory: true)
             .appendingPathComponent("builds", isDirectory: true)
             .appendingPathComponent("triple-\(key)")
     }
-    if let file, let cached = try? String(contentsOf: file, encoding: .utf8), !cached.isEmpty {
+    if let file, let cached = Sealed.text(of: file), !cached.isEmpty {
         return cached
     }
     guard
@@ -131,7 +131,7 @@ func effectiveTriple(clang: String, target: String, cacheDir: String?) -> String
     if let file {
         try? FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? triple.write(to: file, atomically: true, encoding: .utf8)
+        try? Sealed.write(triple, to: file)
     }
     return triple
 }

@@ -7,7 +7,8 @@ and java of a JDK with jmods.
 
 Usage: scripts/check-shared-cache.py
 SPACEBOUND names the compiler (default: build and use .build/debug), SB_CHECK_TMP
-the scratch directory, and OTHER_JDK the home of another JDK to share a cache with.
+the scratch directory, OTHER_JDK the home of another JDK to share a cache with,
+and OTHER_SPACEBOUND another build of the compiler to share one with.
 """
 import json
 import os
@@ -100,6 +101,89 @@ public class Start {
     "META-INF/services/lib.Greeter": "two.Start$Hello\n",
     "greeting.txt": "from two\n",
 }
+
+
+# Spring's annotations, by name, and a class that gains one of them without any
+# other change: what the analysis reads of it is not in the code of its callers.
+WEB = {
+    "org/springframework/web/bind/annotation/%s.java" % name:
+        "package org.springframework.web.bind.annotation; import java.lang.annotation.*;"
+        " @Retention(RetentionPolicy.RUNTIME) public @interface %s {}" % name
+    for name in ("RestController", "GetMapping")
+}
+
+
+def annotated(annotation):
+    return dict(WEB, **{
+        "web/Handler.java": """package web;
+%spublic class Handler {
+    public String greet() { return new Reply().text(); }
+}""" % annotation,
+        "web/Reply.java": 'package web; public class Reply { public String text() { return "reply"; } }',
+        "web/Main.java": """package web;
+public class Main {
+    public static void main(String[] args) throws Exception {
+        var handler = new Handler();
+        System.out.println(handler.getClass().getAnnotations().length + handler.greet());
+    }
+}""",
+    })
+
+
+# A class that is there or not when the program runs.
+OPTIONAL = {"extra/Extra.java": 'package extra; public class Extra { public static String say() { return "here"; } }'}
+USES_OPTIONAL = {"opt/Main.java": """package opt;
+public class Main {
+    public static void main(String[] args) {
+        try {
+            System.out.println(extra.Extra.say());
+        } catch (NoClassDefFoundError e) {
+            System.out.println("no " + e.getMessage());
+        }
+    }
+}"""}
+
+
+def duplicate(text):
+    return {"dup/%s.java" % text: "package dup; public class %s {}" % text, "which.txt": text + "\n"}
+
+
+USES_DUPLICATE = {"cp/Main.java": """package cp;
+public class Main {
+    public static void main(String[] args) throws Exception {
+        System.out.println(new String(Main.class.getResourceAsStream("/which.txt").readAllBytes()).trim());
+    }
+}"""}
+
+
+def release_jar(path, java=None):
+    """A multi-release jar whose class and resource say which they are."""
+    work = path.with_suffix(".d")
+    shutil.rmtree(work, ignore_errors=True)
+    for release in (21, 25):
+        source = work / f"src{release}/mr/Release.java"
+        source.parent.mkdir(parents=True)
+        source.write_text('package mr; public class Release { public static String name() { return "%d"; } }' % release)
+    javac = java / "bin/javac" if java else "javac"
+    for release in (21, 25):
+        done = run([javac, "--release", "21", "-d", work / f"out{release}", work / f"src{release}/mr/Release.java"])
+        if done.returncode:
+            sys.exit(done.stderr)
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nMulti-Release: true\r\n\r\n")
+        for prefix, release in (("", 21), ("META-INF/versions/25/", 25)):
+            archive.write(work / f"out{release}/mr/Release.class", prefix + "mr/Release.class")
+            archive.writestr(prefix + "release.txt", f"{release}\n")
+    return path
+
+
+USES_RELEASE = {"rel/Main.java": """package rel;
+public class Main {
+    public static void main(String[] args) throws Exception {
+        System.out.println(mr.Release.name());
+        System.out.println(new String(Main.class.getResourceAsStream("/release.txt").readAllBytes()).trim());
+    }
+}"""}
 
 
 def run(command, **options):
@@ -234,8 +318,36 @@ def main():
         check(f"concurrent builds kept the records of {name}", stats.get("modules_regenerated") == 0,
               str(stats.get("module_miss_reasons")))
 
+    # A change of what another class says about itself, not of what any code does.
+    for step, annotation in enumerate(("", "@org.springframework.web.bind.annotation.RestController ", "")):
+        web = jar(TMP / f"web{step}/web.jar", annotated(annotation))
+        case(f"annotation edit {step}", "web", "shared", "web.Main", [web])
+        verified(f"annotation edit {step}", "web-verify", "shared", "web.Main", [web])
+
+    extra = jar(TMP / "optional/extra.jar", OPTIONAL)
+    uses = jar(TMP / "optional/uses.jar", USES_OPTIONAL, [extra])
+    flags = ["--missing-classes=runtime"]
+    for label, inputs in (("missing", [uses]), ("added", [uses, extra]), ("missing again", [uses])):
+        case(f"a class that is {label}", "optional", "shared", "opt.Main", inputs, flags)
+        verified(f"a class that is {label}", "optional-verify", "shared", "opt.Main", inputs, flags)
+
+    one_dup = jar(TMP / "order/one.jar", duplicate("one"))
+    two_dup = jar(TMP / "order/two.jar", duplicate("two"))
+    ordered = jar(TMP / "order/main.jar", USES_DUPLICATE, [one_dup])
+    for label, inputs in (("one first", [ordered, one_dup, two_dup]), ("two first", [ordered, two_dup, one_dup]),
+                          ("one first again", [ordered, one_dup, two_dup])):
+        case(f"duplicate resources, {label}", "order", "shared", "cp.Main", inputs)
+        verified(f"duplicate resources, {label}", "order-verify", "shared", "cp.Main", inputs)
+
+    releases = release_jar(TMP / "releases/mr.jar")
+    release_main = jar(TMP / "releases/main.jar", USES_RELEASE, [releases])
+    case("multi-release jar", "release", "shared", "rel.Main", [release_main, releases])
+
     damaged = [f for f in (TMP / "shared/module-index").rglob("*.shard")]
-    damaged += [f for f in (TMP / "shared/reachability").rglob("*") if f.suffix in (".bin", ".delta", ".fmt")]
+    damaged += [f for f in (TMP / "shared/reachability").rglob("*")
+                if f.suffix in (".bin", ".delta", ".fmt", ".txt")]
+    damaged += [f for f in (TMP / "shared/layout").rglob("*.txt")]
+    damaged += [f for f in (TMP / "shared/builds").iterdir()]
     for index, file in enumerate(damaged):
         data = bytearray(file.read_bytes())
         if not data:
@@ -252,9 +364,26 @@ def main():
             file.unlink()
     case("half of the objects evicted", "a-evicted", "shared", "one.Main", [a, lib])
 
+    other_compiler = os.environ.get("OTHER_SPACEBOUND")
+    if other_compiler:
+        mine, SB = SB, other_compiler
+        case("the other compiler", "other", "compilers", "two.Start", [b, lib])
+        SB = mine
+        stats = case("after the other compiler", "mine", "compilers", "two.Start", [b, lib])
+        check("another compiler shares no module", stats.get("modules_reused") == 0, str(stats.get("modules_reused")))
+        check("another compiler shares no summary", stats.get("reachability_summary_loaded") == 0,
+              str(stats.get("reachability_summary_loaded")))
+        SB = other_compiler
+        stats = case("the other compiler again", "other-again", "compilers", "two.Start", [b, lib])
+        check("each compiler keeps its own records", stats.get("modules_regenerated") == 0,
+              str(stats.get("module_miss_reasons")))
+        SB = mine
+
     other = os.environ.get("OTHER_JDK")
     if other:
         other = pathlib.Path(other)
+        stats = case("multi-release jar, another JDK", "release-jdk", "shared", "rel.Main",
+                     [release_main, releases], java=other)
         stats = case("another JDK, same cache", "b-jdk", "shared", "two.Start", [b, lib], java=other)
         verified("another JDK", "b-jdk-verify", "shared", "two.Start", [b, lib], java=other)
         print("  another JDK:", stats.get("module_layers"))
