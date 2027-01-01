@@ -21,6 +21,7 @@ half an hour, so do not use it to check each edit.
    | Garbage collector, `runtime/` | `check-gc.sh`, `check-core.sh` |
    | Caches, parallel builds, `watch` | `check-phase8.sh`, `check-watch.sh` |
    | Libraries, packs, Swift | `check-phase7.sh`, `check-packs.sh`, `check-swift.sh` |
+   | Spring AOT, reachability metadata | `check-spring-aot.sh`, `check-boot.sh`, `check-nested-jars.sh` |
    | Streams, XML, serialization, enums, `Class` | `check-streams.sh`, `check-xml.sh`, `check-serialization.sh`, `check-enums.sh`, `check-classes.sh` |
 
 3. Leave `scripts/ci.sh`, `check-spring.sh` and `check-opt-levels.sh` to CI
