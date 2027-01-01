@@ -131,6 +131,8 @@ void sb_spacebound_throw_builtin_len(const char *class_name, const char *message
 
 void sb_throw_field_npe(const char *field, const char *who);
 
+extern spacebound_java_release_t sb_java_release;
+
 #pragma GCC visibility pop
 
 #endif

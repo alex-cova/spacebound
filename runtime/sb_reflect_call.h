@@ -182,7 +182,7 @@ static int is_initialized(const spacebound_reflect_bundle_t *bundle) {
 
 // What the JDK whose classes the program has says of a receiver of another class.
 static void throw_wrong_receiver(const spacebound_class_t *declaring, void *self) {
-    if (atoi(java_release.version) < 22) {
+    if (atoi(sb_java_release.version) < 22) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "object is not an instance of declaring class");
         return;
     }

@@ -74,6 +74,7 @@
         "languages/zones.dat"
       ]
     },
-    { "source": "lang/boxes.c" }
+    { "source": "lang/boxes.c" },
+    { "source": "system/properties.c" }
   ]
 }
