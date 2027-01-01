@@ -110,6 +110,10 @@ the cold build to 4,250, which differs from 4,403 by how one cold peak does from
 the next. Wall times did not change. The compiler's own peak, which comes before
 the link, did not either, but for the cold build.
 
+## Batch 7: vtable numbers (design only)
+
+See [vtable-invalidation-design.md](../../vtable-invalidation-design.md).
+
 ## Batch 6: the overlap of code generation and the backend
 
 Cold builds, medians of 3, configurations in turn (`pipeline-matrix.json`).
