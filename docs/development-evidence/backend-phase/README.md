@@ -32,3 +32,17 @@ The portable digest, 256 MiB on Linux arm64 in Docker:
 
 The x86 SHA path was compared with a plain implementation under Docker's
 emulation, not on x86 hardware.
+
+## Batch 2: classify the reachable methods once
+
+The reachable methods were sorted four times (the reflection warning sorted all
+of them a second time before it kept the application's) and asked twice whether
+they are intrinsic. Medians of 6 body edits, alternating with Batch 1's compiler.
+
+| | Batch 1 | Batch 2 |
+|---|---|---|
+| Body edit wall s | 4.86 | 4.58 |
+| CPU s | 18.95 | 18.62 |
+
+Cold builds, a body edit and an added method made the same objects, the same
+executable and the same messages as Batch 1's compiler.

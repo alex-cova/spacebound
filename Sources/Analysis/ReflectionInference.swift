@@ -1393,9 +1393,10 @@ public func computedClassNameReflectionSites(
         metadataHints: [])
     var found = Set<ReflectionUnresolvedSite>()
     var seenMethods = Set<MethodRef>()
-    for ref in methods.sorted(by: {
+    // Filtered first: the application is a small part of the methods.
+    for ref in methods.filter({ applicationClasses.contains($0.className) }).sorted(by: {
         ($0.className, $0.name, $0.descriptor) < ($1.className, $1.name, $1.descriptor)
-    }) where applicationClasses.contains(ref.className) {
+    }) {
         guard seenMethods.insert(ref).inserted, let (classFile, method) = resolver.method(ref),
             let code = method.code, ReflectionInference.mentionsReflection(classFile, code)
         else { continue }

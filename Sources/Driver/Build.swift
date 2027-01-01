@@ -1310,16 +1310,15 @@ private func compileExecutable(
     // (implemented in their archives; codegen diagnoses calls to methods
     // the library itself could not compile).
     var missing: [UnsupportedDiagnostic] = []
-    for ref in reachability.methods.sorted(by: methodRefLess) {
-        if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
-            continue
-        }
-        if isIntrinsic(
-            owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
-        {
-            continue
-        }
+    BuildTrace.shared?.phase("classify-methods")
+    // Sorted once: module bytes and the order of diagnostics follow it.
+    let sortedMethods = reachability.methods.sorted(by: methodRefLess)
+    let reached = reachedMethods(
+        sortedMethods, classes: allClasses,
+        skips: { isRuntimeOwnedClass($0.className) && !compilesIntrinsicBody($0) },
+        hasJDKVersion: hasJDKVersion)
+    for entry in reached where !entry.isIntrinsic {
+        let ref = entry.ref
         if universe.libNames.contains(ref.className) {
             if universe.libProvided[ref] != nil {
                 continue
@@ -1344,9 +1343,7 @@ private func compileExecutable(
                 offset: nil, message: "no implementation: class is not loaded"))
             continue
         }
-        guard let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
-            method.code != nil
-        else {
+        guard let place = entry.place, classFile.methods[place].code != nil else {
             missing.append(UnsupportedDiagnostic(
                 context: MethodContext(className: ref.className, methodName: ref.name, descriptor: ref.descriptor),
                 offset: nil, message: "no implementation to compile (abstract or native?)"))
@@ -1361,34 +1358,28 @@ private func compileExecutable(
     var unsupported = Set<MethodRef>()
     BuildTrace.shared?.phase("analyze")
     let analyzeStarted = Date()
-    let sortedMethods = reachability.methods.sorted(by: methodRefLess)
-    let attempts = try parallelMap(items: sortedMethods, width: jobs) {
-        ref -> Result<MethodAnalysis, UnsupportedDiagnostic>? in
-        if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
-            return nil
-        }
-        let hostResolverBody = hasHostResolverProvider
-            && ref.className == "java/net/InetAddress" && ref.name == "resolver"
-        if isIntrinsic(
-            owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className)),
-            !compilesIntrinsicBody(ref), !hostResolverBody
-        {
-            return nil
-        }
-        guard let classFile = allClasses[ref.className],
-            let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
-            method.code != nil
+    // A hooked method whose body is compiled all the same.
+    @Sendable func compilesBody(_ entry: ReachedMethod) -> Bool {
+        !entry.isIntrinsic || compilesIntrinsicBody(entry.ref)
+            || hasHostResolverProvider && entry.ref.className == "java/net/InetAddress"
+                && entry.ref.name == "resolver"
+    }
+    let attempts = try parallelMap(items: reached, width: jobs) {
+        entry -> Result<MethodAnalysis, UnsupportedDiagnostic>? in
+        guard compilesBody(entry), let place = entry.place, let classFile = allClasses[entry.ref.className],
+            classFile.methods[place].code != nil
         else {
             return nil // Reported as missing above.
         }
         do {
-            return .success(try analyzeMethod(classFile, method, hierarchy: hierarchy, keepingFrames: false))
+            return .success(
+                try analyzeMethod(classFile, classFile.methods[place], hierarchy: hierarchy, keepingFrames: false))
         } catch let error as UnsupportedDiagnostic {
             return .failure(error)
         }
     }
-    for (ref, attempt) in zip(sortedMethods, attempts) {
+    for (entry, attempt) in zip(reached, attempts) {
+        let ref = entry.ref
         switch attempt {
         case .success(let analysis): analyses[ref] = analysis
         case .failure(let error):
@@ -1708,33 +1699,12 @@ private func compileExecutable(
     BuildTrace.shared?.phase("group-by-class")
     let codegenStarted = Date()
     var byClass: [String: [(method: MethodInfo, analysis: MethodAnalysis)]] = [:]
-    var methodsByClass: [String: [MethodRef]] = [:]
-    methodsByClass.reserveCapacity(reachability.classes.count)
-    for ref in reachability.methods {
-        methodsByClass[ref.className, default: []].append(ref)
-    }
-    for className in methodsByClass.keys.sorted() {
-        for ref in (methodsByClass[className] ?? []).sorted(by: methodRefLess) {
-            if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
-                continue
-            }
-            let hostResolverBody = hasHostResolverProvider
-                && ref.className == "java/net/InetAddress" && ref.name == "resolver"
-            if isIntrinsic(
-                owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-                isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className)),
-                !compilesIntrinsicBody(ref), !hostResolverBody
-            {
-                continue
-            }
-            guard let classFile = allClasses[ref.className],
-                let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
-                method.code != nil, let analysis = analyses[ref]
-            else {
-                continue
-            }
-            byClass[ref.className, default: []].append((method, analysis))
-        }
+    for entry in reached where compilesBody(entry) {
+        // Only what has an analysis has a declaration with code.
+        guard let place = entry.place, let analysis = analyses[entry.ref],
+            let classFile = allClasses[entry.ref.className]
+        else { continue }
+        byClass[entry.ref.className, default: []].append((classFile.methods[place], analysis))
     }
   let handlerInvoke = ("invoke", "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;")
     for className in byClass.keys {
@@ -1771,10 +1741,11 @@ private func compileExecutable(
         unsupportedMethods[ref.className, default: []].append(method)
         compiledMethods.insert(ref)
     }
+    BuildTrace.shared?.phase("warnings-and-missing-classes")
     var warnings = exportWarnings
     if request.reflection != .full {
         let sites = computedClassNameReflectionSites(
-            methods: reachability.methods.sorted(by: methodRefLess),
+            methods: sortedMethods,
             classes: allClasses, applicationClasses: mainInputClasses,
             load: { name in
                 if let loaded = workingClasses[name] { return loaded }
