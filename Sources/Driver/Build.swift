@@ -2165,6 +2165,7 @@ private func compileExecutable(
         context: codegenContext, generics: reachability.readsGenerics,
         charsets: reachability.convertsCharsets, otherCharsets: reachability.findsOtherCharsets, resources: resources,
         release: jdkRelease,
+        messages: try jdkMessages(javaHome: jdkRelease?.javaHome, catalog: jdkCatalog),
         outlines: try codegenContext.hasMemberClasses
             ? jdkCatalog.map { try outlines(of: reachability.classes, classes: reachability.classes.compactMap { workingClasses[$0] }, catalog: $0) } ?? []
             : [],
@@ -2802,7 +2803,7 @@ struct ResourceImage {
 private func launcherSource(
     library: SwiftLibrary?, exports: ExportedAPI,
     mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool, otherCharsets: Bool,
-    resources: ResourceImage, release: JDKRelease?, outlines: [ClassOutline], sharedPackages: [SharedPackage],
+    resources: ResourceImage, release: JDKRelease?, messages: JDKMessages, outlines: [ClassOutline], sharedPackages: [SharedPackage],
     registrationSymbols: [String] = []
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
@@ -2873,7 +2874,8 @@ private func launcherSource(
             release.javaVersion, release.javaRuntimeVersion, release.javaVersionDate, release.implementor,
             release.implementorVersion,
         ].map { "\"\(cEscape($0))\"" }
-        lines.append("static const spacebound_java_release_t java_release = {\(texts.joined(separator: ", "))};")
+        let flags = [messages.execSaysErrorEquals, messages.viewAccessUnnamed].map { $0 ? "1" : "0" }
+        lines.append("static const spacebound_java_release_t java_release = {\((texts + flags).joined(separator: ", "))};")
     }
     let beforeMain = lines.count
     lines += [

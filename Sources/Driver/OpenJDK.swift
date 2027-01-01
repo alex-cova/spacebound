@@ -20,6 +20,32 @@ struct JDKRelease: Sendable {
     var platformSource: String = ""
 }
 
+/// What the JDK of a build says where its updates differ, for the runtime to
+/// say the same. A version number does not tell which update changed it.
+struct JDKMessages {
+    var execSaysErrorEquals = false
+    var viewAccessUnnamed = false
+}
+
+func jdkMessages(javaHome: String?, catalog: OnDemandJDKCatalog?) throws -> JDKMessages {
+    var messages = JDKMessages()
+    guard let javaHome else { return messages }
+    // The text is in the native library that starts programs.
+    for library in ["lib/libjava.dylib", "lib/libjava.so"] {
+        let url = URL(fileURLWithPath: javaHome).appendingPathComponent(library)
+        guard let data = try? Data(contentsOf: url) else { continue }
+        messages.execSaysErrorEquals = data.range(of: Data("error=%d, %s".utf8)) != nil
+    }
+    // A newer `VarForm` names the access mode in its exception.
+    if let form = try catalog?.declaration(of: "java/lang/invoke/VarForm") {
+        messages.viewAccessUnnamed = !form.pool.allEntries(source: form.thisClass).contains {
+            if case .utf8("valueFromOrdinal") = $0.entry { return true }
+            return false
+        }
+    }
+    return messages
+}
+
 struct JDKAdmission: Sendable {
     var release: JDKRelease
     var provenance: [String: OpenJDKClassProvenance]

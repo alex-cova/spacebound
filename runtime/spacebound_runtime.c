@@ -19315,7 +19315,8 @@ int64_t spacebound_view_access(
     }
     int width = sb_primitive_width(kind);
     if ((width == 2 && operation > 1) || ((kind == 'F' || kind == 'D') && operation > 4)) {
-        spacebound_throw_builtin("java/lang/UnsupportedOperationException", method);
+        spacebound_throw_builtin(
+            "java/lang/UnsupportedOperationException", sb_java_release.view_access_unnamed ? NULL : method);
         return 0;
     }
     field_value_t values[2] = {{kind, 0}, {kind, 0}};
