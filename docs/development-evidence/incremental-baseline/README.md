@@ -1,0 +1,24 @@
+# Incremental build baseline, 2026-12-31
+
+The Boot fixture (`fixtures/boot`), `--dev --missing-classes=runtime --reflection=app`, JDK 21.0.11, arm64 macOS,
+medians of five rounds. `run.py` is the script, `baseline.json` all counters and times.
+
+| Seconds | Cold | Body edit | Added method | Another project after it | Removed method |
+|---|---|---|---|---|---|
+| Total | 22.66 | 8.24 | 8.42 | 7.93 | 8.72 |
+| Reachability | 6.88 | 3.49 | 3.51 | 3.54 | 3.51 |
+| – replaying summaries | 0 | 1.44 | 1.44 | 1.44 | 1.44 |
+| – finding and checking them | 0.02 | 0.86 | 0.86 | 0.85 | 0.86 |
+| – loading classes | 0.70 | 0.68 | 0.68 | 0.68 | 0.68 |
+| Module index | 0.07 | 0.90 | 0.90 | 0.90 | 0.90 |
+| – answering facts | 0 | 0.54 | 0.54 | 0.54 | 0.54 |
+
+A body edit answers 271,319 facts and finds none changed, reads 80 MB of index and replays 91,230 summaries to
+regenerate one module of 15,104.
+
+What this says about the next steps:
+
+- **A proof that facts did not change is worth building.** Answering is 60% of the module index.
+- **A lazy index format is worth less than expected.** Reading and merging the shards is about 0.3 s.
+- **Replay is the larger cost**: about 2.3 s with finding the summaries, which passes the 1 s gate for delta
+  reachability.

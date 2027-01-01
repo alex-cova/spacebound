@@ -612,6 +612,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     public var scanSeconds = 0.0
     public var scanCount = 0
     public var drainSeconds = 0.0
+    public var formatSeconds = 0.0
     public var startSeconds = 0.0
 
     public init(fileURL: URL?) {

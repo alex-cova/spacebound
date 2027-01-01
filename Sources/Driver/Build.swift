@@ -839,6 +839,8 @@ private func compileExecutable(
             request: request, universe: &universe, workingClasses: &workingClasses)
     }
     let mainEntry = MethodRef(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
+    let classLoads = Elapsed()
+    var reachabilityPassSeconds: [Double] = []
     let loadClass: ClassLoadHook?
     let loadShell: ClassLoadHook?
     if universe.lazyCatalog != nil || jdkCatalog != nil {
@@ -846,13 +848,15 @@ private func compileExecutable(
         let libraryClassNames = universe.libNames
         loadClass = { name in
             if libraryClassNames.contains(name) { return nil }
-            return try inputCatalog?.load(binary: name) ?? jdkCatalog?.load(binary: name)
+            return try classLoads.measure { try inputCatalog?.load(binary: name) ?? jdkCatalog?.load(binary: name) }
         }
         // Hierarchy shells of the JDK are filled from java.base so a class
         // loaded on demand has its superclass chain before any recomputation.
         loadShell = { name in
             if libraryClassNames.contains(name) { return nil }
             guard name.hasPrefix("java/") || name.hasPrefix("jdk/") else { return nil }
+            let started = Date()
+            defer { classLoads.add(since: started) }
             guard let file = try jdkCatalog?.declaration(of: name) else { return nil }
             return withoutDeadBranches(file)
         }
@@ -956,6 +960,8 @@ private func compileExecutable(
     func findReachable() throws -> ReachabilityResult {
         func compute() -> ReachabilityResult {
             reachabilityPasses += 1
+            let passStarted = Date()
+            defer { reachabilityPassSeconds.append(Date().timeIntervalSince(passStarted)) }
             let result = computeProgramReachability(
                 entries: entries, classes: &workingClasses,
                 skipBody: skipReflectBody, loadClass: loadClass, loadShell: loadShell,
@@ -1387,6 +1393,8 @@ private func compileExecutable(
     var stackObjectsPlaced = 0
     var stackObjectsMethods = 0
     var moduleIndexSeconds = 0.0
+    var moduleIndexMetrics = ModuleIndexMetrics()
+    var moduleIndexStore = (bytes: 0, seconds: 0.0)
     var moduleGenerationSeconds = 0.0
     var backendIRModules = 0
     var backendPipelineEnabled = false
@@ -1515,6 +1523,21 @@ private func compileExecutable(
             "reachability_summary_scan_seconds": reachCache?.store?.scanSeconds ?? 0,
             "reachability_summary_scan_calls": reachCache?.store?.scanCount ?? 0,
             "reachability_summary_drain_seconds": reachCache?.store?.drainSeconds ?? 0,
+            "reachability_class_load_seconds": classLoads.seconds,
+            "reachability_format_seconds": reachCache?.store?.formatSeconds ?? 0,
+            "reachability_pass_seconds": reachabilityPassSeconds,
+            "module_index_read_seconds": moduleIndexMetrics.readSeconds,
+            "module_index_checksum_sum_seconds": moduleIndexMetrics.checksumSumSeconds,
+            "module_index_parse_sum_seconds": moduleIndexMetrics.parseSumSeconds,
+            "module_index_merge_seconds": moduleIndexMetrics.mergeSeconds,
+            "module_index_check_seconds": moduleIndexMetrics.checkSeconds,
+            "module_index_answer_seconds": moduleIndexMetrics.answerSeconds,
+            "module_index_store_seconds": moduleIndexStore.seconds,
+            "module_index_bytes_read": moduleIndexMetrics.bytesRead,
+            "module_index_bytes_written": moduleIndexStore.bytes,
+            "module_index_facts_recorded": moduleIndexMetrics.factsRecorded,
+            "module_index_facts_answered": moduleIndexMetrics.factsAnswered,
+            "module_index_facts_changed": moduleIndexMetrics.factsChanged,
             "reachability_summary_start_seconds": reachCache?.store?.startSeconds ?? 0,
             "metadata_modules": metadataModules,
             "ir_bytes_generated": irBytesGenerated,
@@ -1904,6 +1927,7 @@ private func compileExecutable(
             libraryDigests: libraryDigests, digests: request.digests)
         : nil
     moduleIndexSeconds = Date().timeIntervalSince(moduleIndexStarted)
+    if let moduleIndex { moduleIndexMetrics = moduleIndex.metrics }
     // Generate the modules in parallel, and look for their objects in the
     // cache. Only the LLVM IR of those that are not there goes to a file, so
     // the text is not retained for every class at once. Results are in module
@@ -2204,7 +2228,9 @@ private func compileExecutable(
             for module in modules where !module.skippedIR {
                 updates[module.className] = (module.digest, module.facts ?? [])
             }
-            moduleIndex?.store(updates: updates)
+            if let stored = moduleIndex?.store(updates: updates) {
+                moduleIndexStore = stored
+            }
         }
     } catch {
         backend.abort()
@@ -2880,4 +2906,23 @@ private func summaryLog(_ summaries: [MethodRef: Summary]) -> String {
         }
         return "java-ir: summary \(method.className).\(method.name)\(method.descriptor) \(parts.joined(separator: " "))\n"
     }.sorted().joined()
+}
+
+/// Time spent in something that threads do.
+private final class Elapsed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var total = 0.0
+
+    var seconds: Double { lock.withLock { total } }
+
+    func add(since started: Date) {
+        let spent = Date().timeIntervalSince(started)
+        lock.withLock { total += spent }
+    }
+
+    func measure<T>(_ body: () throws -> T) rethrows -> T {
+        let started = Date()
+        defer { add(since: started) }
+        return try body()
+    }
 }

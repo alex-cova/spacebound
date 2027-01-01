@@ -25,6 +25,24 @@ private struct ModuleRecord: Sendable {
     }
 }
 
+/// What the index cost a build, for `--stats-json`. The sums are over shards
+/// read at the same time, so they can exceed `readSeconds`.
+struct ModuleIndexMetrics: Sendable {
+    var readSeconds = 0.0
+    var checksumSumSeconds = 0.0
+    var parseSumSeconds = 0.0
+    var mergeSeconds = 0.0
+    var checkSeconds = 0.0
+    /// The part of `checkSeconds` that found the answers to facts.
+    var answerSeconds = 0.0
+    var storeSeconds = 0.0
+    var bytesRead = 0
+    var bytesWritten = 0
+    var factsRecorded = 0
+    var factsAnswered = 0
+    var factsChanged = 0
+}
+
 /// The answers of this build to encoded facts, each found once.
 /// and known by a number: a program has a few hundred thousand facts, and its
 /// modules refer to them some millions of times.
@@ -47,6 +65,8 @@ private final class FactAnswers: @unchecked Sendable {
     private var shapes: [String: String] = [:]
     private var visiting = Set<String>()
     private let lock = NSLock()
+    private(set) var seconds = 0.0
+    private(set) var count = 0
 
     init(codegen: CodegenContext, facts: [String]) {
         self.codegen = codegen
@@ -74,6 +94,11 @@ private final class FactAnswers: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let known = answers[Int(number)] { return known }
+        let started = Date()
+        defer {
+            seconds += Date().timeIntervalSince(started)
+            count += 1
+        }
         let encoded = facts[Int(number)]
         var parts: [String] = []
         if let fact = Fact(encoded: encoded) {
@@ -88,6 +113,13 @@ private final class FactAnswers: @unchecked Sendable {
         let result = Answer(value: value, digest: Array(digest.utf8.prefix(32)))
         answers[Int(number)] = result
         return result
+    }
+
+    /// The value of an answer that was already found.
+    func known(_ number: Int32) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return answers[Int(number)]?.value
     }
 
     /// The metadata of a class together with its superclass and interface
@@ -149,6 +181,8 @@ struct ModuleObjectIndex: Sendable {
     private let moduleSources: [String: String]
     private let moduleSignatures: [String: String]
     private let answers: FactAnswers
+    /// Of the reading and checking; `store` returns its own.
+    let metrics: ModuleIndexMetrics
 
     static let shardCount = 64
     /// Of one file. Modules that the builds writing it do not have go first.
@@ -223,9 +257,22 @@ struct ModuleObjectIndex: Sendable {
 
         let shards = Set(moduleSignatures.keys.map(Self.shard)).sorted()
         let directory = self.directory
+        var metrics = ModuleIndexMetrics()
+        var started = Date()
+        func lap() -> Double {
+            let now = Date()
+            defer { started = now }
+            return now.timeIntervalSince(started)
+        }
         let read = (try? parallelMap(items: shards, width: ProcessInfo.processInfo.activeProcessorCount) {
             Self.read(Self.file($0, in: directory), key: globalKey)
         }) ?? []
+        metrics.readSeconds = lap()
+        for prior in read.compactMap({ $0 }) {
+            metrics.bytesRead += prior.bytes
+            metrics.checksumSumSeconds += prior.checksumSeconds
+            metrics.parseSumSeconds += prior.parseSeconds
+        }
         let answers = FactAnswers(codegen: codegen, facts: [])
         self.answers = answers
         var records: [String: [ModuleRecord]] = [:]
@@ -250,6 +297,8 @@ struct ModuleObjectIndex: Sendable {
             }
         }
 
+        metrics.mergeSeconds = lap()
+        metrics.factsRecorded = old.count
         var candidates: [String: String] = [:]
         var reasons: [String: ModuleMissReason] = [:]
         var facts: [String: String] = [:]
@@ -295,6 +344,11 @@ struct ModuleObjectIndex: Sendable {
                 reasons[name] = .sourceChanged
             }
         }
+        metrics.checkSeconds = lap()
+        metrics.answerSeconds = answers.seconds
+        metrics.factsAnswered = answers.count
+        metrics.factsChanged = old.count { $0.value != answers.known($0.key) ?? $0.value }
+        self.metrics = metrics
         objects = candidates
         missReasons = reasons
         missFacts = facts
@@ -325,7 +379,8 @@ struct ModuleObjectIndex: Sendable {
 
     /// Record the objects of modules that code generation ran for, keeping
     /// the records that are there.
-    func store(updates: [String: (digest: String, facts: Set<Fact>)]) {
+    func store(updates: [String: (digest: String, facts: Set<Fact>)]) -> (bytes: Int, seconds: Double) {
+        let started = Date()
         var changed: [Int: [(name: String, record: ModuleRecord)]] = [:]
         for name in updates.keys.sorted() {
             guard let update = updates[name], let source = moduleSources[name] else { continue }
@@ -335,25 +390,31 @@ struct ModuleObjectIndex: Sendable {
                     sourceDigest: source, signature: moduleSignatures[name]!, objectDigest: update.digest,
                     factsDigest: ModuleRecord.digest(of: facts, in: answers), facts: facts)))
         }
-        guard !changed.isEmpty else { return }
+        guard !changed.isEmpty else { return (0, Date().timeIntervalSince(started)) }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let note = directory.appendingPathComponent("context.txt")
         try? Data(context.map { "\($0.name)\t\($0.digest)\n" }.joined().utf8).write(to: note, options: .atomic)
         var grown: Int64 = 0
+        var written = 0
         for (shard, added) in changed.sorted(by: { $0.key < $1.key }) {
-            grown += write(shard, adding: added)
+            let result = write(shard, adding: added)
+            grown += result.grown
+            written += result.written
         }
         cache?.adjustUsage(by: grown)
+        return (written, Date().timeIntervalSince(started))
     }
 
-    /// Returns how many bytes the file grew by.
-    private func write(_ shard: Int, adding added: [(name: String, record: ModuleRecord)]) -> Int64 {
+    /// Returns the bytes written and how many the file grew by.
+    private func write(
+        _ shard: Int, adding added: [(name: String, record: ModuleRecord)]
+    ) -> (written: Int, grown: Int64) {
         let file = Self.file(shard, in: directory)
         // Without the lock another build's records could be lost.
         let lock = open(file.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o644)
-        guard lock >= 0 else { return 0 }
+        guard lock >= 0 else { return (0, 0) }
         defer { close(lock) }
-        guard flock(lock, LOCK_EX) == 0 else { return 0 }
+        guard flock(lock, LOCK_EX) == 0 else { return (0, 0) }
         defer { _ = flock(lock, LOCK_UN) }
 
         var records: [String: [ModuleRecord]] = [:]
@@ -395,9 +456,9 @@ struct ModuleObjectIndex: Sendable {
         do {
             try Data(text).write(to: file, options: .atomic)
         } catch {
-            return 0
+            return (0, 0)
         }
-        return Int64(text.count) - before
+        return (text.count, Int64(text.count) - before)
     }
 
     private func encode(_ records: [String: [ModuleRecord]], order: [String]) -> [UInt8] {
@@ -533,12 +594,15 @@ struct ModuleObjectIndex: Sendable {
         var answers: [String] = []
         var bytes = 0
         var unreadable = false
+        var checksumSeconds = 0.0
+        var parseSeconds = 0.0
     }
 
     /// Nil if there is no such file.
     private static func read(_ file: URL, key: String) -> PriorIndex? {
         guard FileManager.default.fileExists(atPath: file.path) else { return nil }
         guard let data = try? Data(contentsOf: file) else { return PriorIndex(unreadable: true) }
+        let checksumStarted = Date()
         // The last line is the digest of those before it.
         let trailer = 4 + 64 + 1
         guard data.count > trailer,
@@ -547,6 +611,8 @@ struct ModuleObjectIndex: Sendable {
         else { return PriorIndex(unreadable: true) }
         var result = PriorIndex()
         result.bytes = data.count
+        let parseStarted = Date()
+        result.checksumSeconds = parseStarted.timeIntervalSince(checksumStarted)
         var sawVersion = false
         var malformed = false
         func string(_ bytes: Substring.UTF8View) -> String { String(Substring(bytes)) }
@@ -590,6 +656,7 @@ struct ModuleObjectIndex: Sendable {
             }
         }
         if !sawVersion || malformed { return PriorIndex(unreadable: true) }
+        result.parseSeconds = Date().timeIntervalSince(parseStarted)
         // `ObjectCache.prune` removes what was not used for the longest time.
         utimes(file.path, nil)
         return result

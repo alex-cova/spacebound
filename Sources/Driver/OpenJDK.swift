@@ -1223,6 +1223,7 @@ private func computeProgramReachabilityCore(
             includeToString = true
             continue
         }
+        let formatStarted = Date()
         var next = Set<DeadInvoke>()
         if !formats.isEmpty {
             if !reachesFormatPrint(reachability.methods) {
@@ -1243,6 +1244,7 @@ private func computeProgramReachabilityCore(
                 next.formUnion(parts)
             }
         }
+        summaryStore?.formatSeconds += Date().timeIntervalSince(formatStarted)
         if next == dead {
             continuation?.session = session
             return reachability
