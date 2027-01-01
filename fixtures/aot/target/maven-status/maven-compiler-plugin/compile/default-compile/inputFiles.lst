@@ -1,5 +1,9 @@
 /Users/alex/Developer/spacebound/fixtures/aot/src/main/java/com/example/aot/AotApplication.java
 /Users/alex/Developer/spacebound/fixtures/aot/src/main/java/com/example/aot/AppProperties.java
+/Users/alex/Developer/spacebound/fixtures/aot/src/main/java/com/example/aot/Author.java
+/Users/alex/Developer/spacebound/fixtures/aot/src/main/java/com/example/aot/AuthorController.java
+/Users/alex/Developer/spacebound/fixtures/aot/src/main/java/com/example/aot/Authors.java
+/Users/alex/Developer/spacebound/fixtures/aot/src/main/java/com/example/aot/Book.java
 /Users/alex/Developer/spacebound/fixtures/aot/src/main/java/com/example/aot/Clock.java
 /Users/alex/Developer/spacebound/fixtures/aot/src/main/java/com/example/aot/FeatureController.java
 /Users/alex/Developer/spacebound/fixtures/aot/src/main/java/com/example/aot/Greeter.java

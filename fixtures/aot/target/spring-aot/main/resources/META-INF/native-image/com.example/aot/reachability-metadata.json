@@ -59,6 +59,107 @@
       ]
     },
     {
+      "type": "com.example.aot.Author",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "methods": [
+        {
+          "name": "getBooks",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getId",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getName",
+          "parameterTypes": [ ]
+        }
+      ]
+    },
+    {
+      "type": "com.example.aot.Author__Accessor_j96eck",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.example.aot.Author__Instantiator_j96eck",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.example.aot.AuthorController",
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "methods": [
+        {
+          "name": "add",
+          "parameterTypes": [
+            "java.lang.String",
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "books",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "count",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "names",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "reference",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.example.aot.AuthorController$$SpringCGLIB$$0",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "com.example.aot.Authors",
+      "allPublicMethods": true
+    },
+    {
+      "type": "com.example.aot.AuthorsImpl__AotRepository",
+      "allDeclaredConstructors": true,
+      "allPublicMethods": true
+    },
+    {
+      "type": "com.example.aot.Book",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "methods": [
+        {
+          "name": "getAuthor",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getTitle",
+          "parameterTypes": [ ]
+        }
+      ]
+    },
+    {
+      "type": "com.example.aot.Book__Accessor_xq3lqa",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.example.aot.Book__Instantiator_xq3lqa",
+      "allDeclaredConstructors": true
+    },
+    {
       "type": "com.example.aot.Clock"
     },
     {
@@ -948,6 +1049,47 @@
       "type": "jakarta.inject.Qualifier"
     },
     {
+      "type": "jakarta.persistence.EntityManager",
+      "methods": [
+        {
+          "name": "close",
+          "parameterTypes": [ ]
+        }
+      ]
+    },
+    {
+      "type": "jakarta.persistence.EntityManagerFactory",
+      "condition": {
+        "typeReached": "org.springframework.orm.jpa.SharedEntityManagerCreator"
+      },
+      "methods": [
+        {
+          "name": "getCriteriaBuilder",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getMetamodel",
+          "parameterTypes": [ ]
+        }
+      ]
+    },
+    {
+      "type": "jakarta.persistence.NamedEntityGraph",
+      "condition": {
+        "typeReached": "org.springframework.data.jpa.repository.EntityGraph"
+      },
+      "allPublicMethods": true
+    },
+    {
+      "type": "jakarta.persistence.Query",
+      "methods": [
+        {
+          "name": "getResultStream",
+          "parameterTypes": [ ]
+        }
+      ]
+    },
+    {
       "type": "jakarta.servlet.Filter"
     },
     {
@@ -1015,10 +1157,18 @@
       "type": "java.lang.Integer"
     },
     {
+      "type": "java.lang.Long"
+    },
+    {
       "type": "java.lang.Number"
     },
     {
       "type": "java.lang.String"
+    },
+    {
+      "type": "java.lang.Throwable",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true
     },
     {
       "type": "java.net.URI",
@@ -1088,6 +1238,10 @@
       "type": "java.util.Map"
     },
     {
+      "type": "java.util.Properties",
+      "allPublicMethods": true
+    },
+    {
       "type": "java.util.SortedSet"
     },
     {
@@ -1124,6 +1278,26 @@
     {
       "type": "org.h2.jdbcx.JdbcDataSource",
       "allPublicConstructors": true
+    },
+    {
+      "type": "org.hibernate.boot.model.naming.PhysicalNamingStrategySnakeCaseImpl",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.hibernate.engine.transaction.jta.platform.internal.NoJtaPlatform",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.hibernate.jpa.boot.internal.PersistenceUnitInfoDescriptor",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.hibernate.query.sqm.tree.select.SqmQueryPart[]",
+      "unsafeAllocated": true
+    },
+    {
+      "type": "org.hibernate.service.jta.platform.internal.NoJtaPlatform",
+      "allDeclaredConstructors": true
     },
     {
       "type": "org.hibernate.validator.internal.constraintvalidators.bv.number.bound.MaxValidatorForBigDecimal",
@@ -1224,10 +1398,23 @@
       "type": "org.springframework.aop.scope.ScopedProxyFactoryBean"
     },
     {
+      "type": "org.springframework.beans.BeanInfoFactory",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.beans.factory.aspectj.AnnotationBeanConfigurerAspect",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true
+    },
+    {
       "type": "org.springframework.beans.factory.Aware"
     },
     {
       "type": "org.springframework.beans.factory.BeanClassLoaderAware"
+    },
+    {
+      "type": "org.springframework.beans.factory.BeanFactory",
+      "allPublicMethods": true
     },
     {
       "type": "org.springframework.beans.factory.BeanFactoryAware"
@@ -1255,6 +1442,9 @@
     },
     {
       "type": "org.springframework.beans.factory.InitializingBean"
+    },
+    {
+      "type": "org.springframework.beans.factory.SmartFactoryBean"
     },
     {
       "type": "org.springframework.beans.factory.SmartInitializingSingleton"
@@ -3145,6 +3335,12 @@
       "type": "org.springframework.boot.cache.autoconfigure.CacheAutoConfiguration"
     },
     {
+      "type": "org.springframework.boot.cache.autoconfigure.CacheAutoConfiguration$CacheManagerEntityManagerFactoryDependsOnConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.cache.autoconfigure.CacheAutoConfiguration$CacheManagerEntityManagerFactoryDependsOnPostProcessor"
+    },
+    {
       "type": "org.springframework.boot.cache.autoconfigure.CacheAutoConfiguration$CacheManagerValidator",
       "allDeclaredFields": true
     },
@@ -3542,6 +3738,176 @@
       "allDeclaredConstructors": true
     },
     {
+      "type": "org.springframework.boot.data.autoconfigure.web.DataWebAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.data.autoconfigure.web.DataWebProperties",
+      "fields": [
+        {
+          "name": "pageable"
+        },
+        {
+          "name": "sort"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getPageable",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getSort",
+          "parameterTypes": [ ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.data.autoconfigure.web.DataWebProperties$Pageable",
+      "fields": [
+        {
+          "name": "defaultPageSize"
+        },
+        {
+          "name": "maxPageSize"
+        },
+        {
+          "name": "oneIndexedParameters"
+        },
+        {
+          "name": "pageParameter"
+        },
+        {
+          "name": "prefix"
+        },
+        {
+          "name": "qualifierDelimiter"
+        },
+        {
+          "name": "serializationMode"
+        },
+        {
+          "name": "sizeParameter"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDefaultPageSize",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getMaxPageSize",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getPageParameter",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getPrefix",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getQualifierDelimiter",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getSerializationMode",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getSizeParameter",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isOneIndexedParameters",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setDefaultPageSize",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "setMaxPageSize",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "setOneIndexedParameters",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setPageParameter",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setPrefix",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setQualifierDelimiter",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setSerializationMode",
+          "parameterTypes": [
+            "org.springframework.data.web.config.EnableSpringDataWebSupport$PageSerializationMode"
+          ]
+        },
+        {
+          "name": "setSizeParameter",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.data.autoconfigure.web.DataWebProperties$Sort",
+      "fields": [
+        {
+          "name": "sortParameter"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getSortParameter",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setSortParameter",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration"
+    },
+    {
       "type": "org.springframework.boot.diagnostics.analyzer.AotInitializerNotFoundFailureAnalyzer",
       "allDeclaredConstructors": true
     },
@@ -3631,6 +3997,85 @@
     },
     {
       "type": "org.springframework.boot.EnvironmentPostProcessor",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.hibernate.autoconfigure.HibernateJpaConfiguration",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.boot.hibernate.autoconfigure.HibernateProperties",
+      "fields": [
+        {
+          "name": "ddlAuto"
+        },
+        {
+          "name": "naming"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDdlAuto",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getNaming",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setDdlAuto",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.hibernate.autoconfigure.HibernateProperties$Naming",
+      "fields": [
+        {
+          "name": "implicitStrategy"
+        },
+        {
+          "name": "physicalStrategy"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getImplicitStrategy",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getPhysicalStrategy",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setImplicitStrategy",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setPhysicalStrategy",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.hibernate.SpringImplicitNamingStrategy",
       "allDeclaredConstructors": true
     },
     {
@@ -4344,6 +4789,149 @@
     {
       "type": "org.springframework.boot.jdbc.SpringJdbcDependsOnDatabaseInitializationDetector",
       "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.jpa.autoconfigure.JpaBaseConfiguration",
+      "methods": [
+        {
+          "name": "entityManagerFactory",
+          "parameterTypes": [
+            "org.springframework.boot.jpa.EntityManagerFactoryBuilder",
+            "org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes"
+          ]
+        },
+        {
+          "name": "entityManagerFactoryBuilder",
+          "parameterTypes": [
+            "org.springframework.orm.jpa.JpaVendorAdapter",
+            "org.springframework.beans.factory.ObjectProvider",
+            "org.springframework.beans.factory.ObjectProvider"
+          ]
+        },
+        {
+          "name": "jpaVendorAdapter",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "transactionManager",
+          "parameterTypes": [
+            "org.springframework.beans.factory.ObjectProvider"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.jpa.autoconfigure.JpaBaseConfiguration$PersistenceManagedTypesConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jpa.autoconfigure.JpaProperties",
+      "fields": [
+        {
+          "name": "database"
+        },
+        {
+          "name": "databasePlatform"
+        },
+        {
+          "name": "generateDdl"
+        },
+        {
+          "name": "mappingResources"
+        },
+        {
+          "name": "openInView"
+        },
+        {
+          "name": "properties"
+        },
+        {
+          "name": "showSql"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDatabase",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDatabasePlatform",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getMappingResources",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getOpenInView",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getProperties",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isGenerateDdl",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isShowSql",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setDatabase",
+          "parameterTypes": [
+            "org.springframework.orm.jpa.vendor.Database"
+          ]
+        },
+        {
+          "name": "setDatabasePlatform",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setGenerateDdl",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setOpenInView",
+          "parameterTypes": [
+            "java.lang.Boolean"
+          ]
+        },
+        {
+          "name": "setProperties",
+          "parameterTypes": [
+            "java.util.Map"
+          ]
+        },
+        {
+          "name": "setShowSql",
+          "parameterTypes": [
+            "boolean"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.jpa.EntityManagerFactoryBuilder"
+    },
+    {
+      "type": "org.springframework.boot.jpa.JpaDatabaseInitializerDetector",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.jpa.JpaDependsOnDatabaseInitializationDetector",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.LazyInitializationExcludeFilter"
     },
     {
       "type": "org.springframework.boot.logging.java.JavaLoggingSystem$Factory",
@@ -5739,6 +6327,9 @@
           ]
         }
       ]
+    },
+    {
+      "type": "org.springframework.boot.transaction.jta.autoconfigure.JtaAutoConfiguration"
     },
     {
       "type": "org.springframework.boot.validation.autoconfigure.JakartaValidationBackgroundPreinitializer",
@@ -7509,6 +8100,9 @@
       "type": "org.springframework.context.support.PropertySourcesPlaceholderConfigurer"
     },
     {
+      "type": "org.springframework.context.weaving.LoadTimeWeaverAware"
+    },
+    {
       "type": "org.springframework.core.convert.ConversionService"
     },
     {
@@ -7519,6 +8113,10 @@
     },
     {
       "type": "org.springframework.core.env.EnvironmentCapable"
+    },
+    {
+      "type": "org.springframework.core.io.InputStreamSource[]",
+      "allPublicMethods": true
     },
     {
       "type": "org.springframework.core.io.ProtocolResolver",
@@ -7554,6 +8152,24 @@
       "allDeclaredConstructors": true
     },
     {
+      "type": "org.springframework.core.io.support.PropertiesLoaderSupport",
+      "allDeclaredFields": true,
+      "methods": [
+        {
+          "name": "setIgnoreResourceNotFound",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setLocations",
+          "parameterTypes": [
+            "org.springframework.core.io.Resource[]"
+          ]
+        }
+      ]
+    },
+    {
       "type": "org.springframework.core.Ordered"
     },
     {
@@ -7567,6 +8183,415 @@
     },
     {
       "type": "org.springframework.dao.annotation.PersistenceExceptionTranslationPostProcessor"
+    },
+    {
+      "type": "org.springframework.dao.support.PersistenceExceptionTranslator"
+    },
+    {
+      "type": "org.springframework.data.annotation.QueryAnnotation"
+    },
+    {
+      "type": "org.springframework.data.core.CustomCollectionRegistrar",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.data.core.CustomCollections$EclipseCollections",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.data.core.CustomCollections$VavrCollections",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.data.domain.Example",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.domain.Unpaged"
+    },
+    {
+      "type": "org.springframework.data.geo.GeoJacksonModule",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.data.jpa.domain.AbstractAuditable",
+      "allDeclaredFields": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "org.springframework.data.jpa.domain.AbstractPersistable",
+      "allDeclaredFields": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "org.springframework.data.jpa.domain.support.AuditingBeanFactoryPostProcessor",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "org.springframework.data.jpa.domain.support.AuditingEntityListener",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "org.springframework.data.jpa.repository.config.JpaMetamodelMappingContextFactoryBean"
+    },
+    {
+      "type": "org.springframework.data.jpa.repository.EntityGraph"
+    },
+    {
+      "type": "org.springframework.data.jpa.repository.JpaContext"
+    },
+    {
+      "type": "org.springframework.data.jpa.repository.Query",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.jpa.repository.query.QueryEnhancerSelector$DefaultQueryEnhancerSelector",
+      "allPublicConstructors": true,
+      "allDeclaredConstructors": true,
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.jpa.repository.support.DefaultJpaContext",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.data.jpa.repository.support.JpaEvaluationContextExtension"
+    },
+    {
+      "type": "org.springframework.data.jpa.repository.support.JpaRepositoryFactory",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.data.jpa.repository.support.JpaRepositoryFactoryBean",
+      "allDeclaredFields": true,
+      "methods": [
+        {
+          "name": "setEntityManager",
+          "parameterTypes": [
+            "jakarta.persistence.EntityManager"
+          ]
+        },
+        {
+          "name": "setEscapeCharacter",
+          "parameterTypes": [
+            "char"
+          ]
+        },
+        {
+          "name": "setMappingContext",
+          "parameterTypes": [
+            "org.springframework.data.mapping.context.MappingContext"
+          ]
+        },
+        {
+          "name": "setQueryEnhancerSelector",
+          "parameterTypes": [
+            "java.lang.Class"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.data.jpa.repository.support.SimpleJpaRepository",
+      "allDeclaredConstructors": true,
+      "allPublicMethods": true,
+      "methods": [
+        {
+          "name": "delete",
+          "parameterTypes": [
+            "java.lang.Object"
+          ]
+        },
+        {
+          "name": "delete",
+          "parameterTypes": [
+            "org.springframework.data.jpa.domain.DeleteSpecification"
+          ]
+        },
+        {
+          "name": "deleteAll",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "deleteAll",
+          "parameterTypes": [
+            "java.lang.Iterable"
+          ]
+        },
+        {
+          "name": "deleteAllById",
+          "parameterTypes": [
+            "java.lang.Iterable"
+          ]
+        },
+        {
+          "name": "deleteAllByIdInBatch",
+          "parameterTypes": [
+            "java.lang.Iterable"
+          ]
+        },
+        {
+          "name": "deleteAllInBatch",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "deleteAllInBatch",
+          "parameterTypes": [
+            "java.lang.Iterable"
+          ]
+        },
+        {
+          "name": "deleteById",
+          "parameterTypes": [
+            "java.lang.Object"
+          ]
+        },
+        {
+          "name": "flush",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "save",
+          "parameterTypes": [
+            "java.lang.Object"
+          ]
+        },
+        {
+          "name": "saveAll",
+          "parameterTypes": [
+            "java.lang.Iterable"
+          ]
+        },
+        {
+          "name": "saveAllAndFlush",
+          "parameterTypes": [
+            "java.lang.Iterable"
+          ]
+        },
+        {
+          "name": "saveAndFlush",
+          "parameterTypes": [
+            "java.lang.Object"
+          ]
+        },
+        {
+          "name": "update",
+          "parameterTypes": [
+            "org.springframework.data.jpa.domain.UpdateSpecification"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.data.jpa.util.HibernateProxyDetector",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.data.jpa.util.JpaMetamodelCacheCleanup"
+    },
+    {
+      "type": "org.springframework.data.mapping.context.MappingContext",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.projection.SpelEvaluatingMethodInterceptor$TargetWrapper",
+      "allDeclaredConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "org.springframework.data.repository.config.PropertiesBasedNamedQueriesFactoryBean",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.data.repository.core.RepositoryMetadata",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.repository.core.support.RepositoryFactoryBeanSupport",
+      "allDeclaredFields": true,
+      "allPublicMethods": true,
+      "methods": [
+        {
+          "name": "setLazyInit",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setNamedQueries",
+          "parameterTypes": [
+            "org.springframework.data.repository.core.NamedQueries"
+          ]
+        },
+        {
+          "name": "setQueryLookupStrategyKey",
+          "parameterTypes": [
+            "org.springframework.data.repository.query.QueryLookupStrategy$Key"
+          ]
+        },
+        {
+          "name": "setRepositoryFragments",
+          "parameterTypes": [
+            "org.springframework.data.repository.core.support.RepositoryComposition$RepositoryFragments"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.data.repository.core.support.RepositoryFactoryInformation"
+    },
+    {
+      "type": "org.springframework.data.repository.core.support.RepositoryFactorySupport",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.data.repository.core.support.RepositoryFragment",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.repository.core.support.RepositoryFragmentsFactoryBean",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.repository.core.support.TransactionalRepositoryFactoryBeanSupport",
+      "allDeclaredFields": true,
+      "allPublicMethods": true,
+      "methods": [
+        {
+          "name": "setEnableDefaultTransactions",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setTransactionManager",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.data.repository.NoRepositoryBean"
+    },
+    {
+      "type": "org.springframework.data.repository.query.FluentQuery",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.repository.query.FluentQuery$FetchableFluentQuery",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.repository.query.QueryByExampleExecutor",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.spel.spi.EvaluationContextExtension"
+    },
+    {
+      "type": "org.springframework.data.spel.spi.ExtensionIdAware"
+    },
+    {
+      "type": "org.springframework.data.util.KotlinBeanInfoFactory",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.data.util.ProxyUtils$ProxyDetector",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.data.web.config.PageableHandlerMethodArgumentResolverCustomizer"
+    },
+    {
+      "type": "org.springframework.data.web.config.ProjectingArgumentResolverRegistrar"
+    },
+    {
+      "type": "org.springframework.data.web.config.ProjectingArgumentResolverRegistrar$ProjectingArgumentResolverBeanPostProcessor"
+    },
+    {
+      "type": "org.springframework.data.web.config.SortHandlerMethodArgumentResolverCustomizer"
+    },
+    {
+      "type": "org.springframework.data.web.config.SpringDataJackson3Configuration",
+      "allDeclaredConstructors": true,
+      "fields": [
+        {
+          "name": "settings"
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.data.web.config.SpringDataJackson3Configuration$PageModule",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.data.web.config.SpringDataJackson3Configuration$PageModule$PageModelConverter",
+      "condition": {
+        "typeReached": "org.springframework.data.web.config.SpringDataJackson3Configuration$PageModule"
+      },
+      "allDeclaredConstructors": true,
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.web.config.SpringDataJackson3Configuration$PageModule$PlainPageSerializationWarning",
+      "condition": {
+        "typeReached": "org.springframework.data.web.config.SpringDataJackson3Configuration$PageModule"
+      },
+      "allDeclaredConstructors": true,
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.web.config.SpringDataJackson3Modules",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.data.web.config.SpringDataJacksonConfiguration",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.data.web.config.SpringDataJacksonModules",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.data.web.config.SpringDataWebConfiguration"
+    },
+    {
+      "type": "org.springframework.data.web.config.SpringDataWebSettings",
+      "condition": {
+        "typeReached": "org.springframework.data.web.config.EnableSpringDataWebSupport"
+      },
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "org.springframework.data.web.OffsetScrollPositionArgumentResolver"
+    },
+    {
+      "type": "org.springframework.data.web.OffsetScrollPositionHandlerMethodArgumentResolver"
+    },
+    {
+      "type": "org.springframework.data.web.PageableArgumentResolver"
+    },
+    {
+      "type": "org.springframework.data.web.PageableHandlerMethodArgumentResolver"
+    },
+    {
+      "type": "org.springframework.data.web.PagedModel",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.web.PagedModel$PageMetadata",
+      "allDeclaredConstructors": true,
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.data.web.SortArgumentResolver"
+    },
+    {
+      "type": "org.springframework.data.web.SortHandlerMethodArgumentResolver"
     },
     {
       "type": "org.springframework.format.FormatterRegistry"
@@ -7769,10 +8794,6 @@
       "type": "org.springframework.jdbc.core.simple.JdbcClient"
     },
     {
-      "type": "org.springframework.jdbc.datasource.DataSourceTransactionManager",
-      "allDeclaredFields": true
-    },
-    {
       "type": "org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseFactory$EmbeddedDataSourceProxy",
       "condition": {
         "typeReached": "org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseFactory"
@@ -7787,6 +8808,29 @@
     {
       "type": "org.springframework.jdbc.datasource.SimpleDriverDataSource",
       "allPublicConstructors": true
+    },
+    {
+      "type": "org.springframework.orm.jpa.EntityManagerFactoryInfo"
+    },
+    {
+      "type": "org.springframework.orm.jpa.JpaVendorAdapter"
+    },
+    {
+      "type": "org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean"
+    },
+    {
+      "type": "org.springframework.orm.jpa.persistenceunit.MutablePersistenceUnitInfo",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes"
+    },
+    {
+      "type": "org.springframework.orm.jpa.persistenceunit.SpringPersistenceUnitInfo",
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.springframework.orm.jpa.SharedEntityManagerCreator"
     },
     {
       "type": "org.springframework.scheduling.annotation.AbstractAsyncConfiguration"
@@ -7821,9 +8865,6 @@
       "type": "org.springframework.transaction.annotation.ProxyTransactionManagementConfiguration"
     },
     {
-      "type": "org.springframework.transaction.ConfigurableTransactionManager"
-    },
-    {
       "type": "org.springframework.transaction.event.TransactionalEventListenerFactory"
     },
     {
@@ -7838,9 +8879,6 @@
     },
     {
       "type": "org.springframework.transaction.PlatformTransactionManager"
-    },
-    {
-      "type": "org.springframework.transaction.support.ResourceTransactionManager"
     },
     {
       "type": "org.springframework.transaction.support.TransactionOperations"
@@ -7959,6 +8997,9 @@
     },
     {
       "type": "org.springframework.web.method.support.CompositeUriComponentsContributor"
+    },
+    {
+      "type": "org.springframework.web.method.support.HandlerMethodArgumentResolver"
     },
     {
       "type": "org.springframework.web.method.support.UriComponentsContributor"
@@ -8220,6 +9261,119 @@
           "name": "UPPER_SNAKE_CASE"
         }
       ]
+    },
+    {
+      "type": {
+        "proxy": [
+          "com.example.aot.Authors",
+          "org.springframework.aop.SpringProxy",
+          "org.springframework.aop.framework.Advised",
+          "org.springframework.core.DecoratingProxy"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "com.example.aot.Authors",
+          "org.springframework.data.repository.Repository",
+          "org.springframework.transaction.interceptor.TransactionalProxy",
+          "org.springframework.aop.framework.Advised",
+          "org.springframework.core.DecoratingProxy"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "com.example.aot.Authors",
+          "org.springframework.data.repository.Repository",
+          "org.springframework.transaction.interceptor.TransactionalProxy",
+          "org.springframework.aop.framework.Advised",
+          "org.springframework.core.DecoratingProxy",
+          "java.io.Serializable"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "jakarta.persistence.Query"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "org.hibernate.Session",
+          "org.springframework.orm.jpa.EntityManagerProxy"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "org.hibernate.SessionFactory",
+          "org.springframework.orm.jpa.EntityManagerFactoryInfo"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "org.hibernate.StatelessSession"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "org.hibernate.query.hql.spi.SqmQueryImplementor",
+          "org.hibernate.query.sqm.spi.InterpretationsKeySource",
+          "org.hibernate.query.spi.DomainQueryExecutionContext",
+          "org.hibernate.query.SelectionQuery",
+          "org.hibernate.query.CommonQueryContract"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "org.hibernate.query.sql.spi.NativeQueryImplementor",
+          "org.hibernate.query.spi.DomainQueryExecutionContext",
+          "org.hibernate.query.internal.ResultSetMappingResolutionContext",
+          "org.hibernate.query.spi.QueryImplementor",
+          "org.hibernate.query.SelectionQuery",
+          "org.hibernate.query.CommonQueryContract"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "org.springframework.data.annotation.QueryAnnotation"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "org.springframework.data.jpa.repository.support.CrudMethodMetadata",
+          "org.springframework.aop.SpringProxy",
+          "org.springframework.aop.framework.Advised",
+          "org.springframework.core.DecoratingProxy"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "org.springframework.data.repository.core.RepositoryMethodContext",
+          "org.springframework.aop.SpringProxy",
+          "org.springframework.aop.framework.Advised",
+          "org.springframework.core.DecoratingProxy"
+        ]
+      }
     }
   ],
   "resources": [

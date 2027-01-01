@@ -712,6 +712,32 @@ private func computedClassNameWarning(_ sites: [ReflectionUnresolvedSite]) -> St
 }
 
 /// The build succeeds without these classes, so say which code cannot work.
+/// Associations of one entity that Hibernate loads lazily stand behind a proxy
+/// class, which it would have to define while the program runs.
+private func lazyProxyWarning(_ classes: [ClassFile]) -> String? {
+    var fields: [String] = []
+    for file in classes {
+        for field in file.fields {
+            let annotations = (try? runtimeAnnotations(
+                of: field.attributes, pool: file.pool, source: file.thisClass)) ?? []
+            let lazy = annotations.contains { annotation in
+                (annotation.type.hasSuffix("jakarta/persistence/ManyToOne")
+                    || annotation.type.hasSuffix("jakarta/persistence/OneToOne"))
+                    && annotation.members.contains {
+                        if case .enumConst(_, "LAZY") = $0.value { return $0.name == "fetch" }
+                        return false
+                    }
+            }
+            if lazy { fields.append("\(file.thisClass.replacingOccurrences(of: "/", with: ".")).\(field.name)") }
+        }
+    }
+    guard !fields.isEmpty else { return nil }
+    let more = fields.count > 5 ? " and \(fields.count - 5) more" : ""
+    return "spacebound: warning: Hibernate cannot make lazy proxies in a native program. Reading "
+        + "\(fields.prefix(5).joined(separator: ", "))\(more) before it is loaded throws HibernateException; "
+        + "fetch it with the query, or eagerly\n"
+}
+
 private func missingClassesWarning(_ names: Set<String>) -> String? {
     guard !names.isEmpty else { return nil }
     let shown = names.sorted().prefix(10).map(dotted).joined(separator: ", ")
@@ -1786,6 +1812,12 @@ private func compileExecutable(
             writeStandardError(warning)
             warnings.append(warning)
         }
+    }
+    if reachability.classes.contains("org/hibernate/Hibernate"),
+        let warning = lazyProxyWarning(reachability.classes.sorted().compactMap { workingClasses[$0] })
+    {
+        writeStandardError(warning)
+        warnings.append(warning)
     }
     BuildTrace.shared?.phase("layout")
     let layoutStarted = Date()
