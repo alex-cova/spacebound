@@ -1,0 +1,1756 @@
+{
+ "cold": {
+  "wall": 22.268,
+  "cpu": 148.66,
+  "peak_rss_mb": 4288,
+  "processes": [
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.009,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask target",
+    "wall": 0.0079,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "-dumpmachine"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0095,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "probe target triple",
+    "wall": 0.0103,
+    "arguments": 8,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "-###",
+     "-c",
+     "-x",
+     "ir",
+     "/dev/null",
+     "-o",
+     "/dev/null",
+     "--target=arm64-apple-macosx26.0"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile user.c",
+    "wall": 0.0475,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 912,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/system/user.c",
+     "-o",
+     "<build>/runtime_system_user.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 1672
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile options.c",
+    "wall": 0.0553,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 5188,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/net/options.c",
+     "-o",
+     "<build>/runtime_net_options.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 3376
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile zip.c",
+    "wall": 0.066,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 16631,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/io/zip.c",
+     "-o",
+     "<build>/runtime_io_zip.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 26520
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile bigint.c",
+    "wall": 0.0684,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 4216,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/crypto/bigint.c",
+     "-o",
+     "<build>/runtime_crypto_bigint.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 2920
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile inflate.c",
+    "wall": 0.0835,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 6886,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/io/inflate.c",
+     "-o",
+     "<build>/runtime_io_inflate.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 6824
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile files.c",
+    "wall": 0.084,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 16501,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/io/files.c",
+     "-o",
+     "<build>/runtime_io_files.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 13464
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile exec.c",
+    "wall": 0.084,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 14375,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/system/exec.c",
+     "-o",
+     "<build>/runtime_system_exec.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 8928
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile image.c",
+    "wall": 0.0898,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 19174,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/io/image.c",
+     "-o",
+     "<build>/runtime_io_image.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 15304
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile keychain.c",
+    "wall": 0.0358,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 816,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/system/keychain.c",
+     "-o",
+     "<build>/runtime_system_keychain.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 608
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile sockets.c",
+    "wall": 0.0992,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 27066,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/net/sockets.c",
+     "-o",
+     "<build>/runtime_net_sockets.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 16584
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile nio.c",
+    "wall": 0.1084,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 28976,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/io/nio.c",
+     "-o",
+     "<build>/runtime_io_nio.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 30464
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile aes.c",
+    "wall": 0.1105,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 14208,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/crypto/aes.c",
+     "-o",
+     "<build>/runtime_crypto_aes.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 4624
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile channels.c",
+    "wall": 0.0889,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 30740,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/io/channels.c",
+     "-o",
+     "<build>/runtime_io_channels.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 19000
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile math.c",
+    "wall": 0.0714,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 25427,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/lang/math.c",
+     "-o",
+     "<build>/runtime_lang_math.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 15448
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile uri.c",
+    "wall": 0.0545,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 7026,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/lang/uri.c",
+     "-o",
+     "<build>/runtime_lang_uri.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 4888
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile charsets.c",
+    "wall": 0.0616,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 9331,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/lang/charsets.c",
+     "-o",
+     "<build>/runtime_lang_charsets.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 9848
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile properties.c",
+    "wall": 0.0528,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 9676,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/system/properties.c",
+     "-o",
+     "<build>/runtime_system_properties.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 13424
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile builders.c",
+    "wall": 0.0948,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 28067,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/strings/builders.c",
+     "-o",
+     "<build>/runtime_strings_builders.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 24824
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile strings.c",
+    "wall": 0.1255,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 16704,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/strings/strings.c",
+     "-o",
+     "<build>/runtime_strings_strings.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 17384
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile metrics.c",
+    "wall": 0.0587,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 10902,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/system/metrics.c",
+     "-o",
+     "<build>/runtime_system_metrics.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 5136
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile unicode.c",
+    "wall": 0.1392,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 72199,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/strings/unicode.c",
+     "-o",
+     "<build>/runtime_strings_unicode.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 176520
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile boxes.c",
+    "wall": 0.1319,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 46579,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/lang/boxes.c",
+     "-o",
+     "<build>/runtime_lang_boxes.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 33104
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile locale.c",
+    "wall": 0.1459,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 56585,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/system/locale.c",
+     "-o",
+     "<build>/runtime_system_locale.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 2317416
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile _launcher.c",
+    "wall": 0.1142,
+    "arguments": 14,
+    "inputs": 2,
+    "input_bytes": 25688226,
+    "argv": [
+     "-O0",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<build>/_launcher.c",
+     "-o",
+     "<build>/_launcher.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "-DSPACEBOUND_RESOURCES=\"<build>/_resources.bin\"",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 24671696
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile arrays.c",
+    "wall": 0.1642,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 45403,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/lang/arrays.c",
+     "-o",
+     "<build>/runtime_lang_arrays.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 30896
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile spacebound_runtime.c",
+    "wall": 1.5221,
+    "arguments": 16,
+    "inputs": 1,
+    "input_bytes": 827160,
+    "argv": [
+     "-O2",
+     "-fno-strict-aliasing",
+     "-fwrapv",
+     "-ffp-contract=off",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime/spacebound_runtime.c",
+     "-o",
+     "<build>/runtime_spacebound_runtime.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 842808
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "link",
+    "wall": 0.5912,
+    "arguments": 15137,
+    "inputs": 15130,
+    "input_bytes": 425842152,
+    "output_bytes": 146319816
+   }
+  ],
+  "counters": {
+   "object_verify.calls": 15130,
+   "object_verify.thread_cpu": 0.33937300600003745,
+   "object_verify.thread_wall": 0.40020399980130605
+  },
+  "cache_files_written": 30403,
+  "cache_bytes_written": 649962470,
+  "cache_bytes_written_by_directory": {
+   "CACHEDIR.TAG": 183,
+   "builds": 1845257,
+   "layout": 7217416,
+   "links": 1167484,
+   "module-index": 79772659,
+   "objects": 426810482,
+   "reachability": 133148989
+  },
+  "largest_cache_files_written": [
+   [
+    92912657,
+    "reachability/summaries/138bb62a84c9d2af31b266297a4f5b628579bdf6de318cddf55bdb1cb4e3a9cf.bin"
+   ],
+   [
+    26927836,
+    "reachability/snapshots/94b65068d8571b25fc514a206e203fe20e017ce8dc35c2fc6134b1762e908fa5.bin"
+   ],
+   [
+    24671696,
+    "objects/62/85296f58b89c0d401321ee0dc6e9562d6975a13e8d06892961206f96d90b36.o"
+   ],
+   [
+    10625924,
+    "reachability/summaries/138bb62a84c9d2af31b266297a4f5b628579bdf6de318cddf55bdb1cb4e3a9cf.fmt"
+   ],
+   [
+    4472015,
+    "layout/v1/664dd8a3f16eb6cbadc70a2c37c5e10ecd71cc6199131f1bcaa631d8a34de711.txt"
+   ],
+   [
+    2745401,
+    "layout/v1/shapes-fbc68d00fcda0528dc1e09f7d6eca9441d4d6bc62486392bc5b251de763930b0.txt"
+   ]
+  ],
+  "temporary_files": 15132,
+  "temporary_bytes": 451530378,
+  "modules": {
+   "codegen_modules_attempted": 15104,
+   "modules_reused": 0,
+   "modules_regenerated": 15104,
+   "ir_modules": 15104,
+   "metadata_modules": 2737,
+   "methods_emitted": 90894,
+   "ir_bytes_generated": 1227434596,
+   "module_layers": {
+    "application": {
+     "compiled": 189,
+     "reused": 0,
+     "same_object": 0
+    },
+    "jdk": {
+     "compiled": 7116,
+     "reused": 0,
+     "same_object": 0
+    },
+    "library": {
+     "compiled": 7799,
+     "reused": 0,
+     "same_object": 0
+    }
+   },
+   "changed_modules": 15104,
+   "module_miss_reasons": {
+    "no prior cache context (first build or build inputs/options changed)": 15104
+   },
+   "module_miss_facts": {}
+  },
+  "analysis": {
+   "methods_reachable": 91339,
+   "classes": 12367,
+   "output_bytes": 146319816
+  }
+ },
+ "unchanged": {
+  "wall": 0.054,
+  "cpu": 0.05,
+  "peak_rss_mb": 30,
+  "processes": [
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.009,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   }
+  ],
+  "counters": {},
+  "cache_files_written": 0,
+  "cache_bytes_written": 0,
+  "cache_bytes_written_by_directory": {},
+  "largest_cache_files_written": [],
+  "temporary_files": 0,
+  "temporary_bytes": 0,
+  "modules": {
+   "codegen_modules_attempted": 0,
+   "modules_reused": 15104,
+   "modules_regenerated": 0,
+   "ir_modules": 0,
+   "metadata_modules": 0,
+   "methods_emitted": 90894,
+   "ir_bytes_generated": 0,
+   "module_layers": {},
+   "changed_modules": [],
+   "module_miss_reasons": {},
+   "module_miss_facts": {}
+  },
+  "analysis": {
+   "methods_reachable": 91339,
+   "classes": 12367,
+   "output_bytes": 146319816
+  }
+ },
+ "same inputs, new output": {
+  "wall": 5.455,
+  "cpu": 19.61,
+  "peak_rss_mb": 1919,
+  "processes": [
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0089,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0096,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "link",
+    "wall": 0.6202,
+    "arguments": 15137,
+    "inputs": 15130,
+    "input_bytes": 425842152,
+    "output_bytes": 146319816,
+    "inputs_changed": false,
+    "output_changed": false,
+    "inputs_not_of_the_last_link": 0
+   }
+  ],
+  "counters": {
+   "object_touch.calls": 15130,
+   "object_touch.thread_cpu": 0.27006365900000034,
+   "object_touch.thread_wall": 0.45009799930267036,
+   "object_verify.bytes": 425842152,
+   "object_verify.calls": 15130,
+   "object_verify.thread_cpu": 2.1660864259999886,
+   "object_verify.thread_wall": 4.353914000123041
+  },
+  "cache_files_written": 4,
+  "cache_bytes_written": 4430146,
+  "cache_bytes_written_by_directory": {
+   "builds": 580084,
+   "links": 1167490,
+   "reachability": 2682572
+  },
+  "largest_cache_files_written": [
+   [
+    2682572,
+    "reachability/manifests/43d2f7bf2ff06ebfadd0087503594513c6fe92e7fd297d3dba87e9a1406663ee.txt"
+   ],
+   [
+    1167490,
+    "links/dbf419eeb6e19617a0191ad57a3f6b77ae2d450b8226a8cd9af925309ef24923.stamp"
+   ],
+   [
+    451115,
+    "builds/dbf419eeb6e19617a0191ad57a3f6b77ae2d450b8226a8cd9af925309ef24923.json"
+   ],
+   [
+    128969,
+    "builds/digests-6de518c739014c63b03afdbb6733ed6ecfeb3f2157d0ec4a281c58088f1f3bcf.txt"
+   ]
+  ],
+  "temporary_files": 2,
+  "temporary_bytes": 25688226,
+  "modules": {
+   "codegen_modules_attempted": 15104,
+   "modules_reused": 15104,
+   "modules_regenerated": 0,
+   "ir_modules": 0,
+   "metadata_modules": 2737,
+   "methods_emitted": 90894,
+   "ir_bytes_generated": 0,
+   "module_layers": {
+    "application": {
+     "compiled": 0,
+     "reused": 189,
+     "same_object": 0
+    },
+    "jdk": {
+     "compiled": 0,
+     "reused": 7116,
+     "same_object": 0
+    },
+    "library": {
+     "compiled": 0,
+     "reused": 7799,
+     "same_object": 0
+    }
+   },
+   "changed_modules": [],
+   "module_miss_reasons": {},
+   "module_miss_facts": {}
+  },
+  "analysis": {
+   "methods_reachable": 91339,
+   "classes": 12367,
+   "output_bytes": 146319816
+  }
+ },
+ "body edit": {
+  "wall": 5.06,
+  "cpu": 19.77,
+  "peak_rss_mb": 1919,
+  "processes": [
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0088,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0094,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile _launcher.c",
+    "wall": 0.0948,
+    "arguments": 14,
+    "inputs": 2,
+    "input_bytes": 25688231,
+    "argv": [
+     "-O0",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<build>/_launcher.c",
+     "-o",
+     "<build>/_launcher.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "-DSPACEBOUND_RESOURCES=\"<build>/_resources.bin\"",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 24671696,
+    "inputs_changed": true,
+    "output_changed": true
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "link",
+    "wall": 0.6145,
+    "arguments": 15137,
+    "inputs": 15130,
+    "input_bytes": 425842152,
+    "output_bytes": 146319816,
+    "inputs_changed": true,
+    "output_changed": true,
+    "inputs_not_of_the_last_link": 2
+   }
+  ],
+  "counters": {
+   "object_touch.calls": 15128,
+   "object_touch.thread_cpu": 0.2943005770000023,
+   "object_touch.thread_wall": 0.4918690001650248,
+   "object_verify.bytes": 401153656,
+   "object_verify.calls": 15130,
+   "object_verify.thread_cpu": 2.363125793000004,
+   "object_verify.thread_wall": 2.378602999728173
+  },
+  "cache_files_written": 12,
+  "cache_bytes_written": 59960745,
+  "cache_bytes_written_by_directory": {
+   "builds": 580522,
+   "layout": 2745401,
+   "links": 1167484,
+   "module-index": 1168301,
+   "objects": 24688624,
+   "reachability": 29610413
+  },
+  "largest_cache_files_written": [
+   [
+    26927841,
+    "reachability/snapshots/94b65068d8571b25fc514a206e203fe20e017ce8dc35c2fc6134b1762e908fa5.bin"
+   ],
+   [
+    24671696,
+    "objects/de/fe71a41854f932b6e3c309aeadacb6a0287fa89a12be2114d789ac79f4b3f1.o"
+   ],
+   [
+    2745401,
+    "layout/v1/shapes-fbc68d00fcda0528dc1e09f7d6eca9441d4d6bc62486392bc5b251de763930b0.txt"
+   ],
+   [
+    2682572,
+    "reachability/manifests/acbc890036f512588640c7d89463c5f7c71ccf6f0fd8bada99012cd3920bb69c.txt"
+   ],
+   [
+    1167484,
+    "links/06eec573fb4a92bf533bbf5e3ea5aeb8c69d16a9ba3418428c784faab0196533.stamp"
+   ],
+   [
+    1166149,
+    "module-index/v4/baa94293967b39806842a1dd94f66f5103b63e7980d43abfb3e8ac824adb45ba/28.shard"
+   ]
+  ],
+  "temporary_files": 4,
+  "temporary_bytes": 50376727,
+  "modules": {
+   "codegen_modules_attempted": 15104,
+   "modules_reused": 15103,
+   "modules_regenerated": 1,
+   "ir_modules": 1,
+   "metadata_modules": 2737,
+   "methods_emitted": 90894,
+   "ir_bytes_generated": 47582,
+   "module_layers": {
+    "application": {
+     "compiled": 1,
+     "reused": 188,
+     "same_object": 0
+    },
+    "jdk": {
+     "compiled": 0,
+     "reused": 7116,
+     "same_object": 0
+    },
+    "library": {
+     "compiled": 0,
+     "reused": 7799,
+     "same_object": 0
+    }
+   },
+   "changed_modules": [
+    "com/example/beta/OrderService"
+   ],
+   "module_miss_reasons": {
+    "method body changed": 1
+   },
+   "module_miss_facts": {}
+  },
+  "analysis": {
+   "methods_reachable": 91339,
+   "classes": 12367,
+   "output_bytes": 146319816
+  }
+ },
+ "added call already made": {
+  "wall": 5.285,
+  "cpu": 21.09,
+  "peak_rss_mb": 1919,
+  "processes": [
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0087,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0093,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile _launcher.c",
+    "wall": 0.0957,
+    "arguments": 14,
+    "inputs": 2,
+    "input_bytes": 25688282,
+    "argv": [
+     "-O0",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<build>/_launcher.c",
+     "-o",
+     "<build>/_launcher.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "-DSPACEBOUND_RESOURCES=\"<build>/_resources.bin\"",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 24671752,
+    "inputs_changed": true,
+    "output_changed": true
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "link",
+    "wall": 0.6002,
+    "arguments": 15137,
+    "inputs": 15130,
+    "input_bytes": 425842488,
+    "output_bytes": 146319816,
+    "inputs_changed": true,
+    "output_changed": true,
+    "inputs_not_of_the_last_link": 2
+   }
+  ],
+  "counters": {
+   "object_touch.calls": 15128,
+   "object_touch.thread_cpu": 0.2905643130000006,
+   "object_touch.thread_wall": 0.5114289993944112,
+   "object_verify.bytes": 401153656,
+   "object_verify.calls": 15130,
+   "object_verify.thread_cpu": 2.3355810039999905,
+   "object_verify.thread_wall": 2.3601530001615174
+  },
+  "cache_files_written": 12,
+  "cache_bytes_written": 59961763,
+  "cache_bytes_written_by_directory": {
+   "builds": 580520,
+   "layout": 2745401,
+   "links": 1167482,
+   "module-index": 1168936,
+   "objects": 24688960,
+   "reachability": 29610464
+  },
+  "largest_cache_files_written": [
+   [
+    26927892,
+    "reachability/snapshots/94b65068d8571b25fc514a206e203fe20e017ce8dc35c2fc6134b1762e908fa5.bin"
+   ],
+   [
+    24671752,
+    "objects/38/8e3eb028d0f3d6be6926c746abb7c08fc50290335fa73fc4a6004bb2748fed.o"
+   ],
+   [
+    2745401,
+    "layout/v1/shapes-fbc68d00fcda0528dc1e09f7d6eca9441d4d6bc62486392bc5b251de763930b0.txt"
+   ],
+   [
+    2682572,
+    "reachability/manifests/acbc890036f512588640c7d89463c5f7c71ccf6f0fd8bada99012cd3920bb69c.txt"
+   ],
+   [
+    1167482,
+    "links/06eec573fb4a92bf533bbf5e3ea5aeb8c69d16a9ba3418428c784faab0196533.stamp"
+   ],
+   [
+    1166784,
+    "module-index/v4/baa94293967b39806842a1dd94f66f5103b63e7980d43abfb3e8ac824adb45ba/28.shard"
+   ]
+  ],
+  "temporary_files": 4,
+  "temporary_bytes": 50377114,
+  "modules": {
+   "codegen_modules_attempted": 15104,
+   "modules_reused": 15103,
+   "modules_regenerated": 1,
+   "ir_modules": 1,
+   "metadata_modules": 2737,
+   "methods_emitted": 90894,
+   "ir_bytes_generated": 48635,
+   "module_layers": {
+    "application": {
+     "compiled": 1,
+     "reused": 188,
+     "same_object": 0
+    },
+    "jdk": {
+     "compiled": 0,
+     "reused": 7116,
+     "same_object": 0
+    },
+    "library": {
+     "compiled": 0,
+     "reused": 7799,
+     "same_object": 0
+    }
+   },
+   "changed_modules": [
+    "com/example/beta/OrderService"
+   ],
+   "module_miss_reasons": {
+    "method body changed": 1
+   },
+   "module_miss_facts": {}
+  },
+  "analysis": {
+   "methods_reachable": 91339,
+   "classes": 12367,
+   "output_bytes": 146319816
+  }
+ },
+ "newly reachable call": {
+  "wall": 7.745,
+  "cpu": 23.37,
+  "peak_rss_mb": 1918,
+  "processes": [
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0089,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0095,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile _launcher.c",
+    "wall": 0.0957,
+    "arguments": 14,
+    "inputs": 2,
+    "input_bytes": 25688396,
+    "argv": [
+     "-O0",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<build>/_launcher.c",
+     "-o",
+     "<build>/_launcher.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "-DSPACEBOUND_RESOURCES=\"<build>/_resources.bin\"",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 24671824,
+    "inputs_changed": true,
+    "output_changed": true
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "link",
+    "wall": 0.6018,
+    "arguments": 15138,
+    "inputs": 15131,
+    "input_bytes": 425851880,
+    "output_bytes": 146319832,
+    "inputs_changed": true,
+    "output_changed": true,
+    "inputs_not_of_the_last_link": 5
+   }
+  ],
+  "counters": {
+   "object_touch.calls": 15126,
+   "object_touch.thread_cpu": 0.29351411000000077,
+   "object_touch.thread_wall": 0.4998499999055639,
+   "object_verify.bytes": 401089816,
+   "object_verify.calls": 15131,
+   "object_verify.thread_cpu": 2.3407254039999894,
+   "object_verify.thread_wall": 2.3607539951626677
+  },
+  "cache_files_written": 24,
+  "cache_bytes_written": 68416845,
+  "cache_bytes_written_by_directory": {
+   "builds": 581142,
+   "layout": 7217568,
+   "links": 1167562,
+   "module-index": 4750465,
+   "objects": 24762384,
+   "reachability": 29937724
+  },
+  "largest_cache_files_written": [
+   [
+    26928366,
+    "reachability/snapshots/94b65068d8571b25fc514a206e203fe20e017ce8dc35c2fc6134b1762e908fa5.bin"
+   ],
+   [
+    24671824,
+    "objects/81/aa5e96b6ff32c9e8273f7f48deca959fce4bdc7299a5b5a496197596714cba.o"
+   ],
+   [
+    4472015,
+    "layout/v1/32f1a46bb72482d0ce972fb0a106f1e2196ce244b3890d4e0b17a8bd67f470a1.txt"
+   ],
+   [
+    2745553,
+    "layout/v1/shapes-fbc68d00fcda0528dc1e09f7d6eca9441d4d6bc62486392bc5b251de763930b0.txt"
+   ],
+   [
+    2682572,
+    "reachability/manifests/acbc890036f512588640c7d89463c5f7c71ccf6f0fd8bada99012cd3920bb69c.txt"
+   ],
+   [
+    1318221,
+    "module-index/v4/baa94293967b39806842a1dd94f66f5103b63e7980d43abfb3e8ac824adb45ba/24.shard"
+   ]
+  ],
+  "temporary_files": 7,
+  "temporary_bytes": 50450460,
+  "modules": {
+   "codegen_modules_attempted": 15105,
+   "modules_reused": 15101,
+   "modules_regenerated": 4,
+   "ir_modules": 4,
+   "metadata_modules": 2737,
+   "methods_emitted": 90897,
+   "ir_bytes_generated": 221755,
+   "module_layers": {
+    "application": {
+     "compiled": 1,
+     "reused": 188,
+     "same_object": 0
+    },
+    "jdk": {
+     "compiled": 3,
+     "reused": 7114,
+     "same_object": 0
+    },
+    "library": {
+     "compiled": 0,
+     "reused": 7799,
+     "same_object": 0
+    }
+   },
+   "changed_modules": [
+    "com/example/beta/OrderService",
+    "java/lang/FdLibm$Cbrt",
+    "java/lang/Math",
+    "java/lang/StrictMath"
+   ],
+   "module_miss_reasons": {
+    "method body changed": 1,
+    "module signature changed": 2,
+    "new module": 1
+   },
+   "module_miss_facts": {}
+  },
+  "analysis": {
+   "methods_reachable": 91342,
+   "classes": 12368,
+   "output_bytes": 146319832
+  }
+ },
+ "added method": {
+  "wall": 7.793,
+  "cpu": 23.52,
+  "peak_rss_mb": 1920,
+  "processes": [
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0089,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0097,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "compile _launcher.c",
+    "wall": 0.0952,
+    "arguments": 14,
+    "inputs": 2,
+    "input_bytes": 25688287,
+    "argv": [
+     "-O0",
+     "-ffunction-sections",
+     "-fdata-sections",
+     "-fno-omit-frame-pointer",
+     "-fno-unwind-tables",
+     "-fno-asynchronous-unwind-tables",
+     "-c",
+     "<build>/_launcher.c",
+     "-o",
+     "<build>/_launcher.o",
+     "-I",
+     "<repo>/.build/arm64-apple-macosx/release/spacebound_spacebound.bundle/runtime",
+     "-DSPACEBOUND_RESOURCES=\"<build>/_resources.bin\"",
+     "--target=arm64-apple-macosx26.0"
+    ],
+    "output_bytes": 24671752,
+    "inputs_changed": true,
+    "output_changed": true
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "link",
+    "wall": 0.5995,
+    "arguments": 15137,
+    "inputs": 15130,
+    "input_bytes": 425843096,
+    "output_bytes": 146319816,
+    "inputs_changed": true,
+    "output_changed": true,
+    "inputs_not_of_the_last_link": 7
+   }
+  ],
+  "counters": {
+   "object_touch.calls": 15125,
+   "object_touch.thread_cpu": 0.30645141199999504,
+   "object_touch.thread_wall": 0.47764399845618755,
+   "object_verify.bytes": 401117024,
+   "object_verify.calls": 15130,
+   "object_verify.thread_cpu": 2.471870404000005,
+   "object_verify.thread_wall": 2.482767000416061
+  },
+  "cache_files_written": 28,
+  "cache_bytes_written": 73759563,
+  "cache_bytes_written_by_directory": {
+   "builds": 582350,
+   "layout": 7217416,
+   "links": 1167484,
+   "module-index": 10118877,
+   "objects": 24726392,
+   "reachability": 29947044
+  },
+  "largest_cache_files_written": [
+   [
+    26927933,
+    "reachability/snapshots/94b65068d8571b25fc514a206e203fe20e017ce8dc35c2fc6134b1762e908fa5.bin"
+   ],
+   [
+    24671752,
+    "objects/93/1ac0cf0f4c247bd5c42da918dafdcd2d3168a1c8448e69203a5298543e0925.o"
+   ],
+   [
+    4472015,
+    "layout/v1/e5af56722533fd5b3a4bb57fcb02a5589a7f6715ed165f97cd13600592bae564.txt"
+   ],
+   [
+    2745401,
+    "layout/v1/shapes-fbc68d00fcda0528dc1e09f7d6eca9441d4d6bc62486392bc5b251de763930b0.txt"
+   ],
+   [
+    2682572,
+    "reachability/manifests/acbc890036f512588640c7d89463c5f7c71ccf6f0fd8bada99012cd3920bb69c.txt"
+   ],
+   [
+    1463698,
+    "module-index/v4/baa94293967b39806842a1dd94f66f5103b63e7980d43abfb3e8ac824adb45ba/39.shard"
+   ]
+  ],
+  "temporary_files": 7,
+  "temporary_bytes": 50414359,
+  "modules": {
+   "codegen_modules_attempted": 15104,
+   "modules_reused": 15096,
+   "modules_regenerated": 8,
+   "ir_modules": 4,
+   "metadata_modules": 2737,
+   "methods_emitted": 90895,
+   "ir_bytes_generated": 505155,
+   "module_layers": {
+    "application": {
+     "compiled": 2,
+     "reused": 185,
+     "same_object": 2
+    },
+    "jdk": {
+     "compiled": 2,
+     "reused": 7113,
+     "same_object": 1
+    },
+    "library": {
+     "compiled": 0,
+     "reused": 7798,
+     "same_object": 1
+    }
+   },
+   "changed_modules": [
+    "com/example/beta/OrderService",
+    "com/example/beta/OrderService__BeanDefinitions",
+    "com/example/beta/ShopController",
+    "com/example/beta/ShopController__BeanDefinitions",
+    "java/nio/file/WatchEvent",
+    "org/springframework/boot/autoconfigure/ssl/FileWatcher$WatcherThread",
+    "sun/nio/fs/AbstractWatchKey",
+    "sun/nio/fs/AbstractWatchKey$Event"
+   ],
+   "module_miss_reasons": {
+    "dependency changed": 7,
+    "source changed": 1
+   },
+   "module_miss_facts": {
+    "com/example/beta/OrderService__BeanDefinitions": "class com/example/beta/OrderService",
+    "com/example/beta/ShopController": "vtable number of all()Ljava/util/Collection;",
+    "com/example/beta/ShopController__BeanDefinitions": "class com/example/beta/OrderService",
+    "java/nio/file/WatchEvent": "vtable number of context()Ljava/lang/Object;",
+    "org/springframework/boot/autoconfigure/ssl/FileWatcher$WatcherThread": "vtable number of context()Ljava/lang/Object;",
+    "sun/nio/fs/AbstractWatchKey": "vtable number of context()Ljava/lang/Object;",
+    "sun/nio/fs/AbstractWatchKey$Event": "vtable number of context()Ljava/lang/Object;"
+   }
+  },
+  "analysis": {
+   "methods_reachable": 91340,
+   "classes": 12367,
+   "output_bytes": 146319816
+  }
+ },
+ "removed method": {
+  "wall": 7.185,
+  "cpu": 22.72,
+  "peak_rss_mb": 1919,
+  "processes": [
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0084,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "ask version",
+    "wall": 0.0099,
+    "arguments": 1,
+    "inputs": 0,
+    "input_bytes": 0,
+    "argv": [
+     "--version"
+    ]
+   },
+   {
+    "program": "/usr/bin/clang",
+    "purpose": "link",
+    "wall": 0.5959,
+    "arguments": 15137,
+    "inputs": 15130,
+    "input_bytes": 425842152,
+    "output_bytes": 146319816,
+    "inputs_changed": true,
+    "output_changed": true,
+    "inputs_not_of_the_last_link": 5
+   }
+  ],
+  "counters": {
+   "object_touch.calls": 15130,
+   "object_touch.thread_cpu": 0.2912151830000021,
+   "object_touch.thread_wall": 0.5059560002118815,
+   "object_verify.bytes": 425842152,
+   "object_verify.calls": 15130,
+   "object_verify.thread_cpu": 2.3484773239999948,
+   "object_verify.thread_wall": 2.3608319973864127
+  },
+  "cache_files_written": 7,
+  "cache_bytes_written": 34439923,
+  "cache_bytes_written_by_directory": {
+   "builds": 580378,
+   "layout": 2745401,
+   "links": 1167484,
+   "reachability": 29946660
+  },
+  "largest_cache_files_written": [
+   [
+    26927836,
+    "reachability/snapshots/94b65068d8571b25fc514a206e203fe20e017ce8dc35c2fc6134b1762e908fa5.bin"
+   ],
+   [
+    2745401,
+    "layout/v1/shapes-fbc68d00fcda0528dc1e09f7d6eca9441d4d6bc62486392bc5b251de763930b0.txt"
+   ],
+   [
+    2682572,
+    "reachability/manifests/acbc890036f512588640c7d89463c5f7c71ccf6f0fd8bada99012cd3920bb69c.txt"
+   ],
+   [
+    1167484,
+    "links/06eec573fb4a92bf533bbf5e3ea5aeb8c69d16a9ba3418428c784faab0196533.stamp"
+   ],
+   [
+    451415,
+    "builds/06eec573fb4a92bf533bbf5e3ea5aeb8c69d16a9ba3418428c784faab0196533.json"
+   ],
+   [
+    336252,
+    "reachability/summaries/138bb62a84c9d2af31b266297a4f5b628579bdf6de318cddf55bdb1cb4e3a9cf.bin.delta"
+   ]
+  ],
+  "temporary_files": 2,
+  "temporary_bytes": 25688226,
+  "modules": {
+   "codegen_modules_attempted": 15104,
+   "modules_reused": 15104,
+   "modules_regenerated": 0,
+   "ir_modules": 0,
+   "metadata_modules": 2737,
+   "methods_emitted": 90894,
+   "ir_bytes_generated": 0,
+   "module_layers": {
+    "application": {
+     "compiled": 0,
+     "reused": 189,
+     "same_object": 0
+    },
+    "jdk": {
+     "compiled": 0,
+     "reused": 7116,
+     "same_object": 0
+    },
+    "library": {
+     "compiled": 0,
+     "reused": 7799,
+     "same_object": 0
+    }
+   },
+   "changed_modules": [],
+   "module_miss_reasons": {},
+   "module_miss_facts": {}
+  },
+  "analysis": {
+   "methods_reachable": 91339,
+   "classes": 12367,
+   "output_bytes": 146319816
+  }
+ }
+}

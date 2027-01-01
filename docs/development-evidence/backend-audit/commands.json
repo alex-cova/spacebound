@@ -1,0 +1,149 @@
+{
+ "ask version": {
+  "wall": 0.0083,
+  "cpu": 0.0058,
+  "peak_rss_mb": 17.1049
+ },
+ "compile _launcher.c": {
+  "wall": 0.0972,
+  "cpu": 0.0903,
+  "peak_rss_mb": 125.567,
+  "source_bytes": 4451805,
+  "object_bytes": 24671696
+ },
+ "compile _launcher.c: preprocess only": {
+  "wall": 0.0261,
+  "cpu": 0.0208,
+  "peak_rss_mb": 30.4906
+ },
+ "compile _launcher.c: frontend only": {
+  "wall": 0.0603,
+  "cpu": 0.0541,
+  "peak_rss_mb": 50.0695
+ },
+ "link: clang driver": {
+  "wall": 0.5947,
+  "cpu": 4.8533,
+  "peak_rss_mb": 1918.7302
+ },
+ "link: ld alone": {
+  "wall": 0.4502,
+  "cpu": 4.7018,
+  "peak_rss_mb": 1919.2054
+ },
+ "link: ld statistics": [
+  "global atoms allocator statistics - used space: 714539256, free entries: 60, free space: 3832, used entries: 5282, wasted space: 126992",
+  "global symbol strings allocator statistics - used space: 21750361, free entries: 6, free space: 191991, used entries: 165, wasted space: 470960",
+  "Timers:",
+  "Timer                          maxTime(ms)  totalTime(ms)  userTime(ms)  sysTime(ms)",
+  "resolve-libraries                      0ms            0ms            0ms            0ms",
+  "parse-files                          228ms          230ms         1387ms         2172ms",
+  "resolve                               91ms           91ms          450ms           19ms",
+  "activate-libraries                    24ms           24ms           37ms           13ms",
+  "process-linker-opt-libraries           0ms            0ms            0ms            0ms",
+  "process-indirect-dylibs                2ms            2ms           10ms           12ms",
+  "pop-files                             20ms           20ms           20ms            0ms",
+  "bundle-pass                            0ms            0ms            0ms            0ms",
+  "no-escape-blocks                       0ms            0ms            0ms            0ms",
+  "objc-stubs-pass                        0ms            0ms            8ms            0ms",
+  "boundary-pass                          0ms            0ms            6ms            0ms",
+  "dtrace-pass                            0ms            0ms            0ms            0ms",
+  "aliases-pass                           0ms            0ms            0ms            0ms",
+  "coalesce-unwind-atoms                  0ms            0ms            7ms            0ms",
+  "dead-strip                            41ms           41ms          129ms            1ms",
+  "dynamic-lookup-pass                    0ms            0ms            0ms            0ms",
+  "check-undefines                        0ms            0ms            8ms            0ms",
+  "update-indirect-tables                 4ms            4ms           63ms            0ms",
+  "check-duplicates                       0ms            0ms            0ms            0ms",
+  "add-dylib-exports                      0ms            0ms            5ms            0ms",
+  "set-side-info                          3ms            3ms            3ms            0ms",
+  "softlinking-pass                       0ms            0ms            0ms            0ms",
+  "function-variants                      0ms            0ms            0ms            0ms",
+  "objc-pass                              4ms            4ms           73ms            0ms",
+  "deferred-dylib-stubs-pass              0ms            0ms            0ms            0ms",
+  "stubs-pass                             4ms            4ms           76ms            0ms",
+  "branch-shims-pass                      0ms            0ms            0ms            0ms",
+  "tlv-pass                               0ms            0ms            7ms            0ms",
+  "inits-pass                             1ms            1ms           10ms            0ms",
+  "content-patch-pass                     0ms            0ms            0ms            0ms",
+  "libsystem-simulator                    0ms            0ms            0ms            0ms",
+  "build-dylib-mapping                    0ms            0ms            8ms            0ms",
+  "check-poison-symbols                   0ms            0ms            0ms            0ms",
+  "layout                                94ms           94ms          572ms           91ms",
+  "assign-addresses                      31ms           31ms          124ms           13ms",
+  "partition-atoms                       10ms           10ms           28ms            1ms",
+  "sort-atoms-in-sections                11ms           11ms           48ms           10ms",
+  "partition-non-local-st                 6ms            6ms           34ms           10ms",
+  "sort-atoms                             8ms           30ms          151ms           54ms",
+  "sort-symbol-table                      0ms            0ms            0ms            0ms",
+  "collect-debug-files                    4ms            4ms            4ms            0ms",
+  "branch-island-generation               0ms            0ms            0ms            0ms",
+  "fill-section-atoms                     0ms            0ms            0ms            0ms",
+  "partition-local-st                     3ms            3ms           43ms            1ms",
+  "write-to-file                         63ms           63ms          448ms           77ms",
+  "build-linkedit                        25ms           25ms          113ms            8ms",
+  "build-symbol-table                     0ms            0ms            0ms            0ms",
+  "synthesize-debug-notes                 0ms            0ms            0ms            0ms",
+  "count-debug-stabs                      0ms            0ms            0ms            0ms",
+  "layout-st                              0ms            0ms            0ms            0ms",
+  "layout-nlist-strs                      0ms            0ms            0ms            0ms",
+  "layout-nlist-stabs-strs                0ms            0ms            0ms            0ms",
+  "build-indr-st                          0ms            0ms            0ms            0ms",
+  "function-starts                        0ms            0ms            0ms            0ms",
+  "exports-trie                           0ms            0ms            0ms            0ms",
+  "fixups                                25ms           25ms          112ms            8ms"
+ ],
+ "link: ld without -dead_strip": {
+  "wall": 0.4169,
+  "cpu": 4.5923,
+  "peak_rss_mb": 1923.8093,
+  "output_bytes": 148671928
+ },
+ "link: ld without -x": {
+  "wall": 0.4652,
+  "cpu": 4.8018,
+  "peak_rss_mb": 1970.0122,
+  "output_bytes": 179261416
+ },
+ "link: ld of 1 joined objects": {
+  "wall": 0.556,
+  "cpu": 1.1437,
+  "peak_rss_mb": 1251.3608,
+  "output_bytes": 146319816,
+  "seconds_to_join_one_after_another": 0.6
+ },
+ "link: ld of 18 joined objects": {
+  "wall": 0.2743,
+  "cpu": 1.6564,
+  "peak_rss_mb": 1363.542,
+  "output_bytes": 146319816,
+  "seconds_to_join_one_after_another": 0.779
+ },
+ "hashing the linked objects once": {
+  "cpu": 0.4434
+ },
+ "link: inputs": {
+  "objects": 15130,
+  "object_bytes": 425842152,
+  "archives": [],
+  "linker": "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ld",
+  "linker_options": [
+   "-demangle",
+   "-lto_library",
+   "-dynamic",
+   "-arch",
+   "-platform_version",
+   "-syslibroot",
+   "-mllvm",
+   "-enable-linkonceodr-outlining",
+   "-o",
+   "-L/usr/local/lib",
+   "-dead_strip",
+   "-no_exported_symbols",
+   "-x",
+   "-lcompression",
+   "-lSystem"
+  ],
+  "executable_bytes": 146319816
+ }
+}
