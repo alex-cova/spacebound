@@ -7,6 +7,9 @@ import Glibc
 #endif
 
 
+/// The write end of the pipe that the signal handler reports to.
+private nonisolated(unsafe) var interruptPipe: Int32 = -1
+
 /// Tracks active child processes so an interrupted build can terminate them
 /// and unwind through normal cleanup.
 public final class BuildCancellation: @unchecked Sendable {
@@ -14,7 +17,7 @@ public final class BuildCancellation: @unchecked Sendable {
 
     private let lock = NSLock()
     private var installed = false
-    private var sources: [DispatchSourceSignal] = []
+    private var source: DispatchSourceRead?
     private var signalNumber: Int32?
     private var processes: [ObjectIdentifier: Process] = [:]
 
@@ -25,12 +28,33 @@ public final class BuildCancellation: @unchecked Sendable {
         defer { lock.unlock() }
         guard !installed else { return }
         installed = true
+        // A caught signal, not an ignored one with a Dispatch signal source:
+        // Linux delivers nothing to the source of an ignored signal, and a
+        // child would inherit it as ignored, while exec resets a caught one.
+        var ends: [Int32] = [-1, -1]
+        guard pipe(&ends) == 0 else { return }
+        for end in ends { _ = fcntl(end, F_SETFD, FD_CLOEXEC) }
+        let input = ends[0]
+        interruptPipe = ends[1]
+        let source = DispatchSource.makeReadSource(fileDescriptor: input, queue: .global())
+        source.setEventHandler { [weak self] in
+            var byte: UInt8 = 0
+            if read(input, &byte, 1) == 1 { self?.interrupt(Int32(byte)) }
+        }
+        source.resume()
+        self.source = source
+        // A parent may have started this process with them blocked, and then
+        // no handler runs.
+        var unblocked = sigset_t()
+        sigemptyset(&unblocked)
+        sigaddset(&unblocked, SIGINT)
+        sigaddset(&unblocked, SIGTERM)
+        pthread_sigmask(SIG_UNBLOCK, &unblocked, nil)
         for number in [SIGINT, SIGTERM] {
-            signal(number, SIG_IGN)
-            let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-            source.setEventHandler { [weak self] in self?.interrupt(number) }
-            source.resume()
-            sources.append(source)
+            signal(number) { received in
+                var byte = UInt8(truncatingIfNeeded: received)
+                _ = write(interruptPipe, &byte, 1)
+            }
         }
     }
 
