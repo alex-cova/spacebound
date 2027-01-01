@@ -32554,7 +32554,20 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
     sb_publish();
 }
 
-#include "sb_options.h"
+// Milliseconds since the last collection, or since the first question. A
+// thread of RMI starts a collection after an hour without one.
+long long spacebound_collection_age(void) {
+    static size_t seen;
+    static struct timespec since;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (since.tv_sec == 0 || seen != sb_gc_cycles) {
+        seen = sb_gc_cycles;
+        since = now;
+    }
+    return (long long)(now.tv_sec - since.tv_sec) * 1000 + (now.tv_nsec - since.tv_nsec) / 1000000;
+}
+
 #include "sb_process.h"
 #include "sb_exec.h"
 #include "sb_system.h"

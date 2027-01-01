@@ -13,6 +13,8 @@
     },
     { "source": "crypto/aes.c" },
     { "source": "io/zip.c" },
-    { "source": "crypto/bigint.c" }
+    { "source": "crypto/bigint.c" },
+    { "source": "net/options.c" },
+    { "source": "system/user.c" }
   ]
 }

@@ -1,9 +1,11 @@
-// The native methods of smaller modules of the JDK. jdk.net has socket options
-// of the system, java.rmi asks how long ago the collector ran, and
-// jdk.security.auth who the user of the process is.
+// The socket options of the system, for jdk.net.
+
+#include "internal/common.h"
 
 #include <grp.h>
+#include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <sys/socket.h>
 
 #ifdef __APPLE__
 #include <sys/ucred.h>
@@ -180,45 +182,4 @@ long long spacebound_option_get_peer(int fd) {
         return -1;
     }
     return (long long)((uint64_t)user << 32 | group);
-}
-
-// Milliseconds since the last collection, or since the first question. A
-// thread of RMI starts a collection after an hour without one.
-long long spacebound_collection_age(void) {
-    static size_t seen;
-    static struct timespec since;
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    if (since.tv_sec == 0 || seen != sb_gc_cycles) {
-        seen = sb_gc_cycles;
-        since = now;
-    }
-    return (long long)(now.tv_sec - since.tv_sec) * 1000 + (now.tv_nsec - since.tv_nsec) / 1000000;
-}
-
-void *spacebound_user_name(void) {
-    struct passwd entry, *found = NULL;
-    char text[4096];
-    getpwuid_r(getuid(), &entry, text, sizeof(text), &found);
-    return found ? spacebound_new_string(found->pw_name, (int)strlen(found->pw_name)) : NULL;
-}
-
-// The user, the group, and all groups.
-void *spacebound_user_ids(void) {
-    int count = getgroups(0, NULL);
-    gid_t groups[count > 0 ? count : 1];
-    count = count > 0 ? getgroups(count, groups) : 0;
-    if (count < 0) {
-        count = 0;
-    }
-    void *made = spacebound_new_primitive_array('J', 2 + count);
-    if (made) {
-        int64_t *ids = (int64_t *)ARRAY_DATA(made);
-        ids[0] = getuid();
-        ids[1] = getgid();
-        for (int i = 0; i < count; i++) {
-            ids[2 + i] = groups[i];
-        }
-    }
-    return made;
 }
