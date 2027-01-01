@@ -5,6 +5,9 @@ Run from the repository root after building the release compiler, with `javac` o
 the JDK to build against on PATH and fixtures/boot/target/beta.jar built:
 
     docs/development-evidence/incremental-baseline/run.py OUTPUT.json [runs]
+
+`SB_JOBS` gives `-j`. Each build records its wall and CPU seconds and the peak
+resident memory of the compiler.
 """
 import json
 import os
@@ -69,20 +72,30 @@ def build(jar, cache, output):
     staged = output.with_suffix(".jar")
     shutil.copyfile(jar, staged)
     stats = output.with_suffix(".json")
-    start = time.monotonic()
-    done = subprocess.run([SB, "build", "-o", str(output), "--dev", "--missing-classes=runtime", "--reflection=app",
-                           "--jdk", JAVA_HOME, "--cache-dir", str(cache), "--stats-json", str(stats),
-                           str(app), str(staged)], capture_output=True, text=True)
-    wall = time.monotonic() - start
-    if done.returncode:
-        sys.exit(done.stdout + done.stderr)
+    command = [SB, "build", "-o", str(output), "--dev", "--missing-classes=runtime", "--reflection=app",
+               "--jdk", JAVA_HOME, "--cache-dir", str(cache), "--stats-json", str(stats), str(app), str(staged)]
+    if os.environ.get("SB_JOBS"):
+        command += ["-j", os.environ["SB_JOBS"]]
+    log = output.with_suffix(".log")
+    with log.open("w") as out:
+        start = time.monotonic()
+        child = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT)
+        _, status, usage = os.wait4(child.pid, 0)
+        wall = time.monotonic() - start
+    child.returncode = os.waitstatus_to_exitcode(status)
+    if child.returncode:
+        sys.exit(log.read_text())
     result = json.loads(stats.read_text())
     result["wall_seconds"] = wall
+    # CPU includes the processes that the compiler ran. Memory is bytes on macOS
+    # and KiB on Linux.
+    result["cpu_seconds"] = usage.ru_utime + usage.ru_stime
+    result["peak_rss_mb"] = usage.ru_maxrss / (1e6 if sys.platform == "darwin" else 1e3)
     return result
 
 
 def summary(stats):
-    flat = {"wall": stats["wall_seconds"]}
+    flat = {"wall": stats["wall_seconds"], "cpu": stats["cpu_seconds"], "peak_rss_mb": stats["peak_rss_mb"]}
     for key, value in stats["seconds"].items():
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             flat["seconds." + key] = value

@@ -159,6 +159,13 @@ Reproduce the last one with `AllLanguages es es-419` and compare the `UTC:` line
 Against JDK 25.0.5.1 the same gate fails in many more programs, `RawMemory` not building among them. That has not
 been looked into.
 
+## `check-spring-reflection.sh` crashes in code generation (open, 2027-01-01)
+
+`SpringReflectionTests.buildSpringFixture` ends with "Thread stack size
+exceeded" in `MethodEmitter.emitIntrinsic`, while inlining bodies. The test
+calls `runBuild` on a thread of Swift Testing, whose stack is small. The same
+on `ef00c21`. The gate's first steps pass; its comparison does not run.
+
 ## The Boot fixture does not build against JDK 25.0.5.1 (open, 2026-12-31)
 
 `spacebound build --jdk <25.0.5.1> --missing-classes=runtime --reflection=app` of `fixtures/boot/target/beta.jar`
