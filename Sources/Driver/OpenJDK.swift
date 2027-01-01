@@ -26,6 +26,7 @@ struct JDKMessages {
     var execSaysErrorEquals = false
     var viewAccessUnnamed = false
     var viewHeapPlainOnly = false
+    var numberMessageKeepsBlanks = false
 }
 
 func jdkMessages(javaHome: String?, catalog: OnDemandJDKCatalog?) throws -> JDKMessages {
@@ -47,6 +48,12 @@ func jdkMessages(javaHome: String?, catalog: OnDemandJDKCatalog?) throws -> JDKM
     // Every view class has the same check.
     if let view = try catalog?.declaration(of: "java/lang/invoke/VarHandleByteArrayAsInts$ByteBufferHandle") {
         messages.viewHeapPlainOnly = view.methods.contains { $0.name == "checkNullHeapBase" }
+    }
+    // A newer parser takes the type too, and quotes its input untrimmed.
+    if let parser = try catalog?.declaration(of: "jdk/internal/math/FloatingDecimal") {
+        messages.numberMessageKeepsBlanks = parser.methods.contains {
+            $0.name == "readJavaFormatString" && $0.descriptor.hasPrefix("(Ljava/lang/String;I)")
+        }
     }
     return messages
 }

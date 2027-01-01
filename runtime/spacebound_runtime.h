@@ -1084,7 +1084,7 @@ typedef struct {
     const char *version, *runtime_version, *date, *vendor, *vendor_version;
     // Messages that changed with an update of the JDK, so the build looks at it.
     int exec_says_error_equals;  // "error=2, ..." for a program that does not start.
-    int view_access_unnamed; int view_heap_plain_only;     // No message for an access that a view of bytes lacks.
+    int view_access_unnamed; int view_heap_plain_only; int number_message_keeps_blanks;     // No message for an access that a view of bytes lacks.
 } spacebound_java_release_t;
 void spacebound_set_java_release(const spacebound_java_release_t *release);
 
