@@ -10,7 +10,7 @@ private let pattern = "java/util/regex/Pattern"
 private let text = "Ljava/lang/String;"
 private let string = "java/lang/String"
 private let stringMethods = "java/lang/StringMethods"
-private let compileWithFlags = MethodRef(className: pattern, name: "compile", descriptor: "(\(text)I)L\(pattern);")
+let compileWithFlags = MethodRef(className: pattern, name: "compile", descriptor: "(\(text)I)L\(pattern);")
 
 /// The methods that split a text without a `Pattern` if they can, by their name.
 private let splitting: Set<String> = ["split", "splitWithDelimiters"]
@@ -166,14 +166,16 @@ public func reachesPattern(_ methods: Set<MethodRef>) -> Bool {
 /// The parts that `methods` cannot take, given their regular expressions. If
 /// one of those is not a constant, they can take every part.
 public func patternSuppression(
-    methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef> = []
+    methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef> = [], read: ReadCalls? = nil
 ) -> FormatSuppression {
-    guard let needs = patternNeeds(methods: methods, classes: classes, entries: entries) else { return .unknown }
+    guard let needs = patternNeeds(methods: methods, classes: classes, entries: entries, read: read) else {
+        return .unknown
+    }
     return .suppress(Set(patternParts.filter { !needs[keyPath: $0.need] }.map(\.invoke)))
 }
 
 func patternNeeds(
-    methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef>
+    methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef>, read: ReadCalls? = nil
 ) -> PatternNeeds? {
     // A `Pattern` from an object stream can have any expression.
     if methods.contains(where: { $0.className == pattern && $0.name == "readObject" }) { return nil }
@@ -203,7 +205,7 @@ func patternNeeds(
     for (name, sites) in Dictionary(grouping: found.sites, by: { $0.name }) {
         guard
             let expressions = resolveFormatStrings(
-                sites: sites, calls: found.calls, entries: entries, classes: classes)
+                sites: sites, calls: found.calls, entries: entries, classes: classes, read: read)
         else { return nil }
         for expression in expressions {
             if splitting.contains(name) {

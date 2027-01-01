@@ -60,6 +60,8 @@ body = variant("body", replaced('"at most "', '"no more than "'))
 shifted = variant("shifted", replaced("items.size() > shop.limit()", "items.size() * 3 + 1 > shop.limit() * 3 + 1"))
 # One more call, which changes what the method does to reachability.
 called = variant("called", replaced("items.size() > shop.limit()", "customer.isBlank() || items.size() > shop.limit()"))
+# A call with an effect that nothing in the program has.
+grown = variant("grown", replaced('"at most "', '"at most " + Math.cbrt(shop.limit()) + " "'))
 added = variant("added", replaced("    Collection<Order> all() {", "    int count() {\n        return orders.size();\n    }\n\n    Collection<Order> all() {"))
 
 
@@ -104,6 +106,7 @@ for round_ in range(runs):
         "body edit": build(body, cache, where / "program"),
         "moved code": build(shifted, cache, where / "program"),
         "added call": build(called, cache, where / "program"),
+        "new dependency": build(grown, cache, where / "program"),
         "added method": build(added, cache, where / "program"),
         "another project after it": build(body, cache, where / "other/program"),
     }

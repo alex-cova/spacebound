@@ -18,22 +18,51 @@ runs the search as a whole, as before.
    same archive, except classes of the application.
 4. A changed class of the application has the same class metadata (hierarchy,
    members, flags, annotations and other attributes).
-5. Each method of that class that the search reached does the same to it before
-   and after the edit. Both versions are run through the code that a search
-   runs: the actions of a scan, with and without a thread pool, and the calls
-   of format and pattern methods that drop unused parts of the JDK.
-6. What a search reads of a class as a whole is the same: whether its constants
+5. Each method of that class that the search reached still does all that it
+   did, in the same order. Both versions are run through the code that a search
+   runs: the actions of a scan, and the calls that the proofs about format and
+   pattern strings read.
+6. What it does besides changes nothing. See below.
+7. What a search reads of a class as a whole is the same: whether its constants
    name a format or pattern method, whether it finds methods by name, and the
    names of JDK types among its constants.
 
 No rule says which instructions matter, so an instruction that a later version
-of a scan reads is compared without a change here. **What a search reads of a
-class outside a scan has to be added to `ReachabilityEffects`.** A read that is
-left out makes a build take a result that is wrong.
+of a scan reads is compared without a change here.
 
-Nothing is propagated. If the methods do the same, the graph is the same,
-cycles included. If one does not, the search runs again, so no method is ever
-removed from or added to an earlier result.
+## What an edit can add
+
+A result is closed under every action that the search performed: performing one
+again changes nothing. So an action that an edit adds is no change if the
+search performed it, for any method. The proof looks for it in the old code of
+the changed classes, and then in the summaries of the reached methods, whose
+facts it checks as a replay does. Without a performer the search runs.
+
+This allows a call that some method already makes, to any target and of any
+kind. It refuses, for example, the first call of a method, the first object of
+a class, and a call that is the first of its class and name through some
+receiver, although the method that it reaches is there already: such a call can
+reach more overrides.
+
+An added call is also refused if the proofs about strings read calls of that
+name and descriptor, as it can pass them a string that they did not see.
+
+The effect of an action must not depend on the method that performs it.
+`ScanAction.proof` lists every kind of action with the way it is proven, and
+does not compile without a new kind. Two effects did depend on the caller:
+`noteHookEdges` and `noteEnumLookup` now get only what counts about it, so that
+they cannot tell two application classes apart.
+
+## What keeps the comparison complete
+
+A read of a class outside these, by a later change, would make a build take a
+result that is wrong. `ReachabilityReadsTests` lists each function of
+`Sources/Analysis` that reads code or a constant pool, with the way its reads
+are covered, and fails for each new one. It finds reads by their text, so a
+read through a helper in another module would pass it.
+
+Nothing is propagated. No method is ever added to or removed from an earlier
+result.
 
 The places of `invokedynamic` move with the code around them. The result gets
 the new ones.
@@ -45,7 +74,8 @@ the new ones.
 | Class added or removed | `classes were added or removed` |
 | A dependency or library class | `a class outside the application changed` |
 | Method, field, supertype, annotation or lambda added or removed | `the members, hierarchy or metadata of a class changed` |
-| A call, allocation, class constant, format or pattern that differs | `what a reached method does to the search changed` |
+| Something that a method did is gone, or a format or pattern differs | `what a reached method does to the search changed` |
+| A method does something that nothing did | `an added effect is not performed elsewhere` |
 | A changed class has a method handle, a lookup of a method by a name that is passed on, or a lookup by position in its code | `a changed method cannot be compared` |
 
 No result is kept for `--reflection=full`'s last search, for a search that
@@ -72,6 +102,9 @@ All are `reachability_delta_*` in `--stats-json`.
 | `edges_compared` | Lists of actions compared: one per method and thread pool setting |
 | `changed_classes` | Application classes that differ |
 | `effects_changed` | Comparisons that found a difference |
+| `added_actions` | Actions that an edit added, summed over the searches |
+| `summaries_decoded` | Summaries read to find them performed |
+| `newly_reachable_classes` | As `newly_reachable`, for classes |
 | `newly_reachable`, `newly_unreachable` | Difference from the earlier result, after a search, summed over the searches |
 | `seconds`, `save_seconds` | Time the search waited; time spent keeping results beside code generation |
 | `bytes_read`, `bytes_written` | Size of the snapshot |
@@ -82,9 +115,11 @@ loaded and replayed. A reused search loads none.
 
 ## Limits
 
-- One edit that changes what any reached method does costs a whole search.
-  Replaying only what changed (additions first, from
-  `ReachabilitySession.extend`) is not done.
+- One edit that takes something from what a reached method does, or adds
+  something new to the program, costs a whole search. See
+  `incremental-expansion-design.md`.
+- The proof of an added action reads summaries once for each search of a build:
+  0.4 s on the Boot fixture.
 - The classes that the search loaded are still loaded, because code generation
   needs them.
 - Builds of two copies of one program in one cache share a snapshot, which the
@@ -98,24 +133,25 @@ loaded and replayed. A reused search loads none.
 ## Measurements
 
 The Boot fixture as in `development-evidence/incremental-baseline/`, medians of
-five builds each, the compiler before this change and the one with it run one
-after the other (`delta-before.json`, `delta-after.json`).
+five builds. "Bodies" is the compiler that compared method bodies only
+(`added-calls-before.json`), "Added" the one that also proves added actions
+(`added-calls-after.json`). "None" is the compiler before either, from an
+earlier run (`delta-before.json`).
 
-| Seconds | Before | After |
-|---|---|---|
-| Cold | 22.63 | 22.53 |
-| A string in a method body edited | 7.92 | 5.50 |
-| Code added to a method, no new call | 7.63 | 5.23 |
-| A call added to a method (searches again) | 7.61 | 7.81 |
-| Method added (searches again) | 8.05 | 8.16 |
-| Another copy of the project after that (searches again) | 7.60 | 7.71 |
-| Method removed (searches again) | 8.38 | 8.46 |
+| Seconds | None | Bodies | Added |
+|---|---|---|---|
+| Cold | 22.63 | 22.84 | 22.72 |
+| A string in a method body edited | 7.92 | 5.62 | 5.55 |
+| Code added to a method, no new call | 7.63 | 5.30 | 5.28 |
+| A call added, which the program makes elsewhere | 7.61 | 7.91 | 5.67 |
+| A call added, which nothing made | | 8.20 | 8.13 |
+| Method added | 8.05 | 8.27 | 8.21 |
+| Another copy of the project after that | 7.60 | 7.80 | 7.77 |
+| Method removed | 8.38 | 8.54 | 8.51 |
 
-In the two builds that reuse, reachability takes 1.1 s instead of 3.5 s. 12
-methods are compared (4 in each of 3 searches) and no summary is replayed,
-where 91,230 were. The time left in the stage is mostly loading classes
-(0.57 s) and the snapshot (0.71 s, of which the comparison is part). A build
-that searches again pays 0.1 to 0.2 s for the attempt.
+The edits of the last five rows search again without this. The added call that
+is reused has 5 added actions in each search, and reachability takes 1.5 s
+instead of 3.7 s.
 
 ## Deferred: reverse dependency invalidation of the module index
 

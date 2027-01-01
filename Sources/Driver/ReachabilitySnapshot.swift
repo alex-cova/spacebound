@@ -11,6 +11,7 @@ enum ReachabilityFallback: String, CaseIterable {
     case shapeChanged = "the members, hierarchy or metadata of a class changed"
     case searchChanged = "the roots, hints or options of the search changed"
     case effectsChanged = "what a reached method does to the search changed"
+    case unperformed = "an added effect is not performed elsewhere"
     case unsupportedMethod = "a changed method cannot be compared"
     case unreadable = "the earlier result could not be read"
 }
@@ -23,6 +24,10 @@ struct ReachabilityDeltaMetrics {
     var edgesCompared = 0
     var changedClasses = 0
     var effectsChanged = 0
+    /// Actions that an edit added, and the summaries read to find them done.
+    var addedActions = 0
+    var summariesDecoded = 0
+    var newlyReachableClasses = 0
     var newlyReachable = 0
     var newlyUnreachable = 0
     /// What the search waited for, and what ran beside the rest of the build.
@@ -90,13 +95,15 @@ final class ReachabilitySnapshot: @unchecked Sendable {
     /// gets what that search loaded.
     func reuse(
         key: String, classes: inout [String: ClassFile], loadClass: ClassLoadHook?, loadShell: ClassLoadHook?,
+        store: ReachabilitySummaryStore,
         session: ([String: ClassFile], Set<DeadInvoke>) -> ReachabilitySession
     ) -> ReachabilityResult? {
         let started = Date()
         defer { metrics.seconds += Date().timeIntervalSince(started) }
         do {
             let (result, loaded, moved) = try earlierResult(
-                key: key, classes: classes, loadClass: loadClass, loadShell: loadShell, session: session)
+                key: key, classes: classes, loadClass: loadClass, loadShell: loadShell, store: store,
+                session: session)
             classes = loaded
             if moved { unencoded[calls.count] = result }
             calls.append(earlier!.calls[calls.count])
@@ -115,6 +122,7 @@ final class ReachabilitySnapshot: @unchecked Sendable {
 
     private func earlierResult(
         key: String, classes: [String: ClassFile], loadClass: ClassLoadHook?, loadShell: ClassLoadHook?,
+        store: ReachabilitySummaryStore,
         session: ([String: ClassFile], Set<DeadInvoke>) -> ReachabilitySession
     ) throws -> (ReachabilityResult, [String: ClassFile], moved: Bool) {
         var moved = false
@@ -136,18 +144,24 @@ final class ReachabilitySnapshot: @unchecked Sendable {
             new[name] = versions.new
         }
         let searched = Set(call.searched)
+        let read = Set(call.read)
+        var additions = AddedReachability()
+        var performed: [ReachabilityAction] = []
         for name in changed.keys.sorted() where loaded[name] != nil {
             let methods = result.methods.filter { $0.className == name }
                 .sorted { ($0.name, $0.descriptor) < ($1.name, $1.descriptor) }
             func effects(_ file: ClassFile, _ all: [String: ClassFile]) -> ReachabilityEffects {
-                reachabilityEffects(of: methods, in: file, classes: all) { session(all, result.deadInvokes) }
+                reachabilityEffects(
+                    of: methods, in: file, classes: all, usesThreadPool: call.usesThreadPool
+                ) { session(all, result.deadInvokes) }
             }
             let before = effects(changed[name]!.old, old)
             let after = effects(changed[name]!.new, new)
             metrics.methodsReanalyzed += methods.count
             metrics.edgesCompared += after.count
             if let why = before.unsupported ?? after.unsupported { throw Reason(.unsupportedMethod, "\(name): \(why)") }
-            guard before == after else {
+            performed += before.performed
+            guard additions.add(from: before, to: after, read: read) else {
                 metrics.effectsChanged += 1
                 throw Reason(.effectsChanged, name)
             }
@@ -163,6 +177,19 @@ final class ReachabilitySnapshot: @unchecked Sendable {
             result.dynamicSites.subtract(sites)
             result.dynamicSites.formUnion(after.dynamicSites)
         }
+        // What the edit added has to be done already: by the old code of a
+        // changed class, or else by a method that the search reached.
+        metrics.addedActions += additions.count
+        additions.performed(performed)
+        if !additions.isProven {
+            let others = result.methods.filter { changed[$0.className] == nil }
+                .sorted { ($0.className, $0.name, $0.descriptor) < ($1.className, $1.name, $1.descriptor) }
+            additions.look(
+                among: others, usesThreadPool: call.usesThreadPool, session: session(new, result.deadInvokes),
+                store: store)
+            metrics.summariesDecoded += additions.summariesDecoded
+        }
+        guard additions.isProven else { throw Reason(.unperformed, changed.keys.sorted().joined(separator: ", ")) }
         return (result, loaded, moved)
     }
 
@@ -194,9 +221,14 @@ final class ReachabilitySnapshot: @unchecked Sendable {
 
     /// Keep the result of a search that ran. `added` are the classes that it
     /// loaded.
-    func record(key: String, result: ReachabilityResult, added: [String], searched: Set<String>) {
+    func record(
+        key: String, result: ReachabilityResult, added: [String], searched: Set<String>, read: Set<String>,
+        usesThreadPool: Bool
+    ) {
         unencoded[calls.count] = result
-        calls.append(.init(key: key, loaded: added.sorted(), searched: searched.sorted(), result: []))
+        calls.append(.init(
+            key: key, loaded: added.sorted(), searched: searched.sorted(), read: read.sorted(),
+            usesThreadPool: usesThreadPool, result: []))
     }
 
     /// Write what `reuse` and `record` kept, beside the rest of the build.
@@ -219,6 +251,7 @@ final class ReachabilitySnapshot: @unchecked Sendable {
                 let before = decodeReachabilityResult(earlier.calls[index].result)
             {
                 metrics.newlyReachable += result.methods.subtracting(before.methods).count
+                metrics.newlyReachableClasses += result.classes.subtracting(before.classes).count
                 metrics.newlyUnreachable += before.methods.subtracting(result.methods).count
             }
             calls[index].result = encodeReachabilityResult(result)

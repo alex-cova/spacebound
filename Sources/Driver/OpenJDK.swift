@@ -1155,6 +1155,8 @@ private func computeProgramReachabilityCore(
     // `toString`, reads code that no comparison of two classes covers.
     let snapshot = summaryStore != nil && continuation != nil && !inferReflection && includeObjectToString
         ? snapshot : nil
+    // What a later build needs to know of this search's proofs about strings.
+    let read = snapshot == nil ? nil : ReadCalls()
     let search = { (classes: inout [String: ClassFile]) -> ReachabilityResult in
         computeProgramReachabilitySearch(
             entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
@@ -1164,9 +1166,9 @@ private func computeProgramReachabilityCore(
             sameArchive: sameArchive, expressions: expressions, hints: hints, requirements: requirements,
             inferReflection: inferReflection, inferenceClasses: inferenceClasses,
             findServiceProviders: findServiceProviders, findClasses: findClasses,
-            summaryStore: summaryStore, continuation: continuation)
+            summaryStore: summaryStore, continuation: continuation, read: read)
     }
-    guard let snapshot else { return search(&classes) }
+    guard let snapshot, let summaryStore else { return search(&classes) }
     let providers = findServiceProviders()
     var given = [
         String(includeObjectToString), String(externalOwnerSites), String(openTexts.rawValue),
@@ -1184,7 +1186,9 @@ private func computeProgramReachabilityCore(
         CallClass.contains(name) ? "\(name) \(classes[name]?.sourceDigest ?? "-")" : name
     }
     let key = cacheKey(parts: given)
-    let reused = snapshot.reuse(key: key, classes: &classes, loadClass: loadClass, loadShell: loadShell) { all, dead in
+    let reused = snapshot.reuse(
+        key: key, classes: &classes, loadClass: loadClass, loadShell: loadShell, store: summaryStore
+    ) { all, dead in
         ReachabilitySession(
             entries: entries, classes: all, includeObjectToString: includeObjectToString,
             skipBody: skipBody, deadInvokes: dead, loadClass: loadClass, loadShell: loadShell,
@@ -1204,7 +1208,8 @@ private func computeProgramReachabilityCore(
     let result = search(&classes)
     snapshot.record(
         key: key, result: result, added: classes.keys.filter { !before.contains($0) },
-        searched: continuation?.session?.searchedArgumentKeys ?? [])
+        searched: continuation?.session?.searchedArgumentKeys ?? [], read: read?.callees ?? [],
+        usesThreadPool: continuation?.session?.scansForThreadPool ?? false)
     return result
 }
 
@@ -1218,7 +1223,7 @@ private func computeProgramReachabilitySearch(
     inferReflection: Bool, inferenceClasses: Set<String>?,
     findServiceProviders: @escaping () -> [String: [String]],
     findClasses: @escaping (_ prefix: String) -> [String],
-    summaryStore: ReachabilitySummaryStore?, continuation: ReachabilityContinuation?
+    summaryStore: ReachabilitySummaryStore?, continuation: ReachabilityContinuation?, read: ReadCalls?
 ) -> ReachabilityResult {
     // The formatter loads on demand. Its body tells which calls can go, before
     // the first pass loads what they need.
@@ -1306,7 +1311,7 @@ private func computeProgramReachabilitySearch(
                 next.formUnion(formats)
             } else if case .suppress(let arms) = formatSuppression(
                 methods: reachability.methods, classes: classes, entries: Set(entries),
-                cache: formatCache)
+                cache: formatCache, read: read)
             {
                 next.formUnion(arms)
             }
@@ -1315,7 +1320,7 @@ private func computeProgramReachabilitySearch(
             if !reachesPattern(reachability.methods) {
                 next.formUnion(patterns)
             } else if case .suppress(let parts) = patternSuppression(
-                methods: reachability.methods, classes: classes, entries: Set(entries))
+                methods: reachability.methods, classes: classes, entries: Set(entries), read: read)
             {
                 next.formUnion(parts)
             }

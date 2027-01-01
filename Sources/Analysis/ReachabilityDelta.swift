@@ -1,18 +1,78 @@
 import ClassFile
 
 // An edit of method bodies leaves the result of reachability as it was if each
-// method that it reaches still does the same to it. A method does two things:
-// its scan performs actions, and its calls of format and pattern methods are
-// part of the proofs that drop calls. Both are found here for the old and the
-// new class by the code that finds them in a build, so nothing says which
-// instructions matter.
+// method that it reaches still does what it did, and whatever it does besides
+// is done by some method already. A method does two things: its scan performs
+// actions, and its calls are part of the proofs about format and pattern
+// strings. Both are found here for the old and the new class by the code that
+// finds them in a build, so nothing says which instructions matter.
+//
+// The result is closed under every action that the search performed: each of
+// them, performed again, changes nothing. An added action that was performed is
+// therefore no change, whichever method performs it, as long as its effect does
+// not depend on the method. `ScanAction.proof` says for each kind whether that
+// is so.
+
+/// How an action that a method has after an edit and not before is proven to
+/// change nothing.
+enum ActionProof {
+    /// It says all that its effect depends on, so it is no change if any method
+    /// performs it.
+    case performed
+    /// It adds its place in the code to the result, which is taken from the new
+    /// code.
+    case callSite
+    /// It counts only if a method looks for a name that is passed in a call of
+    /// this name and descriptor.
+    case textCall(String)
+    /// A replay reads the code of a method, so methods with one are not
+    /// compared.
+    case readsCode(String)
+}
+
+extension ScanAction {
+    /// Every kind is listed, so that a new one does not compile until it is
+    /// decided how it is proven.
+    var proof: ActionProof {
+        switch self {
+        case .noteClass, .noteInitialized, .noteObjects, .noteCall, .enqueue, .ensureLoaded,
+            .ensureLoadedWithSuperclasses, .noteHookEdges, .recordSite, .follow, .noteMemberTypes,
+            .noteSearchedMethod, .noteEnumLookup, .noteEnumToken, .noteConstantOwner, .deadSkipped,
+            .keepCharsets, .keepBaseCharsets, .notePrintStreams, .noteStandardStreams, .serviceHint,
+            .insertNamedClass, .insertNamedPlatformInterface, .insertSetterClass, .recordReflectedExternalMethod,
+            // The caller is kept to scan it again if the class is loaded
+            // later. A class that is external in a result never was.
+            .recordExternalClass, .namedByText, .poolScan, .springDataRepositoryCall, .keepConstructors:
+            .performed
+        case .recordDynamicSite: .callSite
+        case .textCall(_, let name, let descriptor, _): .textCall(name + descriptor)
+        case .passedName: .readsCode("a method passes on a name that it looks for")
+        case .methodHandle: .readsCode("a method loads a method handle")
+        case .springBeanDefinitionFactory, .reflectionGetMethod: .readsCode("a method looks up a method by name")
+        case .reflectionInference: .readsCode("reflection is inferred from a method")
+        }
+    }
+
+    /// Without the place in the code, which moves with the code around it.
+    var withoutPlace: ScanAction {
+        switch self {
+        case .recordDynamicSite(let site):
+            .recordDynamicSite(DynamicSite(
+                className: site.className, methodName: site.methodName, descriptor: site.descriptor, offset: 0))
+        case .textCall(let owner, let name, let descriptor, _):
+            .textCall(owner: owner, name: name, descriptor: descriptor, offset: 0)
+        default: self
+        }
+    }
+}
 
 /// What some methods of one class do to reachability.
-public struct ReachabilityEffects: Equatable {
-    /// For each method with and without a thread pool, its actions. Places in
-    /// the code are left out of those that a replay does not need them for.
-    fileprivate var actions: [[UInt8]] = []
-    fileprivate var formats: [FormatCollection] = []
+public struct ReachabilityEffects {
+    /// For each method, its actions without their places.
+    fileprivate var actions: [[ScanAction]] = []
+    /// For each method, what the proofs about formats and patterns get of it.
+    fileprivate var collections: [FormatCollection] = []
+    fileprivate var methods: [MethodRef] = []
     fileprivate var namesFormat = false
     fileprivate var namesPattern = false
     fileprivate var findsMethodsByName = false
@@ -26,67 +86,130 @@ public struct ReachabilityEffects: Equatable {
     /// Why these methods cannot be compared.
     public fileprivate(set) var unsupported: String?
     /// How many actions there are: what follows from the methods.
-    public var count: Int { actions.count }
+    public var count: Int { actions.reduce(0) { $0 + $1.count } }
 
-    public static func == (first: Self, second: Self) -> Bool {
-        first.actions == second.actions && first.formats == second.formats
-            && first.namesFormat == second.namesFormat && first.namesPattern == second.namesPattern
-            && first.findsMethodsByName == second.findsMethodsByName && first.textCalls == second.textCalls
-            && first.typeTexts == second.typeTexts && first.nameTexts == second.nameTexts
-            && first.unsupported == second.unsupported
+    /// What these do that `after` does not do, or has besides it. Nil if `after`
+    /// does not do all that these do, in the same order: then the search has to
+    /// run. `read` has the calls that the proofs about strings looked for.
+    func added(by after: ReachabilityEffects, read: Set<String>) -> [ScanAction]? {
+        guard methods == after.methods, namesFormat == after.namesFormat, namesPattern == after.namesPattern,
+            findsMethodsByName == after.findsMethodsByName, typeTexts == after.typeTexts,
+            nameTexts == after.nameTexts, textCalls.isSubset(of: after.textCalls)
+        else { return nil }
+        var added: [ScanAction] = []
+        for (old, new) in zip(actions, after.actions) {
+            guard let more = extra(in: new, beside: old) else { return nil }
+            added += more.filter { if case .performed = $0.proof { true } else { false } }
+        }
+        for (old, new) in zip(collections, after.collections) {
+            guard old.sites == new.sites, old.unknown == new.unknown,
+                let calls = extra(in: new.calls, beside: old.calls),
+                !calls.contains(where: { callCanMatter($0.callee, read: read) })
+            else { return nil }
+        }
+        return added
     }
+
+    /// All the actions, for the proof of another class.
+    public var performed: [ReachabilityAction] { actions.joined().map(ReachabilityAction.init) }
 }
 
-/// What `methods`, all of `classFile`, do to reachability. `session` makes a
-/// session with the classes of the build and `classFile` that has not run.
+/// An action of a search, as far as the driver needs one.
+public struct ReachabilityAction {
+    let action: ScanAction
+}
+
+/// What `new` has besides `old`, or nil if it does not have all of `old` in order.
+private func extra<Element: Equatable>(in new: [Element], beside old: [Element]) -> [Element]? {
+    var added: [Element] = []
+    var next = old.startIndex
+    for element in new {
+        if next < old.endIndex, element == old[next] {
+            next += 1
+        } else {
+            added.append(element)
+        }
+    }
+    return next == old.endIndex ? added : nil
+}
+
+/// What `methods`, all of `classFile`, do to reachability in a search that uses
+/// a thread pool or does not. `session` makes a session with the classes of the
+/// build and `classFile` that has not run.
 public func reachabilityEffects(
-    of methods: [MethodRef], in classFile: ClassFile, classes: [String: ClassFile],
+    of methods: [MethodRef], in classFile: ClassFile, classes: [String: ClassFile], usesThreadPool: Bool,
     session: () -> ReachabilitySession
 ) -> ReachabilityEffects {
     var effects = ReachabilityEffects()
+    effects.methods = methods
     effects.namesFormat = formatCalls.areNamed(by: classFile)
     effects.namesPattern = patternCalls.areNamed(by: classFile)
     effects.findsMethodsByName = findsMethods(classFile)
     let texts = textsOfNames(in: classFile.pool, of: classFile.thisClass)
     effects.typeTexts = texts.types.sorted()
     if !texts.types.isEmpty { effects.nameTexts = texts.names }
-    for pool in [false, true] {
-        for (method, actions) in zip(methods, session().recordedActions(of: methods, usesThreadPool: pool)) {
-            guard let actions else {
-                effects.unsupported = "a reached method has no code"
-                return effects
-            }
-            // Which method the actions are of.
-            effects.actions.append(Array("\(method.name)\(method.descriptor)".utf8))
-            for action in actions {
-                var compared = action
-                switch action {
-                case .recordDynamicSite(let site):
-                    effects.dynamicSites.insert(site)
-                    compared = .recordDynamicSite(DynamicSite(
-                        className: site.className, methodName: site.methodName, descriptor: site.descriptor,
-                        offset: 0))
-                case .textCall(let owner, let name, let descriptor, _):
-                    effects.textCalls.insert(name + descriptor)
-                    compared = .textCall(owner: owner, name: name, descriptor: descriptor, offset: 0)
-                // A replay of these reads the code of the method again.
-                case .passedName: effects.unsupported = "a method passes on a name that it looks for"
-                case .methodHandle: effects.unsupported = "a method loads a method handle"
-                case .springBeanDefinitionFactory, .reflectionGetMethod:
-                    effects.unsupported = "a method looks up a method by name"
-                case .reflectionInference: effects.unsupported = "reflection is inferred from a method"
-                default: break
-                }
-                effects.actions.append(encodeAction(compared))
+    for actions in session().recordedActions(of: methods, usesThreadPool: usesThreadPool) {
+        guard let actions else {
+            effects.unsupported = "a reached method has no code"
+            return effects
+        }
+        for action in actions {
+            switch action.proof {
+            case .performed: break
+            case .callSite:
+                if case .recordDynamicSite(let site) = action { effects.dynamicSites.insert(site) }
+            case .textCall(let call): effects.textCalls.insert(call)
+            case .readsCode(let why): effects.unsupported = why
             }
         }
+        effects.actions.append(actions.map(\.withoutPlace))
     }
     for method in methods {
         let one: Set<MethodRef> = [method]
-        effects.formats.append(collectFormatUses(methods: one, classes: classes))
-        effects.formats.append(collectFormatUses(methods: one, classes: classes, of: patternCalls))
+        effects.collections.append(collectFormatUses(methods: one, classes: classes))
+        effects.collections.append(collectFormatUses(methods: one, classes: classes, of: patternCalls))
     }
     return effects
+}
+
+/// What is to be proven of the actions that an edit added.
+public struct AddedReachability {
+    private var missing: [ScanAction] = []
+    /// How many there were, and how many summaries were read for them.
+    public private(set) var count = 0
+    public private(set) var summariesDecoded = 0
+    public var isProven: Bool { missing.isEmpty }
+
+    public init() {}
+
+    /// Take what `before` does not do and `after` does. False if `after` does
+    /// not do all of `before`.
+    public mutating func add(
+        from before: ReachabilityEffects, to after: ReachabilityEffects, read: Set<String>
+    ) -> Bool {
+        guard let more = before.added(by: after, read: read) else { return false }
+        for action in more where !missing.contains(action) {
+            missing.append(action)
+            count += 1
+        }
+        return true
+    }
+
+    /// `actions` were performed by the search.
+    public mutating func performed(_ actions: [ReachabilityAction]) {
+        guard !missing.isEmpty else { return }
+        for action in actions { missing.removeAll { $0 == action.action } }
+    }
+
+    /// Look among the summaries of `methods`, which the search reached.
+    public mutating func look(
+        among methods: [MethodRef], usesThreadPool: Bool, session: ReachabilitySession,
+        store: ReachabilitySummaryStore
+    ) {
+        let found = session.unperformed(missing, by: methods, usesThreadPool: usesThreadPool, store: store)
+        missing = found.unperformed
+        summariesDecoded += found.decoded
+    }
 }
 
 /// The bytes of a result, and the result of such bytes, or nil if they are not

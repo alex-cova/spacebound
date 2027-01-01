@@ -73,9 +73,27 @@ private func full() -> ReachabilityResult {
 @Test func aSnapshotIsTheSameAfterItsBytes() throws {
     let contents = ReachabilitySnapshotContents(
         identities: ["a/B": "digest archive"], classes: ["a/B": .init([1, 2, 3])],
-        calls: [.init(key: "k", loaded: ["a/C"], searched: ["m()V"], result: [4, 5])])
+        calls: [
+            .init(key: "k", loaded: ["a/C"], searched: ["m()V"], read: ["f()V"], usesThreadPool: true, result: [4, 5])
+        ])
     let bytes = contents.encoded()
     #expect(ReachabilitySnapshotContents(bytes: bytes) == contents)
     #expect(ReachabilitySnapshotContents(bytes: Array(bytes.dropLast())) == nil)
     #expect(ReachabilitySnapshotContents(bytes: bytes + [0]) == nil)
+    // The version leads. Another one is not read.
+    var other = bytes
+    other[0] &+= 1
+    #expect(ReachabilitySnapshotContents(bytes: other) == nil)
+}
+
+/// One more call is no change unless the proofs about strings read calls of it.
+@Test func aCallMattersIfTheProofsAboutStringsReadIt() {
+    let other = method("other")
+    let invoke = MethodRef(className: "java/lang/reflect/Method", name: "invoke", descriptor: "()V")
+    #expect(!callCanMatter(other, read: []))
+    #expect(!callCanMatter(invoke, read: []))
+    #expect(callCanMatter(other, read: ["other()V"]))
+    // With a string to follow, reflection can call any method.
+    #expect(callCanMatter(invoke, read: ["m()V"]))
+    #expect(callCanMatter(compileWithFlags, read: []))
 }

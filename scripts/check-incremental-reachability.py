@@ -38,6 +38,8 @@ public class Main {
     static boolean even(int n) { return n == 0 || odd(n - 1); }
     static boolean odd(int n) { return n != 0 && even(n - 1); }
     static String number() { return String.format("%d", 42); }
+    // The proofs about format strings follow this one to its callers.
+    static String shown(String form) { return String.format(form, 7); }
     static String words() { return Arrays.toString("a1b2c".split("[0-9]")); }
     static String made() throws Exception {
         return Class.forName("Main$Plugin").getDeclaredConstructor().newInstance().toString();
@@ -48,7 +50,7 @@ public class Main {
         System.out.println(greeting());
         System.out.println(shape().name());
         System.out.println(even(10) + " " + odd(7));
-        System.out.println(number() + " " + words());
+        System.out.println(number() + " " + words() + shown("%d"));
         System.out.println(made());
         System.out.println(joined(3));
         System.out.println(Helper.twice("ab") + Finder.answer());
@@ -71,6 +73,7 @@ REUSED = None
 CHANGED = "what a reached method does to the search changed"
 SHAPE = "the members, hierarchy or metadata of a class changed"
 UNSUPPORTED = "a changed method cannot be compared"
+UNPERFORMED = "an added effect is not performed elsewhere"
 
 # The edits of `BASE`, and what the build after each one must do.
 CASES = {
@@ -80,11 +83,41 @@ CASES = {
         [('Runnable quiet = () -> {}; quiet.run();', 'n = n * 31 + n / 2; Runnable quiet = () -> {}; quiet.run();')],
         REUSED),
     "statements": (
-        [('String text = "hello";', 'String text = "hello"; for (int i = 0; i < 3; i++) text += i;')], CHANGED),
+        [('String text = "hello";', 'String text = "hello"; for (int i = 0; i < 3; i++) text += i;')], REUSED),
     "arithmetic in a cycle": ([('return n == 0 || odd(n - 1);', 'return n <= 0 || odd(n - 1);')], REUSED),
     "call out of a cycle": (
-        [('return n == 0 || odd(n - 1);', 'return n == 0 && unused() != null || odd(n - 1);')], CHANGED),
-    "added call": ([('String text = "hello";', 'String text = unused();')], CHANGED),
+        [('return n == 0 || odd(n - 1);', 'return n == 0 && unused() != null || odd(n - 1);')], UNPERFORMED),
+    "added call": ([('String text = "hello";', 'String text = unused();')], UNPERFORMED),
+    # Calls whose every effect some method has already.
+    "a call that is made elsewhere": (
+        [('String text = "hello";', 'String text = "hello"; shape().name();')], REUSED),
+    "a call into a cycle": ([('return n == 0 || odd(n - 1);', 'return n == 0 && !even(1) || odd(n - 1);')], REUSED),
+    "a call that another class makes": (
+        [('return s + s;', 'return s + s + java.util.Arrays.toString(new String[0]);')], REUSED),
+    # The proof of it is in the summaries, which pruning can remove.
+    "a call that another class makes, without summaries": (
+        [('return s + s;', 'return s + s + java.util.Arrays.toString(new String[0]);')], UNPERFORMED),
+    "an object of a class that has them": (
+        [('String text = "hello";', 'new Square(); String text = "hello";')], REUSED),
+    # Calls that have an effect which nothing has.
+    "a call of a method that is not reached": (
+        [('String text = "hello";', 'unused(); String text = "hello";')], UNPERFORMED),
+    "an object of a class that has none": (
+        [('String text = "hello";', 'new Other(); String text = "hello";')], UNPERFORMED),
+    "a lookup of a class by name": (
+        [('String text = "hello";', 'try { Class.forName("Main$Other"); } catch (Exception e) {} String text = "hello";')],
+        UNPERFORMED),
+    "a call of the JDK that nothing makes": (
+        [('String text = "hello";', 'String text = "hello" + Math.cbrt(8);')], UNPERFORMED),
+    "a first call through an interface": (
+        [('String text = "hello";', 'CharSequence chars = "hello"; chars.charAt(0); String text = "hello";')],
+        UNPERFORMED),
+    # These are calls that the proofs about format strings read.
+    "another format for a parameter": (
+        [('String text = "hello";', 'shown("%h"); String text = "hello";')], CHANGED,
+        # With a call by reflection the proofs cannot tell what `shown` gets.
+        [('type.getMethod(name).invoke(null)', 'type.getMethod(name)'),
+         ('getDeclaredConstructor().newInstance().toString()', 'getDeclaredConstructor().toString()')]),
     "removed call": ([('System.out.println(even(10) + " " + odd(7));', '')], CHANGED),
     "other override": ([('return new Square();', 'return new Circle();')], CHANGED),
     "other class by name": ([('"Main$Plugin"', '"Main$Other"')], CHANGED),
@@ -98,7 +131,7 @@ CASES = {
         SHAPE),
     "method reference": (
         [('String text = "hello";', 'java.util.function.Supplier<Shape> s = Main::shape; String text = "" + s.get().name();')],
-        CHANGED),
+        UNPERFORMED),
     "another class": ([('return s + s;', 'return s + "-" + s;')], REUSED),
     "beside a lookup by name": ([('return "42";', 'return "43";')], UNSUPPORTED),
     # Nothing reaches the method, so nothing of it counts.
@@ -134,20 +167,27 @@ def outcome(command):
 
 
 def check(name):
-    edits, expected = CASES[name]
-    source = BASE
+    # The edits, what the build must do, and what to change in `BASE` first.
+    edits, expected, *first_edits = CASES[name]
+    base = BASE
+    for old, new in first_edits[0] if first_edits else []:
+        assert base.count(old) == 1, (name, old)
+        base = base.replace(old, new)
+    source = base
     for old, new in edits:
         assert source.count(old) == 1, (name, old)
         source = source.replace(old, new)
     where = TMP / name.replace(" ", "-")
     # One directory of classes, as a build tool has it.
-    classes = compile_java(where / "base", BASE)
+    classes = compile_java(where / "base", base)
     work = where / "work"
     shutil.copytree(classes, work)
     cached = ["--cache-dir", str(where / "cache"), "--verify-reachability"]
     _, first = build(work, where, *cached)
     shutil.rmtree(work)
     shutil.copytree(compile_java(where / "edited", source), work)
+    if name.endswith("without summaries"):
+        shutil.rmtree(where / "cache/reachability/summaries")
     program, stats = build(work, where, *cached)
     problems = []
     jvm = outcome(["java", "-cp", str(work), "Main"])

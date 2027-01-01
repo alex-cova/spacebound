@@ -9,13 +9,22 @@ public struct ReachabilitySnapshotContents: Equatable {
         public var loaded: [String]
         /// See `ReachabilitySession.searchedArgumentKeys`.
         public var searched: [String]
+        /// See `ReadCalls`.
+        public var read: [String]
+        /// See `ReachabilitySession.scansForThreadPool`.
+        public var usesThreadPool: Bool
         /// See `encodeReachabilityResult`.
         public var result: [UInt8]
 
-        public init(key: String, loaded: [String], searched: [String], result: [UInt8]) {
+        public init(
+            key: String, loaded: [String], searched: [String], read: [String], usesThreadPool: Bool,
+            result: [UInt8]
+        ) {
             self.key = key
             self.loaded = loaded
             self.searched = searched
+            self.read = read
+            self.usesThreadPool = usesThreadPool
             self.result = result
         }
     }
@@ -35,7 +44,7 @@ public struct ReachabilitySnapshotContents: Equatable {
 
     public func encoded() -> [UInt8] {
         var writer = SummaryWriter()
-        writer.u32(1)
+        writer.u32(2)
         writer.u32(UInt32(identities.count))
         for name in identities.keys.sorted() {
             writer.string(name)
@@ -52,6 +61,8 @@ public struct ReachabilitySnapshotContents: Equatable {
             writer.string(call.key)
             writer.strings(call.loaded)
             writer.strings(call.searched)
+            writer.strings(call.read)
+            writer.bool(call.usesThreadPool)
             writer.u32(UInt32(call.result.count))
             writer.bytes += call.result
         }
@@ -70,7 +81,7 @@ public struct ReachabilitySnapshotContents: Equatable {
             defer { reader.position += count }
             return bytes[reader.position ..< reader.position + count]
         }
-        guard reader.u32() == 1, let identityCount = size() else { return nil }
+        guard reader.u32() == 2, let identityCount = size() else { return nil }
         self.init()
         identities.reserveCapacity(identityCount)
         for _ in 0 ..< identityCount {
@@ -85,9 +96,11 @@ public struct ReachabilitySnapshotContents: Equatable {
         guard let callCount = size() else { return nil }
         for _ in 0 ..< callCount {
             guard let key = reader.string(), let loaded = reader.strings(), let searched = reader.strings(),
-                let result = blob()
+                let read = reader.strings(), let usesThreadPool = reader.bool(), let result = blob()
             else { return nil }
-            calls.append(Call(key: key, loaded: loaded, searched: searched, result: Array(result)))
+            calls.append(Call(
+                key: key, loaded: loaded, searched: searched, read: read, usesThreadPool: usesThreadPool,
+                result: Array(result)))
         }
         guard reader.position == bytes.count else { return nil }
     }

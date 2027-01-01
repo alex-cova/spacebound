@@ -165,7 +165,7 @@ public func maximumFormatSuppression(classes: [String: ClassFile]) -> Set<DeadIn
 /// too, so nothing is known about their arguments.
 public func constantFormatStrings(
     methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef> = [],
-    cache: FormatCollectionCache? = nil
+    cache: FormatCollectionCache? = nil, read: ReadCalls? = nil
 ) -> [String]? {
     // Most programs have a format string that is not a constant, or have only
     // constants. The few methods with a call of `format` tell. Whether a class
@@ -185,7 +185,7 @@ public func constantFormatStrings(
     let collected = collectFormatUses(methods: methods, classes: classes, cache: cache)
     if collected.unknown { return nil }
     return resolveFormatStrings(
-        sites: collected.sites, calls: collected.calls, entries: entries, classes: classes)?.sorted()
+        sites: collected.sites, calls: collected.calls, entries: entries, classes: classes, read: read)?.sorted()
 }
 
 /// The strings of `sites`, or nil if one is not a constant in its method.
@@ -203,10 +203,10 @@ func constants(of sites: [FormatSite]) -> Set<String>? {
 /// any visible format call, yields `.unknown` (no suppression).
 public func formatSuppression(
     methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef> = [],
-    cache: FormatCollectionCache? = nil
+    cache: FormatCollectionCache? = nil, read: ReadCalls? = nil
 ) -> FormatSuppression {
     guard let strings = constantFormatStrings(
-        methods: methods, classes: classes, entries: entries, cache: cache)
+        methods: methods, classes: classes, entries: entries, cache: cache, read: read)
     else { return .unknown }
     if strings.isEmpty { return reachesFormatPrint(methods) ? .unknown : .suppress([]) }
     var needs = FormatNeeds()
@@ -947,11 +947,31 @@ private enum ResolveResult {
     case unknown
 }
 
+/// The calls that the proofs about format and pattern strings looked for, by
+/// the name and descriptor of the method called.
+public final class ReadCalls {
+    public var callees = Set<String>()
+    public init() {}
+}
+
+/// Whether one more call of `callee` can change what those proofs find, if they
+/// looked for the calls of `read`. Their answers go by the sites, which are the
+/// calls of the methods that take a string, and by these.
+func callCanMatter(_ callee: MethodRef, read: Set<String>) -> Bool {
+    // `patternNeeds` reads the flags of every one.
+    if callee == compileWithFlags { return true }
+    if read.contains(callee.name + callee.descriptor) { return true }
+    // With a string to follow, a call by reflection opens every method.
+    let reflective = ["java/lang/reflect/Method.invoke", "java/lang/reflect/Constructor.newInstance"]
+    return !read.isEmpty && reflective.contains(callee.className + "." + callee.name)
+}
+
 /// The strings that reach `sites`. A call with a receiver counts for every
 /// method with the same name and descriptor, whatever its class, because it
 /// can reach an override. Constructors and static methods have none.
 func resolveFormatStrings(
-    sites: [FormatSite], calls: [RecordedCall], entries: Set<MethodRef>, classes: [String: ClassFile]
+    sites: [FormatSite], calls: [RecordedCall], entries: Set<MethodRef>, classes: [String: ClassFile],
+    read: ReadCalls? = nil
 ) -> [String]? {
     let hierarchy = ClassHierarchy(classes: classes)
     var memo: [String: ResolveResult] = [:]
@@ -977,6 +997,7 @@ func resolveFormatStrings(
         if visiting.contains(key) { return .unknown }
         visiting.insert(key)
         defer { visiting.remove(key) }
+        read?.callees.insert(callee.name + callee.descriptor)
         let matches = (callsOfName[callee.name + callee.descriptor] ?? []).filter {
             if $0.callee.className == callee.className { return true }
             if callee.name == "<init>" { return false }

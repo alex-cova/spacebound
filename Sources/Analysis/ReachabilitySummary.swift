@@ -8,7 +8,7 @@ import Foundation
 /// the semantic inputs (classes, members, virtual sites, hints); the session
 /// still resolves them against the current hierarchy, so unchanged methods can
 /// reuse their summaries across edits of other method bodies.
-enum ScanAction: Sendable {
+enum ScanAction: Sendable, Equatable {
     case noteClass(String)
     case noteInitialized(String, Bool)
     case noteObjects(String, Bool)
@@ -822,6 +822,49 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
 
     /// The actions of one method under this class digest and session variant,
     /// or nil when there is no summary whose facts still have their answers.
+    /// The summaries of `methods` that have one of `needed`, in the order of
+    /// `methods`. Of each method the first of `variants` that there is counts.
+    func entries(
+        performing needed: [ScanAction], of methods: [(ref: MethodRef, digest: String, variants: [String])],
+        usesThreadPool: Bool
+    ) -> [(performed: [ScanAction], facts: [(fact: String, answer: String)])] {
+        let payloads: [([UInt8], Range<Int>, withoutPool: Bool)?] = methods.map { method in
+            for variant in method.variants {
+                let key = key(method.ref, method.digest, variant)
+                // The last of the variants is the one without the pool.
+                let withoutPool = variant == method.variants.last
+                if let new = newEntries[key] { return (new, 0 ..< new.count, withoutPool) }
+                if let payload = priorPayloads[key], payload < payloadRanges.count {
+                    return (archive, payloadRanges[payload], withoutPool)
+                }
+            }
+            return nil
+        }
+        let found = Holders(count: payloads.count)
+        DispatchQueue.concurrentPerform(iterations: payloads.count) { index in
+            guard let (bytes, range, withoutPool) = payloads[index],
+                let actions = decodeEntryActions(bytes, range: range)
+            else { return }
+            // A search that uses the pool scans a method that names it again.
+            if usesThreadPool, withoutPool, actions.contains(where: {
+                if case .poolScan = $0 { return true } else { return false }
+            }) { return }
+            let performed = needed.filter(actions.contains)
+            guard !performed.isEmpty, let facts = decodeEntryFacts(bytes, range: range) else { return }
+            found.set(index, (performed, facts))
+        }
+        return found.values.compactMap { $0 }
+    }
+
+    private final class Holders: @unchecked Sendable {
+        var values: [(performed: [ScanAction], facts: [(fact: String, answer: String)])?]
+        private let lock = NSLock()
+        init(count: Int) { values = Array(repeating: nil, count: count) }
+        func set(_ index: Int, _ value: (performed: [ScanAction], facts: [(fact: String, answer: String)])) {
+            lock.withLock { values[index] = value }
+        }
+    }
+
     func lookup(
         _ ref: MethodRef, classDigest: String, variant: String, answer: (String) -> String = { _ in "" }
     ) -> [ScanAction]? {

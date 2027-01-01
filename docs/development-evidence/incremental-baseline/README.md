@@ -38,3 +38,6 @@ same modules reused.
 
 `run.py` has two more body edits since: code added to a method without a new call, and one added call. Before and
 after are in `delta-before.json` and `delta-after.json`; see `docs/incremental-analysis.md`.
+
+The script then got an edit that adds a call which nothing made. `added-calls-before.json` and
+`added-calls-after.json` compare the proof of method bodies with the one of added actions.

@@ -1317,6 +1317,11 @@ public final class ReachabilitySession {
     }
 
     func noteEnumLookup(caller: MethodRef) {
+        // All that counts about the caller is whether it is an enum's own
+        // `valueOf(String)`, and others are recorded as one method.
+        let isOwnValueOf = caller.name == "valueOf"
+            && caller.descriptor == "(Ljava/lang/String;)L\(caller.className);"
+        let caller = isOwnValueOf ? caller : MethodRef(className: applicationCaller, name: "", descriptor: "")
         record(.noteEnumLookup(caller)) {
         // An enum's own `valueOf(String)` passes its own token, and calling
         // it already initialized the class.
@@ -1875,6 +1880,10 @@ public final class ReachabilitySession {
         // Non-platform targets have no runtime hooks; this is the common case
         // for application-to-application calls and keeps summaries smaller.
         guard isPlatformClassName(owner) else { return }
+        // The tables below name only classes of the JDK. An application class
+        // is as good as another, and the effect cannot depend on which it is:
+        // it does not get the name. `ReachabilityEffects` relies on this.
+        let caller = caller.map { isPlatformClassName($0) ? $0 : applicationCaller }
         record(.noteHookEdges(caller: caller, owner: owner, name: name, descriptor: descriptor)) {
         if owner == "java/lang/Class", memberQueries.contains(name), let caller, asksAnyClassForMembers(caller) {
             listsMembers = true
@@ -2521,6 +2530,40 @@ public final class ReachabilitySession {
             defer { summaryRecording = nil }
             return summaryRecording
         }
+    }
+
+    /// Whether a thread pool is used, which decides how methods are scanned.
+    public var scansForThreadPool: Bool { usesThreadPool }
+
+    /// The actions of `needed` that none of `methods` performs, going by the
+    /// summaries that `store` has of them. A summary counts if what it read of
+    /// the classes still holds.
+    func unperformed(
+        _ needed: [ScanAction], by methods: [MethodRef], usesThreadPool: Bool, store: ReachabilitySummaryStore
+    ) -> (unperformed: [ScanAction], decoded: Int) {
+        // A fact has the answer that a search with this store gives.
+        summaryStore = store
+        var missing = needed
+        var decoded = 0
+        var next = 0
+        while !missing.isEmpty, next < methods.count {
+            let batch = methods[next ..< min(next + 4096, methods.count)].compactMap {
+                ref -> (ref: MethodRef, digest: String, variants: [String])? in
+                guard let digest = hierarchy.classes[ref.className]?.sourceDigest else { return nil }
+                let dead = summaryDeadByCaller[ref].map { "|" + $0 } ?? ""
+                // A method that was scanned before the pool was used, and that
+                // does not name it, has only the summary without it.
+                let variants = usesThreadPool ? [summaryVariantPool1, summaryVariantPool0] : [summaryVariantPool0]
+                return (ref, digest, variants.map { $0 + dead })
+            }
+            next += 4096
+            decoded += batch.count
+            for holder in store.entries(performing: missing, of: batch, usesThreadPool: usesThreadPool)
+            where holder.facts.allSatisfy({ answer($0.fact) == $0.answer }) {
+                missing.removeAll { holder.performed.contains($0) }
+            }
+        }
+        return (missing, decoded)
     }
 
     /// The names and types of the methods whose callers give the name of a
@@ -3571,6 +3614,9 @@ struct TextCall {
     let caller: MethodRef
     let offset: Int
 }
+
+/// Stands for any class of the application as the caller in a recorded action.
+let applicationCaller = "<application>"
 
 /// The texts of a class that `noteTexts` goes by: the names of types of the
 /// JDK, and what can be the name of a method.
