@@ -5,6 +5,8 @@
 // The callers in the JDK have checked all lengths. Nothing here waits, calls
 // Java, or makes an object before it is done with those it was given.
 
+#include "internal/object.h"
+
 // ---------------------------------------------------------------------------
 // BigInteger: numbers are arrays of `int`, the highest first.
 
