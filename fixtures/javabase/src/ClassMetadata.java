@@ -64,6 +64,18 @@ public class ClassMetadata {
         TypeAnnotationOutput.superAndInterfaces(type);
     }
 
+    static class NamedElement {}
+
+    static class NestedElement {}
+
+    private static void arrayNamed(String name) {
+        try {
+            System.out.println(Class.forName(name).getComponentType());
+        } catch (ClassNotFoundException e) {
+            System.out.println("cnf:" + e.getMessage());
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         System.out.println("hidden:" + String.class.isHidden() + " " + ClassMetadata.class.isHidden() + " "
                 + int.class.isHidden());
@@ -75,6 +87,17 @@ public class ClassMetadata {
         } catch (ClassNotFoundException e) {
             System.out.println("cnf:" + e.getMessage());
         }
+        // An array class needs its elements, which nothing else here names.
+        System.out.println(Class.forName("[LClassMetadata$NamedElement;").getComponentType());
+        System.out.println(Class.forName("[[LClassMetadata$NestedElement;").getComponentType());
+        arrayNamed("[Lno.such.ClassName;");
+        arrayNamed("[[Lno.such.ClassName;");
+        arrayNamed("[Ljava/lang/String;");
+        arrayNamed("[Ljava.lang.String;junk");
+        arrayNamed("[II");
+        arrayNamed("[Q");
+        arrayNamed("[Lint;");
+        arrayNamed("[" + "Ljava.lang.String;");
         try {
             Class.forName(null);
         } catch (NullPointerException e) {

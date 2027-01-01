@@ -5751,8 +5751,37 @@ void *spacebound_class_for_name(void *nameStr) {
         slashed |= strcmp(buf, primitives[i]) == 0;
     }
     spacebound_class_t *found = slashed ? NULL : sb_lookup_class(buf);
-    if (!found && buf[0] == '[') {
-        found = spacebound_array_class(buf);
+    if (!found && !slashed && buf[0] == '[') {
+        // The name is one element after the brackets, and that class is there.
+        char *element = buf + strspn(buf, "[");
+        size_t length = strlen(element);
+        if (element[0] == 'L' && length > 2 && strchr(element, ';') == element + length - 1) {
+            element[length - 1] = '\0';
+            int primitive = 0;
+            for (int i = 0; i < (int)(sizeof(primitives) / sizeof(primitives[0])); i++) {
+                primitive |= strcmp(element + 1, primitives[i]) == 0;
+            }
+            if (!primitive && sb_lookup_class(element + 1)) {
+                element[length - 1] = ';';
+                found = spacebound_array_class(buf);
+            } else {
+                // The JVM names the element that is missing.
+                for (char *c = element + 1; *c; c++) {
+                    *c = *c == '/' ? '.' : *c;
+                }
+                spacebound_throw_builtin("java/lang/ClassNotFoundException", element + 1);
+                free(buf);
+                return NULL;
+            }
+        } else if (length == 1) {
+            found = spacebound_array_class(buf);
+        }
+        if (!found) {
+            // And a name that is not well formed with slashes.
+            spacebound_throw_builtin("java/lang/ClassNotFoundException", buf);
+            free(buf);
+            return NULL;
+        }
     }
     free(buf);
     if (!found) {
