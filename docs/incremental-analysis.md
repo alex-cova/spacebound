@@ -170,7 +170,8 @@ in the order of the search, because the answer depends on what is loaded.
 
 ## Loading classes ahead
 
-A build that has an earlier result knows which classes the same search loaded.
+A build that has an earlier result knows which classes the search loaded then,
+also if it cannot use the result.
 With more than one job they are parsed by all jobs before the search asks for
 them (`prepare`). `load` takes them from a side table, so load order, failures
 and classpath precedence are as without. Entries of jars are still read and
@@ -193,6 +194,10 @@ With these, on the same fixture (medians of 5, `parallel-before.json` and
 | Method added | 8.21 | 7.99 |
 
 Peak memory is as before, or up to 4% lower in builds that search again.
+
+`parallel-after.json` was taken while only a search with the same key loaded
+ahead. An added method changes the roots with `--reflection=app`, so its build
+did not; it does now, and its class loading is 0.37 s where it was 0.69 s.
 
 ## Deferred: reverse dependency invalidation of the module index
 

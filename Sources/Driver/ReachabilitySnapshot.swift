@@ -130,11 +130,9 @@ final class ReachabilitySnapshot: @unchecked Sendable {
     ) throws -> (ReachabilityResult, [String: ClassFile], moved: Bool) {
         var moved = false
         guard let earlier, calls.count < earlier.calls.count else { throw Reason(.noEarlierResult) }
-        // The same search loads these, and so does one that has to run again
-        // after a small edit.
-        if earlier.calls[calls.count].key == key {
-            prepare?(earlier.calls[calls.count].loaded.filter { classes[$0] == nil })
-        }
+        // The same search loads these, and one that has to run again after an
+        // edit loads nearly the same ones, also if the edit changed its roots.
+        prepare?(earlier.calls[calls.count].loaded.filter { classes[$0] == nil })
         if comparison == nil { comparison = compare(with: earlier) }
         let changed = try comparison!.get()
         let call = earlier.calls[calls.count]
