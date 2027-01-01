@@ -138,9 +138,10 @@ private final class FactAnswers: @unchecked Sendable {
         }
         let size = max(1, needed.count / (width * 8))
         let chunks = stride(from: 0, to: needed.count, by: size).map { $0..<min($0 + size, needed.count) }
-        let (facts, codegen, typeShapes) = (facts, codegen, shapes)
+        // Not `facts`: the Swift of Linux takes the property above for that local.
+        let (encoded, codegen, typeShapes) = (facts, codegen, shapes)
         let found = (try? parallelMap(items: chunks, width: width) { chunk in
-            chunk.map { Self.answer(facts[Int(needed[$0])], parsed[$0], shape: typeShapes[$0], codegen: codegen) }
+            chunk.map { Self.answer(encoded[Int(needed[$0])], parsed[$0], shape: typeShapes[$0], codegen: codegen) }
         }) ?? []
         for (chunk, results) in zip(chunks, found) {
             for (index, result) in zip(chunk, results) { answers[Int(needed[index])] = result }
