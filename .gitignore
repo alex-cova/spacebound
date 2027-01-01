@@ -33,4 +33,5 @@ fixtures/office/target/
 fixtures/post/target/
 fixtures/feed/target/
 
-springboot-demo.jar
+springboot-demo.jarfixtures/aot/target/
+fixtures/aot/target-3.5/

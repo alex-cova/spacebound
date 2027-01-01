@@ -8,7 +8,8 @@
 #   post    SQL with migrations, signed tokens, uploads, streams, web sockets
 #   feed    WebFlux on Netty, R2DBC, events, a reactive client, web sockets
 # Usage: scripts/check-app.sh APP... [-- build flags...]
-# Needs Maven and its repository. KEEP_JAR=1 uses the jar of an earlier run.
+# Needs Maven and its repository. KEEP_JAR=1 uses the jar of an earlier run,
+# and APP_JAR=path the jar there.
 # PORT is the port of both runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -48,8 +49,9 @@ check() {
   app=$1; shift
   OUT=$SB_CHECK_TMP/spacebound-$app
   rm -rf "$OUT"; mkdir -p "$OUT/app"
-  local jar=fixtures/$app/target/$app.jar
-  [ -n "${KEEP_JAR:-}" ] && [ -f "$jar" ] || mvn -q -B -f "fixtures/$app/pom.xml" clean package >"$OUT/mvn.log" 2>&1 || { tail -20 "$OUT/mvn.log"; return 1; }
+  # APP_JAR names a jar that is built already, such as one of another Spring Boot.
+  local jar=${APP_JAR:-fixtures/$app/target/$app.jar}
+  [ -n "${APP_JAR:-}" ] || { [ -n "${KEEP_JAR:-}" ] && [ -f "$jar" ]; } || mvn -q -B -f "fixtures/$app/pom.xml" clean package >"$OUT/mvn.log" 2>&1 || { tail -20 "$OUT/mvn.log"; return 1; }
   answers jvm java -Dspring.aot.enabled=true -jar "$jar"
   [ "$(grep -c '^200 ' "$OUT/jvm.out")" -ge 10 ] || { echo "FAIL $app: the JVM run failed"; tail -20 "$OUT/jvm.log"; return 1; }
   # A native program has no options of the JVM, so Spring reads this one from a file.
