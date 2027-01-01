@@ -372,6 +372,8 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
     private let feature: Int
     private let lock = NSLock()
     private var cache: [String: ClassFile] = [:]
+    /// Parsed by `prepare`, and not yet asked for.
+    private var prepared: [String: ClassFile] = [:]
     /// Classes of the JDK that are there and could not be read, by name.
     /// Reachability takes a class that fails to load for an absent one, so the
     /// build asks for these before it believes that.
@@ -418,16 +420,45 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
         guard !modules.isEmpty || name.hasSuffix("Methods") else { return nil }
         return try lock.withLock {
             if let cached = cache[name] { return cached }
-            let replacement = replacementClass(name, in: replacements, feature: feature)
-            if let data = try? Data(contentsOf: replacement) {
-                let parsed = withoutDeadBranches(try ClassFile.parse(data, source: replacement.path))
-                cache[name] = parsed
-                return parsed
+            if let ready = prepared.removeValue(forKey: name) {
+                cache[name] = ready
+                return ready
             }
-            guard let file = try parse(name, in: modules) else { return nil }
-            let parsed = withoutDeadBranches(file)
+            guard let parsed = try recording(name, { try read(name, in: modules) }) else { return nil }
             cache[name] = parsed
             return parsed
+        }
+    }
+
+    /// The class that `load` gives: a replacement, or else that of the first
+    /// of `modules` that has it.
+    private func read(_ name: String, in modules: [String]) throws -> ClassFile? {
+        let replacement = replacementClass(name, in: replacements, feature: feature)
+        if let data = try? Data(contentsOf: replacement) {
+            return withoutDeadBranches(try ClassFile.parse(data, source: replacement.path))
+        }
+        for module in modules {
+            guard let data = try platform.readClass(name, in: module) else { continue }
+            return withoutDeadBranches(try ClassFile.parse(data, source: "classes/\(name).class"))
+        }
+        return nil
+    }
+
+    /// Parse classes that are going to be asked for, by `jobs` threads. As
+    /// `LazyClassCatalog.prepare`.
+    func prepare(_ names: [String], jobs: Int) {
+        let wanted = lock.withLock {
+            names.compactMap { name -> (String, [String])? in
+                guard !MemberClass.contains(name), cache[name] == nil, prepared[name] == nil else { return nil }
+                let modules = onDemandModules(of: name)
+                return modules.isEmpty && !name.hasSuffix("Methods") ? nil : (name, modules)
+            }
+        }
+        let parsed = (try? parallelMap(items: wanted, width: jobs) { name, modules in
+            (name, try? self.read(name, in: modules))
+        }) ?? []
+        lock.withLock {
+            for case (let name, let file??) in parsed where cache[name] == nil { prepared[name] = file }
         }
     }
 

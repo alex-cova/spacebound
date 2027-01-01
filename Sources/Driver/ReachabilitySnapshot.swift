@@ -70,6 +70,9 @@ final class ReachabilitySnapshot: @unchecked Sendable {
         }
     }
 
+    /// Parses classes that `loadClass` is going to be asked for.
+    var prepare: (([String]) -> Void)?
+
     /// `identities` says what each class of the inputs is, and `application`
     /// names those whose method bodies may differ, with `classBytes`.
     init(
@@ -127,6 +130,11 @@ final class ReachabilitySnapshot: @unchecked Sendable {
     ) throws -> (ReachabilityResult, [String: ClassFile], moved: Bool) {
         var moved = false
         guard let earlier, calls.count < earlier.calls.count else { throw Reason(.noEarlierResult) }
+        // The same search loads these, and so does one that has to run again
+        // after a small edit.
+        if earlier.calls[calls.count].key == key {
+            prepare?(earlier.calls[calls.count].loaded.filter { classes[$0] == nil })
+        }
         if comparison == nil { comparison = compare(with: earlier) }
         let changed = try comparison!.get()
         let call = earlier.calls[calls.count]

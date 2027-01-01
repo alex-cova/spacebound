@@ -28,6 +28,8 @@ public final class LazyClassCatalog: @unchecked Sendable {
     private let lock = NSLock()
     private let reader = JarReader()
     private var cache: [String: ClassFile] = [:]
+    /// Parsed by `prepare`, and not yet asked for.
+    private var prepared: [String: ClassFile] = [:]
     private var loadOrder: [String] = []
     private var manifests: [String: JarManifest?] = [:]
     private var failures: [String: ClassLoadFailure] = [:]
@@ -96,13 +98,7 @@ public final class LazyClassCatalog: @unchecked Sendable {
             return nil
         }
         do {
-            let data = try lock.withLock { try reader.read(location) }
-            let parsed = withoutDeadBranches(try ClassFile.parse(data, source: location.displayName))
-            if parsed.minorVersion == 65535 || !acceptedMajorVersions.contains(parsed.majorVersion) {
-                throw ClassFileError(
-                    source: location.displayName, offset: 6,
-                    message: "class-file version \(parsed.majorVersion).\(parsed.minorVersion) is unsupported; Java 1.1 (45) to 27 (71) only")
-            }
+            let parsed = try lock.withLock { prepared.removeValue(forKey: name) } ?? parse(location)
             lock.withLock {
                 if cache[name] == nil {
                     cache[name] = parsed
@@ -117,6 +113,37 @@ public final class LazyClassCatalog: @unchecked Sendable {
                 if failures[name] == nil { failures[name] = failure }
             }
             throw error
+        }
+    }
+
+    private func parse(_ location: ClassLocation) throws -> ClassFile {
+        let data = try lock.withLock { try reader.read(location) }
+        let parsed = withoutDeadBranches(try ClassFile.parse(data, source: location.displayName))
+        if parsed.minorVersion == 65535 || !acceptedMajorVersions.contains(parsed.majorVersion) {
+            throw ClassFileError(
+                source: location.displayName, offset: 6,
+                message: "class-file version \(parsed.majorVersion).\(parsed.minorVersion) is unsupported; Java 1.1 (45) to 27 (71) only")
+        }
+        return parsed
+    }
+
+    /// Parse classes that are going to be asked for, by `jobs` threads. It
+    /// changes nothing that `load` answers: a class counts as loaded when it
+    /// is asked for, and one that cannot be read fails then.
+    func prepare(_ names: [String], jobs: Int) {
+        let wanted = lock.withLock {
+            names.compactMap { name -> (String, ClassLocation)? in
+                guard cache[name] == nil, prepared[name] == nil, failures[name] == nil,
+                    let location = index.locations[name]
+                else { return nil }
+                return (name, location)
+            }
+        }
+        let parsed = (try? parallelMap(items: wanted, width: jobs) { name, location in
+            (name, try? self.parse(location))
+        }) ?? []
+        lock.withLock {
+            for case (let name, let file?) in parsed where cache[name] == nil { prepared[name] = file }
         }
     }
 

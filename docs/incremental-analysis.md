@@ -168,6 +168,19 @@ on 18 cores: build 8.43 to 8.02 s, reachability 3.68 to 3.30 s, peak memory and
 CPU time unchanged. The facts are checked on one thread, in the order of the
 search, because the answer depends on what is loaded.
 
+## Loading classes ahead
+
+A build that has an earlier result knows which classes the same search loaded.
+With more than one job they are parsed by all jobs before the search asks for
+them (`prepare`). `load` takes them from a side table, so load order, failures
+and classpath precedence are as without. Entries of jars are still read and
+inflated one at a time: `JarReader` is not safe for threads, and one reader for
+each job would extract every nested jar once for each.
+
+A reusing Boot build: class loading 0.58 to 0.28 s and the build 5.89 to
+5.65 s, with no more memory. Most of the gain is there with four to six jobs.
+A first build has no list and loads as before.
+
 ## Deferred: reverse dependency invalidation of the module index
 
 The module index still answers every recorded fact on each build. Keeping a

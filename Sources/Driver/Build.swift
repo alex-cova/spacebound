@@ -967,6 +967,18 @@ private func compileExecutable(
             }.first
         }
     }
+    if let reachSnapshot, jobs > 1 {
+        let inputCatalog = universe.lazyCatalog
+        let libraryClassNames = universe.libNames
+        reachSnapshot.prepare = { names in
+            // As `loadClass` looks for them.
+            let names = names.filter { !libraryClassNames.contains($0) }
+            classLoads.measure {
+                inputCatalog?.prepare(names, jobs: jobs)
+                jdkCatalog?.prepare(names.filter { inputCatalog?.contains(binary: $0) != true }, jobs: jobs)
+            }
+        }
+    }
     var expressions = ExpressionNames()
     var reachabilityPasses = 0
     var openTexts: OpenTexts = []
