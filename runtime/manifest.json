@@ -29,6 +29,7 @@
     { "source": "lang/charsets.c" },
     { "source": "lang/uri.c" },
     { "source": "strings/builders.c" },
-    { "source": "strings/unicode.c" }
+    { "source": "strings/unicode.c" },
+    { "source": "lang/arrays.c" }
   ]
 }

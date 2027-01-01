@@ -94,7 +94,7 @@ static field_value_t value_unboxed(void *object) {
 static field_value_t value_read(const void *place, char kind, int is_volatile) {
     int64_t bits;
     int order = is_volatile ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
-    switch (primitive_width(kind)) {
+    switch (sb_primitive_width(kind)) {
     case 1: bits = __atomic_load_n((const int8_t *)place, order); break;
     case 2:
         bits = kind == 'C' ? (int64_t)__atomic_load_n((const uint16_t *)place, order)
@@ -108,7 +108,7 @@ static field_value_t value_read(const void *place, char kind, int is_volatile) {
 
 static void value_write(void *place, field_value_t value, int is_volatile) {
     int order = is_volatile ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
-    switch (primitive_width(value.kind)) {
+    switch (sb_primitive_width(value.kind)) {
     case 1: __atomic_store_n((int8_t *)place, (int8_t)value.bits, order); break;
     case 2: __atomic_store_n((int16_t *)place, (int16_t)value.bits, order); break;
     case 4: __atomic_store_n((int32_t *)place, (int32_t)value.bits, order); break;
@@ -131,7 +131,7 @@ static const char *primitive_name(char kind) {
 
 // Class.getName of a descriptor.
 static void descriptor_name(const char *descriptor, char *into, size_t size) {
-    if (primitive_width(descriptor[0])) {
+    if (sb_primitive_width(descriptor[0])) {
         snprintf(into, size, "%s", primitive_name(descriptor[0]));
         return;
     }
@@ -311,7 +311,7 @@ void *spacebound_reflect_field_get(void *field, void *object) {
         return NULL;
     }
     char kind = f->descriptor[0];
-    if (primitive_width(kind)) {
+    if (sb_primitive_width(kind)) {
         return value_boxed(value_read(place, kind, field_is_volatile(f)));
     }
     return __atomic_load_n((void **)place, __ATOMIC_SEQ_CST);
@@ -323,7 +323,7 @@ static int64_t field_get_as(void *field, void *object, char wanted) {
         return 0;
     }
     char kind = f->descriptor[0];
-    if (!primitive_width(kind) || !value_widens(kind, wanted)) {
+    if (!sb_primitive_width(kind) || !value_widens(kind, wanted)) {
         char type[512], owner[512], message[1700];
         descriptor_name(f->descriptor, type, sizeof(type));
         dotted_name(f->declaring, owner, sizeof(owner));
@@ -346,7 +346,7 @@ static int field_is_read_only(const spacebound_field_obj_t *f) {
 void spacebound_reflect_field_set(void *field, void *object, void *value) {
     spacebound_field_obj_t *f = field_allowed(field, object);
     // The JDK words it so for a value that it takes out of its box.
-    void *place = f ? field_place(f, object, "set", primitive_width(f->descriptor[0]) ? "to" : "on") : NULL;
+    void *place = f ? field_place(f, object, "set", sb_primitive_width(f->descriptor[0]) ? "to" : "on") : NULL;
     if (!place) {
         return;
     }
@@ -355,7 +355,7 @@ void spacebound_reflect_field_set(void *field, void *object, void *value) {
         return;
     }
     char kind = f->descriptor[0];
-    if (primitive_width(kind)) {
+    if (sb_primitive_width(kind)) {
         field_value_t given = value_unboxed(value);
         if (!given.kind || !value_widens(given.kind, kind)) {
             field_refused_object("java/lang/IllegalArgumentException", f, value);
@@ -378,7 +378,7 @@ static void field_set_as(void *field, void *object, field_value_t value) {
         return;
     }
     char kind = f->descriptor[0];
-    if (!primitive_width(kind) || !value_widens(value.kind, kind)) {
+    if (!sb_primitive_width(kind) || !value_widens(value.kind, kind)) {
         field_refused_value("java/lang/IllegalArgumentException", f, value);
         return;
     }

@@ -287,7 +287,7 @@ unsigned char *spacebound_library_text(void *string, int64_t *length) {
 
 // The numbers of an array, or NULL for null. The length is in bytes.
 unsigned char *spacebound_library_numbers(void *array, char kind, int64_t *length) {
-    size_t width = (size_t)primitive_width(kind);
+    size_t width = (size_t)sb_primitive_width(kind);
     return array ? library_copy(ARRAY_DATA(array), (size_t)((array_header_t *)array)->length * width, length) : NULL;
 }
 
@@ -311,7 +311,7 @@ void *spacebound_library_number_array(const void *numbers, char kind, int64_t le
     }
     void *array = spacebound_new_primitive_array(kind, (int)length);
     if (length > 0 && array) {
-        memcpy(ARRAY_DATA(array), numbers, (size_t)length * (size_t)primitive_width(kind));
+        memcpy(ARRAY_DATA(array), numbers, (size_t)length * (size_t)sb_primitive_width(kind));
     }
     return array;
 }

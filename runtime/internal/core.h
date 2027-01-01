@@ -99,6 +99,26 @@ void *sb_cached_box_slot(_Atomic(void *) *slot, spacebound_class_t *meta, int64_
 
 int sb_unit_is_java_whitespace(int u);
 
+void **sb_alloc_refs(size_t count);
+
+int32_t sb_array_int(const void *array, int code, int index);
+
+int sb_array_is_object_array(void *array);
+
+int sb_array_is_primitive_array(void *array);
+
+void sb_array_set_int(void *array, int code, int index, int32_t value);
+
+int sb_arrays_deep_equals0(void *e1, void *e2);
+
+int sb_arrays_recursion_ok(void);
+
+int sb_natural_compare(void *left, void *right, const char *who);
+
+int sb_primitive_width(int code);
+
+void sb_throw_negative_array_size(int length);
+
 #pragma GCC visibility pop
 
 #endif
