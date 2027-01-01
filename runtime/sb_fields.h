@@ -178,7 +178,7 @@ static void field_refused_value(const char *exception, spacebound_field_obj_t *f
         void *string = value.kind == 'C' ? spacebound_default_tostring(value_boxed(value))
                                          : spacebound_virtual_tostring(value_boxed(value));
         int length = 0;
-        const char *bytes = string ? string_bytes(string, &length) : "";
+        const char *bytes = string ? sb_string_bytes(string, &length) : "";
         snprintf(end, left, "%.*s", length, bytes);
     }
     field_refused(exception, f, "set", "to", text);
@@ -189,7 +189,7 @@ static void module_text(spacebound_class_t *cls, const char *before, const char 
     module_t *module = cls ? spacebound_class_get_module(cls) : NULL;
     void *text = module && module->name ? spacebound_module_to_string(module) : NULL;
     int length = 0;
-    const char *bytes = text ? string_bytes(text, &length) : "";
+    const char *bytes = text ? sb_string_bytes(text, &length) : "";
     snprintf(into, size, "%s%.*s%s", text ? before : "", length, bytes, text ? after : "");
 }
 
@@ -218,7 +218,7 @@ static void member_refused(spacebound_class_t *declaring, int32_t modifiers) {
         int lengths[3] = {0, 0, 0};
         const char *parts[3];
         for (int i = 0; i < 3; i++) {
-            parts[i] = texts[i] ? string_bytes(texts[i], &lengths[i]) : "";
+            parts[i] = texts[i] ? sb_string_bytes(texts[i], &lengths[i]) : "";
         }
         snprintf(message, sizeof(message), "class %s%s cannot access %s %s%s because %.*s does not export %.*s to %.*s",
             caller, from, kind, owner, in, lengths[0], parts[0], lengths[1], parts[1], lengths[2], parts[2]);

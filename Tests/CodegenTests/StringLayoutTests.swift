@@ -7,10 +7,11 @@ import Testing
 /// runtime's string_t must have them there (its static asserts name them).
 @Suite("String layout")
 struct StringLayoutTests {
+    // The offsets are asserted in the unit, the codings in its header.
     private func header() throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        return try ["runtime/sb_string.h", "runtime/internal/strings.h"]
+        return try ["runtime/strings/strings.c", "runtime/internal/strings.h"]
             .map { try String(contentsOf: root.appendingPathComponent($0), encoding: .utf8) }
             .joined()
     }

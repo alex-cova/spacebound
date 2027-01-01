@@ -1,5 +1,5 @@
 /// Where compiled code finds the parts of a String: the `string_t` of
-/// runtime/sb_string.h, whose static asserts name the same offsets
+/// runtime/strings/strings.c, whose static asserts name the same offsets
 /// (CodegenTests checks that they agree).
 enum StringLayout {
     /// `int32_t length_`: the Java length in UTF-16 units.

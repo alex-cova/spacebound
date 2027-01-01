@@ -2,6 +2,10 @@
 // Only this file touches the fields of string_t; everything else goes
 // through string_length, string_unit_at, string_copy_units, string_utf8,
 // string_utf8_length and the producers, which all end with string_done.
+
+#include "internal/common.h"
+#include "internal/strings.h"
+
 #ifndef SB_STRING_H
 #define SB_STRING_H
 
@@ -15,14 +19,14 @@
 // Compiled code reads `length_` and `coder_` and the units at fixed offsets
 // (Codegen.swift, StringLayout); keep them where they are.
 #include "internal/strings.h"
+#include "internal/core.h"
 
 _Static_assert(offsetof(string_t, length_) == 8, "compiled code reads the length here");
 _Static_assert(offsetof(string_t, coder_) == 12, "compiled code reads the coder here");
 _Static_assert(offsetof(string_t, value_) == 20, "compiled code reads the units here");
 
-static inline string_t *string_done(string_t *s);
 
-static int utf8_seq_len(unsigned char b) {
+int sb_utf8_seq_len(unsigned char b) {
     if ((b & 0x80) == 0) {
         return 1;
     }
@@ -39,12 +43,12 @@ static int utf8_seq_len(unsigned char b) {
 }
 
 // Length of the sequence at p, clamped so a truncated tail counts bytewise.
-static int seq_len_at(const char *p, int remaining) {
-    int n = utf8_seq_len((unsigned char)p[0]);
+int sb_seq_len_at(const char *p, int remaining) {
+    int n = sb_utf8_seq_len((unsigned char)p[0]);
     return n > remaining ? 1 : n;
 }
 
-static uint32_t decode_seq(const char *s, int n) {
+uint32_t sb_decode_seq(const char *s, int n) {
     const unsigned char *p = (const unsigned char *)s;
     switch (n) {
     case 2:
@@ -60,7 +64,7 @@ static uint32_t decode_seq(const char *s, int n) {
 }
 
 // Encode a code point (surrogates included) as 1-4 bytes.
-static int encode_code_point(uint32_t cp, char *out) {
+int sb_encode_code_point(uint32_t cp, char *out) {
     if (cp < 0x80) {
         out[0] = (char)cp;
         return 1;
@@ -83,7 +87,7 @@ static int encode_code_point(uint32_t cp, char *out) {
     return 4;
 }
 
-static int is_ascii(const char *p, int n) {
+int sb_is_ascii(const char *p, int n) {
     uint64_t seen = 0;
     int i = 0;
     for (; i + 8 <= n; i += 8) {
@@ -108,7 +112,7 @@ static int units_encode(const uint16_t *units, int n, char *out) {
             cp = 0x10000 + ((cp - 0xD800) << 10) + (units[i + 1] - 0xDC00);
             i++;
         }
-        int k = encode_code_point(cp, out ? out + len : tmp);
+        int k = sb_encode_code_point(cp, out ? out + len : tmp);
         len += k;
     }
     return len;
@@ -119,7 +123,7 @@ static int units_encode(const uint16_t *units, int n, char *out) {
 // its place, so what a thread remembers about one counts only until the next.
 static uint64_t text_collections;
 
-static void forget_text_places(void) {
+void sb_forget_text_places(void) {
     text_collections++;
 }
 
@@ -127,38 +131,15 @@ static void forget_text_places(void) {
 // Reading.
 // ---------------------------------------------------------------------------
 
-static inline int string_length(const string_t *s) {
-    return s->length_;
-}
 
-static inline int string_is_empty(const string_t *s) {
-    return s->length_ == 0;
-}
 
-static inline int string_is_latin1(const string_t *s) {
-    return s->coder_ == STRING_LATIN1;
-}
 
-// Every unit is below 0x80, so the units are also the UTF-8 bytes.
-static inline int string_is_ascii(const string_t *s) {
-    return s->coder_ == STRING_LATIN1 && s->ascii_ == STRING_ASCII_YES;
-}
 
-static inline const uint8_t *string_latin1(const string_t *s) {
-    return (const uint8_t *)s->value_;
-}
 
-static inline const uint16_t *string_utf16(const string_t *s) {
-    return (const uint16_t *)(const void *)s->value_;
-}
 
-// UTF-16 unit `index`, which the String has.
-static inline int string_unit_at(const string_t *s, int index) {
-    return s->coder_ == STRING_LATIN1 ? string_latin1(s)[index] : string_utf16(s)[index];
-}
 
 // Copies units `from` to `from + n` to `out`.
-static void string_get_units(const string_t *s, int from, int n, uint16_t *out) {
+void sb_string_get_units(const string_t *s, int from, int n, uint16_t *out) {
     if (s->coder_ == STRING_UTF16) {
         memcpy(out, string_utf16(s) + from, (size_t)n * sizeof(uint16_t));
         return;
@@ -170,14 +151,14 @@ static void string_get_units(const string_t *s, int from, int n, uint16_t *out) 
 }
 
 // The UTF-16 units in a malloc'd array (free it); *count gets the length.
-static uint16_t *string_copy_units(const string_t *s, int *count) {
+uint16_t *sb_string_copy_units(const string_t *s, int *count) {
     int n = s->length_;
     uint16_t *units = malloc(sizeof(uint16_t) * (size_t)(n > 0 ? n : 1));
     if (!units) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    string_get_units(s, 0, n, units);
+    sb_string_get_units(s, 0, n, units);
     *count = n;
     return units;
 }
@@ -232,7 +213,7 @@ static _Thread_local string_utf8_view_t string_utf8_views[STRING_UTF8_VIEWS];
 static _Thread_local unsigned string_utf8_view_next;
 
 // A thread that ends forgets its conversions.
-static void free_text_indexes(void) {
+void sb_free_text_indexes(void) {
     memset(string_utf8_views, 0, sizeof(string_utf8_views));
 }
 
@@ -253,7 +234,7 @@ const char *sb_string_utf8(const string_t *s) {
         }
     }
     int len = sb_string_utf8_length(s);
-    char *text = alloc_atomic((int64_t)len + 1);
+    char *text = sb_alloc_atomic((int64_t)len + 1);
     string_encode_utf8(s, text);
     text[len] = '\0';
     string_utf8_view_t *v = &string_utf8_views[string_utf8_view_next++ % STRING_UTF8_VIEWS];
@@ -261,7 +242,7 @@ const char *sb_string_utf8(const string_t *s) {
     return text;
 }
 
-static const char *string_bytes(void *string, int *length) {
+const char *sb_string_bytes(void *string, int *length) {
     *length = sb_string_utf8_length(string);
     return sb_string_utf8(string);
 }
@@ -270,12 +251,12 @@ static const char *string_bytes(void *string, int *length) {
 // utf8_decode_units does: a 4-byte sequence of U+10000-U+10FFFF is a pair,
 // any other sequence one unit (U+FFFD above U+FFFF), and a byte that starts
 // no sequence one unit of its own value.
-static int utf8_measure(const char *p, int n, uint32_t *widest) {
+int sb_utf8_measure(const char *p, int n, uint32_t *widest) {
     uint32_t wide = 0;
     int units = 0;
     for (int i = 0; i < n;) {
-        int k = seq_len_at(p + i, n - i);
-        uint32_t cp = decode_seq(p + i, k);
+        int k = sb_seq_len_at(p + i, n - i);
+        uint32_t cp = sb_decode_seq(p + i, k);
         if (k == 4 && cp >= 0x10000 && cp <= 0x10FFFF) {
             units += 2;
             wide = 0xFFFF;
@@ -291,10 +272,10 @@ static int utf8_measure(const char *p, int n, uint32_t *widest) {
 }
 
 // Decodes `n` bytes of generalized UTF-8 into units.
-static void utf8_decode_units(const char *p, int n, uint16_t *out) {
+void sb_utf8_decode_units(const char *p, int n, uint16_t *out) {
     for (int i = 0; i < n;) {
-        int k = seq_len_at(p + i, n - i);
-        uint32_t cp = decode_seq(p + i, k);
+        int k = sb_seq_len_at(p + i, n - i);
+        uint32_t cp = sb_decode_seq(p + i, k);
         if (k == 4 && cp >= 0x10000 && cp <= 0x10FFFF) {
             *out++ = (uint16_t)(0xD800 + ((cp - 0x10000) >> 10));
             *out++ = (uint16_t)(0xDC00 + ((cp - 0x10000) & 0x3FF));
@@ -307,15 +288,15 @@ static void utf8_decode_units(const char *p, int n, uint16_t *out) {
 
 // The text equals these `n` bytes of generalized UTF-8. Never allocates, so
 // it may run under locks.
-static int string_equals_utf8(const string_t *s, const char *p, size_t n) {
+int sb_string_equals_utf8(const string_t *s, const char *p, size_t n) {
     if (string_is_ascii(s)) {
         return (size_t)s->length_ == n && memcmp(s->value_, p, n) == 0;
     }
     int len = (int)n;
     int at = 0;
     for (int i = 0; i < len;) {
-        int k = seq_len_at(p + i, len - i);
-        uint32_t cp = decode_seq(p + i, k);
+        int k = sb_seq_len_at(p + i, len - i);
+        uint32_t cp = sb_decode_seq(p + i, k);
         if (k == 4 && cp >= 0x10000 && cp <= 0x10FFFF) {
             if (at + 2 > s->length_ || string_unit_at(s, at) != (int)(0xD800 + ((cp - 0x10000) >> 10))
                 || string_unit_at(s, at + 1) != (int)(0xDC00 + ((cp - 0x10000) & 0x3FF))) {
@@ -333,19 +314,11 @@ static int string_equals_utf8(const string_t *s, const char *p, size_t n) {
     return at == s->length_;
 }
 
-static inline int string_equals_cstr(const string_t *s, const char *c) {
-    return string_equals_utf8(s, c, strlen(c));
-}
 
-// Same text; both are canonical.
-static inline int string_same_text(const string_t *a, const string_t *b) {
-    return a->length_ == b->length_ && a->coder_ == b->coder_
-        && memcmp(a->value_, b->value_, (size_t)a->length_ << a->coder_) == 0;
-}
 
 // Units `at` to `at + n` of `s` are units `from` to `from + n` of `p`; both
 // ranges are in bounds.
-static int string_region_equals(const string_t *s, int at, const string_t *p, int from, int n) {
+int sb_string_region_equals(const string_t *s, int at, const string_t *p, int from, int n) {
     if (s->coder_ == p->coder_) {
         size_t shift = s->coder_;
         return memcmp(s->value_ + ((size_t)at << shift), p->value_ + ((size_t)from << shift), (size_t)n << shift) == 0;
@@ -358,12 +331,9 @@ static int string_region_equals(const string_t *s, int at, const string_t *p, in
     return 1;
 }
 
-static inline int32_t string_known_hash(const string_t *s) {
-    return atomic_load_explicit(&s->hash_, memory_order_relaxed);
-}
 
 // Java's String.hashCode, kept in the String.
-static int32_t string_hash_code(string_t *s) {
+int32_t sb_string_hash_code(string_t *s) {
     int32_t known = atomic_load_explicit(&s->hash_, memory_order_relaxed);
     if (known) {
         return known;
@@ -386,11 +356,11 @@ static int32_t string_hash_code(string_t *s) {
 }
 
 // Java's hash code of the text of `n` bytes of generalized UTF-8.
-static int32_t utf8_hash_code(const char *p, int n) {
+int32_t sb_utf8_hash_code(const char *p, int n) {
     uint32_t h = 0;
     for (int i = 0; i < n;) {
-        int k = seq_len_at(p + i, n - i);
-        uint32_t cp = decode_seq(p + i, k);
+        int k = sb_seq_len_at(p + i, n - i);
+        uint32_t cp = sb_decode_seq(p + i, k);
         if (k == 4 && cp >= 0x10000 && cp <= 0x10FFFF) {
             h = 31 * h + (0xD800 + ((cp - 0x10000) >> 10));
             h = 31 * h + (0xDC00 + ((cp - 0x10000) & 0x3FF));
@@ -409,11 +379,6 @@ static int32_t utf8_hash_code(const char *p, int n) {
 // over with string_done, which makes the form canonical.
 // ---------------------------------------------------------------------------
 
-static inline size_t string_size(int n, int coder) {
-    // The units start at offset 20; sizeof(string_t) would add the 4 bytes
-    // of padding after them that its 8-byte alignment asks for.
-    return offsetof(string_t, value_) + ((size_t)n + 1) * (coder == STRING_UTF16 ? 2 : 1);
-}
 
 // A String of `n` units still to be written, in zeroed memory of
 // string_size(n, coder) bytes.
@@ -427,33 +392,23 @@ static string_t *string_header(void *memory, int n, int coder) {
     return s;
 }
 
-static string_t *string_alloc_latin1(int n) {
-    return string_header(alloc_atomic((int64_t)string_size(n, STRING_LATIN1)), n, STRING_LATIN1);
+string_t *sb_string_alloc_latin1(int n) {
+    return string_header(sb_alloc_atomic((int64_t)string_size(n, STRING_LATIN1)), n, STRING_LATIN1);
 }
 
 static string_t *string_alloc_utf16(int n) {
-    return string_header(alloc_atomic((int64_t)string_size(n, STRING_UTF16)), n, STRING_UTF16);
+    return string_header(sb_alloc_atomic((int64_t)string_size(n, STRING_UTF16)), n, STRING_UTF16);
 }
 
-static string_t *string_alloc_coder(int n, int coder) {
-    return coder == STRING_UTF16 ? string_alloc_utf16(n) : string_alloc_latin1(n);
+string_t *sb_string_alloc_coder(int n, int coder) {
+    return coder == STRING_UTF16 ? string_alloc_utf16(n) : sb_string_alloc_latin1(n);
 }
 
-static inline uint8_t *string_latin1_buffer(string_t *s) {
-    return (uint8_t *)s->value_;
-}
 
-static inline uint16_t *string_utf16_buffer(string_t *s) {
-    return (uint16_t *)(void *)s->value_;
-}
 
-// A producer that knows its Latin-1 text is ASCII (or not) can say so.
-static inline void string_set_ascii(string_t *s, int ascii) {
-    s->ascii_ = ascii ? STRING_ASCII_YES : STRING_ASCII_NO;
-}
 
 // Widest of `n` units.
-static uint16_t units_widest(const uint16_t *units, int n) {
+uint16_t sb_units_widest(const uint16_t *units, int n) {
     uint16_t wide = 0;
     for (int i = 0; i < n; i++) {
         wide |= units[i];
@@ -461,49 +416,17 @@ static uint16_t units_widest(const uint16_t *units, int n) {
     return wide;
 }
 
-// The one place where a String that the runtime made is complete and can be
-// handed to compiled code or other threads. Producers call it through
-// string_done, or directly when the String is canonical already. The release
-// fence orders the header and unit stores before the store that publishes
-// the String (RT-006); a producer must not call sb_publish itself.
-static inline string_t *string_finish(string_t *s) {
-    sb_publish();
-    return s;
-}
 
-// Makes a new String canonical, then string_finish.
-static inline string_t *string_done(string_t *s) {
-    int n = s->length_;
-    if (s->coder_ == STRING_UTF16) {
-        const uint16_t *units = string_utf16(s);
-        if (units_widest(units, n) <= 0xFF) {
-            // Units of at most 8 bits: Latin-1, in place. Byte i is written
-            // after unit i, the last that it overlaps, was read.
-            uint8_t *bytes = (uint8_t *)s->value_;
-            for (int i = 0; i < n; i++) {
-                bytes[i] = (uint8_t)units[i];
-            }
-            bytes[n] = 0;
-            bytes[n + 1] = 0;
-            s->coder_ = STRING_LATIN1;
-            s->ascii_ = STRING_ASCII_UNKNOWN;
-        }
-    }
-    if (s->ascii_ == STRING_ASCII_UNKNOWN) {
-        s->ascii_ = is_ascii(s->value_, n) ? STRING_ASCII_YES : STRING_ASCII_NO;
-    }
-    return string_finish(s);
-}
 
-static string_t *string_from_latin1(const uint8_t *bytes, int n) {
-    string_t *s = string_alloc_latin1(n);
+string_t *sb_string_from_latin1(const uint8_t *bytes, int n) {
+    string_t *s = sb_string_alloc_latin1(n);
     memcpy(s->value_, bytes, (size_t)n);
     return string_done(s);
 }
 
-static string_t *string_from_units(const uint16_t *units, int n) {
-    if (units_widest(units, n) <= 0xFF) {
-        string_t *s = string_alloc_latin1(n);
+string_t *sb_string_from_units(const uint16_t *units, int n) {
+    if (sb_units_widest(units, n) <= 0xFF) {
+        string_t *s = sb_string_alloc_latin1(n);
         uint8_t *to = string_latin1_buffer(s);
         for (int i = 0; i < n; i++) {
             to[i] = (uint8_t)units[i];
@@ -517,63 +440,63 @@ static string_t *string_from_units(const uint16_t *units, int n) {
 
 // The String of `len` bytes of generalized UTF-8, in zeroed memory from
 // `allocate` (heap or malloc).
-static string_t *string_decode_with(void *(*allocate)(size_t), const char *utf8, int len) {
-    if (is_ascii(utf8, len)) {
+string_t *sb_string_decode_with(void *(*allocate)(size_t), const char *utf8, int len) {
+    if (sb_is_ascii(utf8, len)) {
         string_t *s = string_header(allocate(string_size(len, STRING_LATIN1)), len, STRING_LATIN1);
         memcpy(s->value_, utf8, (size_t)len);
         string_set_ascii(s, 1);
         return string_done(s);
     }
     uint32_t widest = 0;
-    int n = utf8_measure(utf8, len, &widest);
+    int n = sb_utf8_measure(utf8, len, &widest);
     if (widest <= 0xFF) {
         string_t *s = string_header(allocate(string_size(n, STRING_LATIN1)), n, STRING_LATIN1);
         uint8_t *to = string_latin1_buffer(s);
         for (int i = 0; i < len;) {
-            int k = seq_len_at(utf8 + i, len - i);
-            *to++ = (uint8_t)decode_seq(utf8 + i, k);
+            int k = sb_seq_len_at(utf8 + i, len - i);
+            *to++ = (uint8_t)sb_decode_seq(utf8 + i, k);
             i += k;
         }
         string_set_ascii(s, 0);
         return string_done(s);
     }
     string_t *s = string_header(allocate(string_size(n, STRING_UTF16)), n, STRING_UTF16);
-    utf8_decode_units(utf8, len, string_utf16_buffer(s));
+    sb_utf8_decode_units(utf8, len, string_utf16_buffer(s));
     return string_done(s);
 }
 
 static void *string_heap_memory(size_t size) {
-    return alloc_atomic((int64_t)size);
+    return sb_alloc_atomic((int64_t)size);
 }
 
 // A new String of `len` bytes of generalized UTF-8.
-static string_t *string_from_utf8(const char *utf8, int len) {
-    return string_decode_with(string_heap_memory, utf8, len);
+string_t *sb_string_from_utf8(const char *utf8, int len) {
+    return sb_string_decode_with(string_heap_memory, utf8, len);
 }
 
 // A new String with the text of `s`.
-static string_t *string_copy(const string_t *s) {
-    string_t *copy = string_alloc_coder(s->length_, s->coder_);
+string_t *sb_string_copy(const string_t *s) {
+    string_t *copy = sb_string_alloc_coder(s->length_, s->coder_);
     memcpy(copy->value_, s->value_, (size_t)s->length_ << s->coder_);
     copy->ascii_ = s->ascii_;
     return string_done(copy);
 }
 
 // Units `begin` to `end` of `s` as a new String.
-static string_t *string_slice(const string_t *s, int begin, int end) {
+string_t *sb_string_slice(const string_t *s, int begin, int end) {
     int n = end - begin;
     if (s->coder_ == STRING_LATIN1) {
-        string_t *part = string_alloc_latin1(n);
+        string_t *part = sb_string_alloc_latin1(n);
         memcpy(part->value_, string_latin1(s) + begin, (size_t)n);
         if (s->ascii_ == STRING_ASCII_YES) {
             string_set_ascii(part, 1);
         }
         return string_done(part);
     }
-    return string_from_units(string_utf16(s) + begin, n);
+    return sb_string_from_units(string_utf16(s) + begin, n);
 }
 
-static void throw_string_index(int index, int length) {
+void sb_throw_string_index(int index, int length) {
     char buf[96];
     snprintf(buf, sizeof(buf), "Index %d out of bounds for length %d", index, length);
     spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", buf);

@@ -24,6 +24,11 @@
     { "source": "net/sockets.c" },
     { "source": "io/channels.c" },
     { "source": "system/keychain.c" },
-    { "source": "lang/math.c" }
+    { "source": "lang/math.c" },
+    { "source": "strings/strings.c" },
+    { "source": "lang/charsets.c" },
+    { "source": "lang/uri.c" },
+    { "source": "strings/builders.c" },
+    { "source": "strings/unicode.c" }
   ]
 }

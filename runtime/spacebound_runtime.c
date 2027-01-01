@@ -77,56 +77,11 @@ static int spacebound_random_fill(void *data, size_t length) {
 #include "internal/inflate.h"
 #include "internal/image.h"
 #include "internal/io.h"
-#include "sb_jdk21_char.h"
-#include "sb_jdk21_case.h"
-#include "sb_jdk21_word.h"
-#include "sb_jdk21_casepred.h"
+#include "internal/strings.h"
+#include "internal/builders.h"
+#include "internal/unicode.h"
 #include "sb_jdk21_locales.h"
 
-// The tables above are JDK 21's. A newer JDK has a newer Unicode.
-typedef struct {
-    int first, last, value;
-} sb_delta_t;
-
-typedef struct {
-    const sb_delta_t *ranges;
-    int count;
-} sb_deltas_t;
-
-typedef struct {
-    sb_deltas_t type, upper, lower, title, is_upper, is_lower, id_start, id_part, combining;
-} sb_unicode_t;
-
-#include "sb_unicode_newer.h"
-
-// What differs for the JDK of the program, or NULL for JDK 21's Unicode.
-static const sb_unicode_t *unicode_newer;
-
-static const sb_delta_t *unicode_delta(const sb_deltas_t *deltas, int ch) {
-    int low = 0;
-    int high = deltas->count - 1;
-    while (low <= high) {
-        int middle = (low + high) / 2;
-        const sb_delta_t *range = &deltas->ranges[middle];
-        if (ch < range->first) {
-            high = middle - 1;
-        } else if (ch > range->last) {
-            low = middle + 1;
-        } else {
-            return range;
-        }
-    }
-    return NULL;
-}
-
-// Returns `value` of the newer JDK for `ch`, if it differs.
-#define SB_NEWER(property, ch, value) \
-    do { \
-        const sb_delta_t *delta = unicode_newer ? unicode_delta(&unicode_newer->property, ch) : NULL; \
-        if (delta) { \
-            return value; \
-        } \
-    } while (0)
 #include "sb_gc.h"
 
 // Exception and shadow-stack state is per-thread: workers run Java code
@@ -1037,14 +992,6 @@ int spacebound_is_subclass(const char *child, const char *parent) {
 
 static _Thread_local int spacebound_raising_oom = 0;
 
-// Orders the stores that made an object (header, length, contents) before
-// the store that publishes it, as a constructor's fence does in compiled code
-// (JLS 17.5, RT-006). Call it once a runtime producer has finished an object
-// that it hands to compiled code. `dmb ish` on arm64; free on x86-64.
-static inline void sb_publish(void) {
-    atomic_thread_fence(memory_order_release);
-}
-
 // Throws OutOfMemoryError when the collector found no memory for the
 // allocation, below SPACEBOUND_MAX_HEAP or at all. The memory it returns is
 // valid, and compiled code checks for the exception right after the
@@ -1083,7 +1030,7 @@ void *spacebound_alloc(int64_t size) {
 }
 
 // For values without references: strings and primitive arrays.
-static void *alloc_atomic(int64_t size) {
+void *sb_alloc_atomic(int64_t size) {
     return alloc_kind(size, SB_GC_ATOMIC);
 }
 
@@ -1955,11 +1902,10 @@ typedef struct clinit_failure {
 static _Atomic(clinit_failure_t *) clinit_failures = NULL;
 
 static const char *current_thread_name(void);
-static const char *string_bytes(void *string, int *length);
 
 static void record_clinit_failure(const char *class_name) {
     int length = 0;
-    const char *message = pending_message ? string_bytes(pending_message, &length) : NULL;
+    const char *message = pending_message ? sb_string_bytes(pending_message, &length) : NULL;
     const char *thread = current_thread_name();
     clinit_failure_t *failure = malloc(sizeof(clinit_failure_t));
     size_t size = strlen(pending_class) + (size_t)length + strlen(thread) + 40;
@@ -2180,7 +2126,6 @@ static void write_trace_indent(FILE *out, int indent) {
     }
 }
 
-#include "sb_string.h"
 
 static const char *throwable_class_name(void *obj, const char *fallback) {
     if (obj) {
@@ -3966,7 +3911,7 @@ static uint32_t intern_spread(int32_t code) {
 }
 
 static uint32_t intern_hash(const char *p, int len) {
-    return intern_spread(utf8_hash_code(p, len));
+    return intern_spread(sb_utf8_hash_code(p, len));
 }
 
 static void *intern_memory(size_t count, size_t size) {
@@ -3987,7 +3932,7 @@ static string_t *intern_find_in(const intern_table_t *table, const char *p, int 
         return NULL;
     }
     for (intern_t *e = table->buckets[hash & (table->size - 1)]; e; e = e->next) {
-        if (e->hash == hash && string_equals_utf8(e->s, p, (size_t)len)) {
+        if (e->hash == hash && sb_string_equals_utf8(e->s, p, (size_t)len)) {
             return e->s;
         }
     }
@@ -4074,7 +4019,7 @@ void *spacebound_literal(void **slot, const char *utf8, int len) {
             }
             kept_strings[kept_count++] = s;
         } else {
-            s = string_decode_with(intern_calloc, utf8, len);
+            s = sb_string_decode_with(intern_calloc, utf8, len);
         }
         intern_add(&literals, s, hash);
     }
@@ -4092,44 +4037,21 @@ void *spacebound_new_string(const char *utf8, int len) {
     if (found) {
         return found;
     }
-    return intern_insert(string_from_utf8(utf8, len), hash);
+    return intern_insert(sb_string_from_utf8(utf8, len), hash);
 }
 
 // A new String of its own, as the JVM makes for a text that it computes.
 void *sb_new_text(const char *utf8, int len) {
-    return string_from_utf8(utf8, len);
+    return sb_string_from_utf8(utf8, len);
 }
 
 void *sb_string_of(const char *cstr) {
     return spacebound_new_string(cstr, (int)strlen(cstr));
 }
 
-// Copies `n` bytes that don't overlap. Most texts are a few bytes, where a call
-// of memcpy takes longer than the copy.
-static inline void copy_text(char *to, const char *from, size_t n) {
-    if (n > 16) {
-        memcpy(to, from, n);
-    } else if (n >= 8) {
-        uint64_t first, last;
-        memcpy(&first, from, 8);
-        memcpy(&last, from + n - 8, 8);
-        memcpy(to, &first, 8);
-        memcpy(to + n - 8, &last, 8);
-    } else if (n >= 4) {
-        uint32_t first, last;
-        memcpy(&first, from, 4);
-        memcpy(&last, from + n - 4, 4);
-        memcpy(to, &first, 4);
-        memcpy(to + n - 4, &last, 4);
-    } else if (n > 0) {
-        to[0] = from[0];
-        to[n / 2] = from[n / 2];
-        to[n - 1] = from[n - 1];
-    }
-}
 
 // Writes a number in decimal, without a zero byte, and returns its length.
-static int put_decimal(char out[20], long long value) {
+int sb_put_decimal(char out[20], long long value) {
     static const char pairs[] =
         "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748"
         "49505152535455565758596061626364656667686970717273747576777879808182838485868788899091929394959697"
@@ -4169,7 +4091,7 @@ int spacebound_string_charat(void *v, int index) {
     }
     int units = string_length(s);
     if ((unsigned)index >= (unsigned)units) {
-        throw_string_index(index, units);
+        sb_throw_string_index(index, units);
         return 0;
     }
     return string_unit_at(s, index);
@@ -4253,7 +4175,7 @@ void *spacebound_string_repeat(void *v, int count) {
     }
     int coder = string_is_latin1(s) ? STRING_LATIN1 : STRING_UTF16;
     size_t width = coder == STRING_LATIN1 ? 1 : 2;
-    string_t *out = string_alloc_coder(units * count, coder);
+    string_t *out = sb_string_alloc_coder(units * count, coder);
     char *to = coder == STRING_LATIN1 ? (char *)string_latin1_buffer(out) : (char *)string_utf16_buffer(out);
     const char *from = coder == STRING_LATIN1 ? (const char *)string_latin1(s) : (const char *)string_utf16(s);
     size_t bytes = (size_t)units * width;
@@ -4286,7 +4208,7 @@ void *spacebound_string_substring(void *v, int begin, int end) {
         return LITERAL("");
     }
     // Any other substring is a new String, never an interned literal.
-    return string_slice(s, begin, end);
+    return sb_string_slice(s, begin, end);
 }
 
 // A new String of the texts of `parts`, which are Strings.
@@ -4304,7 +4226,7 @@ static string_t *string_join_parts(string_t *const *parts, int count) {
             "java/lang/OutOfMemoryError", "Required length exceeds implementation limit");
         return NULL;
     }
-    string_t *out = string_alloc_coder((int)total, coder);
+    string_t *out = sb_string_alloc_coder((int)total, coder);
     int at = 0;
     for (int i = 0; i < count; i++) {
         const string_t *part = parts[i];
@@ -4312,7 +4234,7 @@ static string_t *string_join_parts(string_t *const *parts, int count) {
         if (coder == STRING_LATIN1) {
             memcpy(string_latin1_buffer(out) + at, string_latin1(part), (size_t)n);
         } else {
-            string_get_units(part, 0, n, string_utf16_buffer(out) + at);
+            sb_string_get_units(part, 0, n, string_utf16_buffer(out) + at);
         }
         at += n;
     }
@@ -4362,7 +4284,7 @@ int spacebound_string_equals(void *a, void *b) {
 
 // Java String.hashCode: s[0]*31^(n-1) + ... over UTF-16 units.
 int spacebound_string_hash(void *v) {
-    return v ? string_hash_code(v) : 0;
+    return v ? sb_string_hash_code(v) : 0;
 }
 
 // True when empty or every byte run is Java whitespace: ASCII controls
@@ -4394,7 +4316,7 @@ static int is_java_space(const char *p, int remaining, int *width) {
     return 0;
 }
 
-static int unit_is_java_whitespace(int u);
+int sb_unit_is_java_whitespace(int u);
 
 int spacebound_string_isblank(void *v) {
     string_t *s = v;
@@ -4403,7 +4325,7 @@ int spacebound_string_isblank(void *v) {
     }
     int n = string_length(s);
     for (int i = 0; i < n; i++) {
-        if (!unit_is_java_whitespace(string_unit_at(s, i))) {
+        if (!sb_unit_is_java_whitespace(string_unit_at(s, i))) {
             return 0;
         }
     }
@@ -4412,12 +4334,12 @@ int spacebound_string_isblank(void *v) {
 
 void *spacebound_string_valueof_int(int v) {
     char buf[20];
-    return sb_new_text(buf, put_decimal(buf, v));
+    return sb_new_text(buf, sb_put_decimal(buf, v));
 }
 
 void *spacebound_string_valueof_long(long long v) {
     char buf[20];
-    return sb_new_text(buf, put_decimal(buf, v));
+    return sb_new_text(buf, sb_put_decimal(buf, v));
 }
 
 void *spacebound_string_valueof_float(unsigned bits) {
@@ -4442,7 +4364,7 @@ void *spacebound_string_valueof_bool(int v) {
 
 void *spacebound_string_valueof_char(int v) {
     uint16_t unit = (uint16_t)v;
-    return string_from_units(&unit, 1);
+    return sb_string_from_units(&unit, 1);
 }
 
 void *spacebound_string_null(void) {
@@ -4478,7 +4400,7 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
                 total += (int64_t)length;
             } else {
                 uint32_t wide = 0;
-                total += utf8_measure(p + 2, (int)length, &wide);
+                total += sb_utf8_measure(p + 2, (int)length, &wide);
                 widest |= wide;
                 ascii = 0;
             }
@@ -4490,10 +4412,10 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
         piece_t piece = {number, 0, -1, NULL};
         switch (*p) {
         case 'I':
-            piece.len = put_decimal(number, (int)value);
+            piece.len = sb_put_decimal(number, (int)value);
             break;
         case 'J':
-            piece.len = put_decimal(number, value);
+            piece.len = sb_put_decimal(number, value);
             break;
         case 'C':
             piece.unit = (int)((uint32_t)value & 0xffffu);
@@ -4542,7 +4464,7 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
         return NULL;
     }
     int coder = widest > 0xFF ? STRING_UTF16 : STRING_LATIN1;
-    string_t *out = string_alloc_coder((int)total, coder);
+    string_t *out = sb_string_alloc_coder((int)total, coder);
     used = 0;
     if (coder == STRING_LATIN1) {
         uint8_t *dst = string_latin1_buffer(out);
@@ -4555,8 +4477,8 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
                     dst += length;
                 } else {
                     for (int i = 0; i < length;) {
-                        int k = seq_len_at(text + i, length - i);
-                        *dst++ = (uint8_t)decode_seq(text + i, k);
+                        int k = sb_seq_len_at(text + i, length - i);
+                        *dst++ = (uint8_t)sb_decode_seq(text + i, k);
                         i += k;
                     }
                 }
@@ -4587,8 +4509,8 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
                 }
             } else {
                 uint32_t wide = 0;
-                int n = utf8_measure(text, length, &wide);
-                utf8_decode_units(text, length, dst);
+                int n = sb_utf8_measure(text, length, &wide);
+                sb_utf8_decode_units(text, length, dst);
                 dst += n;
             }
             p += 1 + length;
@@ -4596,7 +4518,7 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
         }
         const piece_t *piece = &pieces[used++];
         if (piece->string) {
-            string_get_units(piece->string, 0, piece->len, dst);
+            sb_string_get_units(piece->string, 0, piece->len, dst);
         } else if (piece->unit >= 0) {
             *dst = (uint16_t)piece->unit;
         } else {
@@ -4614,350 +4536,22 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
 // StringBuilder.
 // ---------------------------------------------------------------------------
 
-// A builder holds UTF-16 units as AbstractStringBuilder does: one byte per
-// unit (Latin-1) until a unit above 0xFF arrives, then two. `count` is the
-// Java length; `room` how many units the buffer has space for.
-typedef struct {
-    spacebound_class_t *cls;
-    int count;
-    int room;
-    char *buf; // a cell of the heap that only this builder points to
-    int coder; // STRING_LATIN1 or STRING_UTF16
-    int ascii; // Latin-1 with every unit below 0x80
-    int ccap; // Java capacity, in UTF-16 units
-    int spare;
-} sb_t;
 _Static_assert(offsetof(sb_t, buf) == BUILDER_BUFFER_OFFSET, "where the collector finds the buffer");
 
-static inline uint8_t *sb_latin1(const sb_t *sb) {
-    return (uint8_t *)sb->buf;
-}
-
-static inline uint16_t *sb_utf16(const sb_t *sb) {
-    return (uint16_t *)(void *)sb->buf;
-}
-
-static inline int sb_unit_at(const sb_t *sb, int index) {
-    return sb->coder == STRING_LATIN1 ? sb_latin1(sb)[index] : sb_utf16(sb)[index];
-}
-
-static void sb_note_units(sb_t *sb) {
-    if (sb->count <= sb->ccap) {
-        return;
-    }
-    int next = sb->ccap * 2 + 2;
-    if (next < sb->count) {
-        next = sb->count;
-    }
-    sb->ccap = next;
-}
-
-// A new buffer for `room` units of `coder`, with the units so far.
-static void sb_grow_to(sb_t *sb, int room, int coder) {
-    char *grown = alloc_atomic((int64_t)room << coder);
-    if (sb->count > 0) {
-        if (coder == sb->coder) {
-            memcpy(grown, sb->buf, (size_t)sb->count << coder);
-        } else {
-            // Latin-1 to UTF-16.
-            const uint8_t *from = sb_latin1(sb);
-            uint16_t *to = (uint16_t *)(void *)grown;
-            for (int i = 0; i < sb->count; i++) {
-                to[i] = from[i];
-            }
-        }
-    }
-    sb->buf = grown;
-    sb->room = room;
-    if (coder != sb->coder) {
-        sb->coder = coder;
-        sb->ascii = 0;
-    }
-    sb_gc_touch((void **)&sb->buf);
-}
-
-static void sb_grow(sb_t *sb, int room) {
-    sb_grow_to(sb, room, sb->coder);
-}
-
-// Room for `extra` more units, in a buffer of at least `coder`.
-static void sb_reserve_coder(sb_t *sb, int extra, int coder) {
-    coder |= sb->coder;
-    int64_t need = (int64_t)sb->count + extra;
-    if (need <= sb->room && coder == sb->coder) {
-        return;
-    }
-    int64_t next = sb->room;
-    if (need > next) {
-        next = next == 0 ? 32 : next * 2;
-        while (next < need) {
-            next *= 2;
-        }
-        if (next > 2147483647) {
-            next = need;
-        }
-    }
-    sb_grow_to(sb, (int)next, coder);
-}
-
-static void sb_reserve(sb_t *sb, int extra) {
-    sb_reserve_coder(sb, extra, STRING_LATIN1);
-}
-
-static inline void sb_added(sb_t *sb, int n) {
-    sb->count += n;
-    if (sb->count > sb->ccap) {
-        sb_note_units(sb);
-    }
-}
-
-// Adds `n` Latin-1 units; `ascii` says whether all are below 0x80.
-static inline void sb_put_latin1(sb_t *sb, const uint8_t *units, int n, int ascii) {
-    if (sb->coder == STRING_LATIN1) {
-        if (n > sb->room - sb->count) {
-            sb_reserve(sb, n);
-        }
-        copy_text(sb->buf + sb->count, (const char *)units, (size_t)n);
-        sb->ascii &= ascii;
-    } else {
-        if (n > sb->room - sb->count) {
-            sb_reserve(sb, n);
-        }
-        uint16_t *to = sb_utf16(sb) + sb->count;
-        for (int i = 0; i < n; i++) {
-            to[i] = units[i];
-        }
-    }
-    sb_added(sb, n);
-}
-
-// Adds `n` ASCII bytes.
-static inline void sb_put_ascii(sb_t *sb, const char *text, int n) {
-    sb_put_latin1(sb, (const uint8_t *)text, n, 1);
-}
-
-// Adds `n` UTF-16 units.
-static void sb_put_utf16(sb_t *sb, const uint16_t *units, int n) {
-    uint16_t widest = units_widest(units, n);
-    if (widest <= 0xFF && sb->coder == STRING_LATIN1) {
-        sb_reserve(sb, n);
-        uint8_t *to = sb_latin1(sb) + sb->count;
-        for (int i = 0; i < n; i++) {
-            to[i] = (uint8_t)units[i];
-        }
-        sb->ascii &= widest < 0x80;
-    } else {
-        sb_reserve_coder(sb, n, widest > 0xFF ? STRING_UTF16 : STRING_LATIN1);
-        memcpy(sb_utf16(sb) + sb->count, units, (size_t)n * sizeof(uint16_t));
-    }
-    sb_added(sb, n);
-}
-
-static void sb_put_unit(sb_t *sb, int unit) {
-    uint16_t u = (uint16_t)unit;
-    if (u <= 0xFF) {
-        uint8_t b = (uint8_t)u;
-        sb_put_latin1(sb, &b, 1, u < 0x80);
-    } else {
-        sb_put_utf16(sb, &u, 1);
-    }
-}
-
-// Adds units `from` to `from + n` of a String.
-static void sb_put_string_range(sb_t *sb, const string_t *s, int from, int n) {
-    if (string_is_latin1(s)) {
-        sb_put_latin1(sb, string_latin1(s) + from, n, string_is_ascii(s));
-    } else {
-        sb_put_utf16(sb, string_utf16(s) + from, n);
-    }
-}
-
-// Adds `n` bytes of generalized UTF-8, for text that the runtime makes.
-static void sb_put(sb_t *sb, const char *bytes, int n) {
-    if (is_ascii(bytes, n)) {
-        sb_put_ascii(sb, bytes, n);
-        return;
-    }
-    uint16_t small[64];
-    uint16_t *units = n <= 64 ? small : malloc(sizeof(uint16_t) * (size_t)n);
-    if (!units) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    uint32_t widest = 0;
-    int count = utf8_measure(bytes, n, &widest);
-    utf8_decode_units(bytes, n, units);
-    sb_put_utf16(sb, units, count);
-    if (units != small) {
-        free(units);
-    }
-}
-
-// Puts `n` units in place of units `begin` to `end` (in range).
-static void sb_splice_units(sb_t *sb, int begin, int end, const uint16_t *units, int n) {
-    uint16_t widest = units_widest(units, n);
-    int grow = n - (end - begin);
-    sb_reserve_coder(sb, grow > 0 ? grow : 0, widest > 0xFF ? STRING_UTF16 : STRING_LATIN1);
-    size_t shift = (size_t)sb->coder;
-    memmove(sb->buf + ((size_t)(begin + n) << shift), sb->buf + ((size_t)end << shift),
-        (size_t)(sb->count - end) << shift);
-    if (sb->coder == STRING_LATIN1) {
-        uint8_t *to = sb_latin1(sb) + begin;
-        for (int i = 0; i < n; i++) {
-            to[i] = (uint8_t)units[i];
-        }
-        sb->ascii &= widest < 0x80;
-    } else if (n > 0) {
-        memcpy(sb_utf16(sb) + begin, units, (size_t)n * sizeof(uint16_t));
-    }
-    sb->count += grow;
-    sb_note_units(sb);
-}
-
-// Puts the text of `s` in place of units `begin` to `end` (in range).
-static void sb_splice_string(sb_t *sb, int begin, int end, const string_t *s) {
-    int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
-    sb_splice_units(sb, begin, end, units, n);
-    free(units);
-}
-
-void *spacebound_sb_new(void) {
-    sb_t *sb = spacebound_alloc(sizeof(sb_t));
-    // Builders carry metadata so Object-typed dynamic dispatch can
-    // recognize them; they still have no vtable (see below).
-    sb->cls = &spacebound_StringBuilder_class;
-    sb->count = 0;
-    sb->room = 0; // the first text brings the buffer
-    sb->buf = NULL;
-    sb->coder = STRING_LATIN1;
-    sb->ascii = 1;
-    sb->ccap = 16;
-    sb_publish();
-    return sb;
-}
-
-void *spacebound_string_buffer_new(void) {
-    sb_t *sb = spacebound_sb_new();
-    sb->cls = &spacebound_StringBuffer_class;
-    return sb;
-}
-
-void spacebound_sb_init_capacity(void *sb, int capacity) {
-    if (!sb) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    if (capacity < 0) {
-        char buf[32];
-        snprintf(buf, sizeof(buf), "%d", capacity);
-        spacebound_throw_builtin("java/lang/NegativeArraySizeException", buf);
-        return;
-    }
-    sb_t *s = sb;
-    s->ccap = capacity;
-    if (capacity == 0) {
-        return;
-    }
-    // A program can ask for far more than it writes.
-    sb_reserve(s, capacity < 1 << 20 ? capacity : 1 << 20);
-}
-
-void spacebound_sb_init_string(void *sb, void *text) {
-    if (!sb) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    if (!text) {
-        spacebound_throw_builtin(
-            "java/lang/NullPointerException",
-            "Cannot invoke \"String.length()\" because \"str\" is null");
-        return;
-    }
-    string_t *s = text;
-    int units = string_length(s);
-    int cap = units < 2147483647 - 16 ? units + 16 : 2147483647;
-    sb_t *b = sb;
-    b->ccap = cap;
-    if (cap > b->room || !string_is_latin1(s)) {
-        sb_grow_to(b, cap > b->room ? cap : b->room, string_is_latin1(s) ? b->coder : STRING_UTF16);
-    }
-    spacebound_sb_append_string(sb, text);
-}
-
-void spacebound_sb_append_string(void *v, void *s) {
-    sb_t *sb = v;
-    string_t *x = s;
-    if (!x) {
-        sb_put_ascii(sb, "null", 4);
-    } else {
-        sb_put_string_range(sb, x, 0, string_length(x));
-    }
-}
-
-void spacebound_sb_append_int(void *v, int x) {
-    char buf[20];
-    int n = put_decimal(buf, x);
-    sb_put_ascii(v, buf, n);
-}
-
-void spacebound_sb_append_long(void *v, long long x) {
-    char buf[20];
-    int n = put_decimal(buf, x);
-    sb_put_ascii(v, buf, n);
-}
-
-void spacebound_sb_append_bool(void *v, int x) {
-    sb_put_ascii(v, x ? "true" : "false", x ? 4 : 5);
-}
-
-void spacebound_sb_append_char(void *v, int x) {
-    sb_t *sb = v;
-    int unit = x & 0xffff;
-    if (sb->coder == STRING_LATIN1 && unit <= 0xFF && sb->count < sb->room) {
-        sb_latin1(sb)[sb->count] = (uint8_t)unit;
-        sb->ascii &= unit < 0x80;
-        sb_added(sb, 1);
-        return;
-    }
-    sb_put_unit(sb, unit);
-}
-
-void spacebound_sb_append_object(void *v, void *o) {
-    if (!o) {
-        sb_put_ascii(v, "null", 4);
-        return;
-    }
-    spacebound_class_t *meta = *(spacebound_class_t **)o;
-    if (meta == &spacebound_String_class) {
-        spacebound_sb_append_string(v, o);
-        return;
-    }
-    // Only Object.toString's default shape is reachable here; overrides
-    // are dispatched by generated code before falling back to this path.
-    void *s = spacebound_object_tostring(o);
-    spacebound_sb_append_string(v, s);
-}
-
 // Units `begin` to `end` (in range) as a new String.
-static string_t *sb_slice(const sb_t *sb, int begin, int end) {
+string_t *sb_slice(const sb_t *sb, int begin, int end) {
     if (sb->coder == STRING_LATIN1) {
-        string_t *s = string_alloc_latin1(end - begin);
+        string_t *s = sb_string_alloc_latin1(end - begin);
         memcpy(string_latin1_buffer(s), sb_latin1(sb) + begin, (size_t)(end - begin));
         if (sb->ascii) {
             string_set_ascii(s, 1);
         }
         return string_done(s);
     }
-    return string_from_units(sb_utf16(sb) + begin, end - begin);
+    return sb_string_from_units(sb_utf16(sb) + begin, end - begin);
 }
 
-void *spacebound_sb_tostring(void *v) {
-    sb_t *sb = v;
-    return sb_slice(sb, 0, sb ? sb->count : 0);
-}
-
-static void reject_charsequence(void *obj) {
+void sb_reject_charsequence(void *obj) {
     const char *name = "unknown";
     if (obj) {
         spacebound_class_t *meta = *(spacebound_class_t **)obj;
@@ -4970,141 +4564,9 @@ static void reject_charsequence(void *obj) {
     spacebound_throw_builtin("java/lang/InternalError", buf);
 }
 
-int spacebound_sb_length(void *v) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return 0;
-    }
-    return ((sb_t *)v)->count;
-}
-
-int spacebound_sb_charat(void *v, int index) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return 0;
-    }
-    sb_t *sb = v;
-    if ((unsigned)index >= (unsigned)sb->count) {
-        throw_string_index(index, sb->count);
-        return 0;
-    }
-    return sb_unit_at(sb, index);
-}
-
-void spacebound_sb_set_length(void *v, int new_length) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    sb_t *sb = v;
-    if (new_length < 0) {
-        char buf[80];
-        snprintf(buf, sizeof(buf), "String index out of range: %d", new_length);
-        spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", buf);
-        return;
-    }
-    if (new_length <= sb->count) {
-        sb->count = new_length;
-        return;
-    }
-    // Follow the JDK's capacity arithmetic where it overflows. A UTF-16
-    // builder computes the target byte index as newLength << 1; near
-    // Integer.MAX_VALUE that is negative, and the JDK's fill throws
-    // IllegalArgumentException instead of allocating. A Latin-1 builder
-    // reports an OutOfMemoryError at the array limit. Growth is done in one
-    // step, so a large but valid length does not copy the buffer per char.
-    if (sb->coder == STRING_UTF16) {
-        int shifted = (int)((unsigned int)new_length << 1);
-        if (shifted < 0) {
-            int value_bytes = (sb->ccap > 0 ? sb->ccap : 0) << 1;
-            int min_growth = shifted - value_bytes;
-            if (min_growth > 0) {
-                spacebound_throw_builtin("java/lang/OutOfMemoryError",
-                    "Required length exceeds implementation limit");
-                return;
-            }
-            char buf[80];
-            snprintf(buf, sizeof(buf), "fromIndex(%d) > toIndex(%d)", sb->count << 1, shifted);
-            spacebound_throw_builtin("java/lang/IllegalArgumentException", buf);
-            return;
-        }
-    } else if (new_length > 2147483639) {
-        spacebound_throw_builtin("java/lang/OutOfMemoryError",
-            "Required length exceeds implementation limit");
-        return;
-    }
-    int extra = new_length - sb->count;
-    sb_reserve(sb, extra);
-    memset(sb->buf + ((size_t)sb->count << sb->coder), 0, (size_t)extra << sb->coder);
-    sb->count = new_length;
-    sb_note_units(sb);
-}
-
-void spacebound_sb_set_charat(void *v, int index, int ch) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    sb_t *sb = v;
-    if ((unsigned)index >= (unsigned)sb->count) {
-        throw_string_index(index, sb->count);
-        return;
-    }
-    uint16_t unit = (uint16_t)ch;
-    if (sb->coder == STRING_UTF16) {
-        sb_utf16(sb)[index] = unit;
-    } else if (unit <= 0xFF) {
-        sb_latin1(sb)[index] = (uint8_t)unit;
-        sb->ascii &= unit < 0x80;
-    } else {
-        sb_splice_units(sb, index, index + 1, &unit, 1);
-    }
-}
-
-void spacebound_sb_repeat(void *v, int code_point, int count) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    if (count < 0) {
-        char buf[64];
-        snprintf(buf, sizeof(buf), "count is negative: %d", count);
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", buf);
-        return;
-    }
-    if (count == 0) {
-        return;
-    }
-    if (code_point < 0 || code_point > 0x10FFFF) {
-        char buf[80];
-        snprintf(buf, sizeof(buf), "Not a valid Unicode code point: 0x%X", (unsigned)code_point);
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", buf);
-        return;
-    }
-    sb_t *sb = v;
-    uint16_t units[2];
-    int width = 1;
-    if (code_point >= 0x10000) {
-        units[0] = (uint16_t)(0xD800 + ((code_point - 0x10000) >> 10));
-        units[1] = (uint16_t)(0xDC00 + ((code_point - 0x10000) & 0x3FF));
-        width = 2;
-    } else {
-        units[0] = (uint16_t)code_point;
-    }
-    if ((int64_t)sb->count + (int64_t)count * width > 2147483647) {
-        spacebound_throw_builtin(
-            "java/lang/OutOfMemoryError", "Required length exceeds implementation limit");
-        return;
-    }
-    sb_reserve_coder(sb, count * width, code_point > 0xFF ? STRING_UTF16 : STRING_LATIN1);
-    for (int i = 0; i < count; i++) {
-        sb_put_utf16(sb, units, width);
-    }
-}
-
 // A string or builder as it is, and the text of a CharSequence that compiled
 // code defines. NULL with an exception pending.
-static void *cs_text(void *cs) {
+void *sb_cs_text(void *cs) {
     if (!cs) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
@@ -5114,7 +4576,7 @@ static void *cs_text(void *cs) {
         return cs;
     }
     if (!meta->vtable) {
-        reject_charsequence(cs);
+        sb_reject_charsequence(cs);
         return NULL;
     }
     void *text = spacebound_virtual_tostring(cs);
@@ -5122,7 +4584,7 @@ static void *cs_text(void *cs) {
 }
 
 int spacebound_cs_length(void *cs) {
-    cs = cs_text(cs);
+    cs = sb_cs_text(cs);
     if (!cs) {
         return 0;
     }
@@ -5137,7 +4599,7 @@ int spacebound_cs_length(void *cs) {
 }
 
 int spacebound_cs_charat(void *cs, int index) {
-    cs = cs_text(cs);
+    cs = sb_cs_text(cs);
     if (!cs) {
         return 0;
     }
@@ -5152,7 +4614,7 @@ int spacebound_cs_charat(void *cs, int index) {
 }
 
 void *spacebound_cs_subsequence(void *cs, int start, int end) {
-    cs = cs_text(cs);
+    cs = sb_cs_text(cs);
     if (!cs) {
         return NULL;
     }
@@ -5177,7 +4639,7 @@ void *spacebound_cs_subsequence(void *cs, int start, int end) {
 }
 
 void *spacebound_cs_tostring(void *cs) {
-    cs = cs_text(cs);
+    cs = sb_cs_text(cs);
     if (!cs) {
         return NULL;
     }
@@ -5193,97 +4655,6 @@ void *spacebound_cs_tostring(void *cs) {
 
 void spacebound_reject_utf16(void) {
     spacebound_throw_builtin("java/lang/InternalError", "UTF-16 String value is not representable");
-}
-
-// Adds units `start` to `end` (in range) of builder `src`, which can be `dst`.
-static void sb_append_builder_range(sb_t *dst, sb_t *src, int start, int end) {
-    int n = end - start;
-    if (n <= 0) {
-        return;
-    }
-    if (src == dst) {
-        // Growing can replace the buffer that the units come from.
-        sb_reserve_coder(dst, n, dst->coder);
-    }
-    if (src->coder == STRING_LATIN1) {
-        sb_put_latin1(dst, sb_latin1(src) + start, n, src->ascii);
-    } else {
-        sb_put_utf16(dst, sb_utf16(src) + start, n);
-    }
-}
-
-void spacebound_sb_append_subsequence(void *sb, void *cs, int start, int end) {
-    if (!sb) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    spacebound_class_t *dst_meta = *(spacebound_class_t **)sb;
-    if (!spacebound_is_builder_class(dst_meta)) {
-        reject_charsequence(sb);
-        return;
-    }
-    cs = cs ? cs_text(cs) : LITERAL("null");
-    if (!cs) {
-        return;
-    }
-    int n = spacebound_cs_length(cs);
-    if (start < 0 || start > end || end > n) {
-        char buf[96];
-        snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", start, end, n);
-        spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", buf);
-        return;
-    }
-    spacebound_class_t *meta = *(spacebound_class_t **)cs;
-    if (meta == &spacebound_String_class) {
-        sb_put_string_range(sb, cs, start, end - start);
-    } else {
-        sb_append_builder_range(sb, cs, start, end);
-    }
-}
-
-static void sb_append_builder(sb_t *dst, sb_t *src) {
-    if (src) {
-        sb_append_builder_range(dst, src, 0, src->count);
-    }
-}
-
-void spacebound_sb_append_charsequence(void *v, void *cs) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    spacebound_class_t *dst_meta = *(spacebound_class_t **)v;
-    if (!spacebound_is_builder_class(dst_meta)) {
-        reject_charsequence(v);
-        return;
-    }
-    if (!cs) {
-        sb_put_ascii(v, "null", 4);
-        return;
-    }
-    cs = cs_text(cs);
-    if (!cs) {
-        return;
-    }
-    spacebound_class_t *meta = *(spacebound_class_t **)cs;
-    if (meta == &spacebound_String_class) {
-        spacebound_sb_append_string(v, cs);
-        return;
-    }
-    sb_append_builder(v, cs);
-}
-
-void spacebound_sb_append_appendable_char(void *v, int ch) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    spacebound_class_t *meta = *(spacebound_class_t **)v;
-    if (!spacebound_is_builder_class(meta)) {
-        reject_charsequence(v);
-        return;
-    }
-    spacebound_sb_append_char(v, ch);
 }
 
 void *spacebound_line_separator(void) {
@@ -5349,9 +4720,7 @@ static spacebound_java_release_t java_release = {"21", "21", "", "", ""};
 void spacebound_set_java_release(const spacebound_java_release_t *release) {
     java_release = *release;
     int feature = atoi(release->version);
-    unicode_newer = feature >= 26 ? &sb_unicode_26
-        : feature >= 24 ? &sb_unicode_24
-        : feature >= 22 ? &sb_unicode_22 : NULL;
+    sb_select_unicode(feature);
 #define CHANGE_PACKAGES(release) \
     change_jdk_packages(jdk_pkgs_##release, sizeof(jdk_pkgs_##release) / sizeof(jdk_pkgs_##release[0]))
     if (feature >= 27) CHANGE_PACKAGES(27);
@@ -5791,7 +5160,7 @@ void *spacebound_string_from_latin1_bytes(void *array) {
     if (length <= 0) {
         return LITERAL("");
     }
-    return string_from_latin1((const uint8_t *)ARRAY_DATA(array), length);
+    return sb_string_from_latin1((const uint8_t *)ARRAY_DATA(array), length);
 }
 
 void *spacebound_string_join(void *prefix, void *suffix, void *delim, void *elts, int count) {
@@ -5845,41 +5214,9 @@ void *spacebound_string_from_bytes_and_coder(void *array, int coder) {
         exit(1);
     }
     memcpy(units, ARRAY_DATA(array), (size_t)length * sizeof(uint16_t));
-    string_t *made = string_from_units(units, length);
+    string_t *made = sb_string_from_units(units, length);
     free(units);
     return made;
-}
-
-void spacebound_sb_append_chars(void *sb, void *chars) {
-    if (!sb || !chars) {
-        spacebound_throw_builtin("java/lang/NullPointerException",
-            sb ? "Cannot read the array length because \"str\" is null" : NULL);
-        return;
-    }
-    array_header_t *header = chars;
-    spacebound_sb_append_chars_range(sb, chars, 0, header->length);
-}
-
-void spacebound_sb_append_chars_range(void *sb, void *chars, int offset, int len) {
-    if (!sb || !chars) {
-        spacebound_throw_builtin("java/lang/NullPointerException",
-            sb ? "Cannot read the array length because \"str\" is null" : NULL);
-        return;
-    }
-    array_header_t *header = chars;
-    int length = header->length;
-    // iadd wraps. checkFromToIndex sees that wrapped end.
-    int end = offset + len;
-    if (offset < 0 || offset > end || end > length) {
-        char buf[96];
-        snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", offset, end, length);
-        spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", buf);
-        return;
-    }
-    uint16_t *elems = (uint16_t *)ARRAY_DATA(chars);
-    for (int i = offset; i < end; i++) {
-        spacebound_sb_append_char(sb, elems[i]);
-    }
 }
 
 void *spacebound_new_primitive_array(int code, int length);
@@ -5893,7 +5230,7 @@ void *spacebound_string_to_chars(void *v) {
     const unsigned char *p = (const unsigned char *)sb_string_utf8(s);
     int units = 0;
     for (int i = 0; i < sb_string_utf8_length(s);) {
-        int need = utf8_seq_len(p[i]);
+        int need = sb_utf8_seq_len(p[i]);
         if (need > sb_string_utf8_length(s) - i) {
             need = 1;
         }
@@ -5907,7 +5244,7 @@ void *spacebound_string_to_chars(void *v) {
     uint16_t *elems = (uint16_t *)ARRAY_DATA(array);
     int out = 0;
     for (int i = 0; i < sb_string_utf8_length(s);) {
-        int need = utf8_seq_len(p[i]);
+        int need = sb_utf8_seq_len(p[i]);
         if (need > sb_string_utf8_length(s) - i) {
             need = 1;
         }
@@ -6253,7 +5590,7 @@ void *spacebound_main_args(int argc, char **argv) {
     void **elements = (void **)(array + sizeof(array_header_t));
     for (int i = 0; i < count; i++) {
         int len = (int)strlen(argv[i + 1]);
-        elements[i] = string_from_utf8(argv[i + 1], len);
+        elements[i] = sb_string_from_utf8(argv[i + 1], len);
     }
     sb_publish();
     return array;
@@ -8324,7 +7661,7 @@ void *spacebound_array_clone(void *array) {
         return NULL;
     }
     int64_t bytes = (int64_t)sizeof(array_header_t) + (int64_t)stride * (int64_t)length;
-    void *copy = array_component_is_ref(meta->name) ? spacebound_alloc(bytes) : alloc_atomic(bytes);
+    void *copy = array_component_is_ref(meta->name) ? spacebound_alloc(bytes) : sb_alloc_atomic(bytes);
     memcpy(copy, array, (size_t)bytes);
     return copy;
 }
@@ -9020,7 +8357,7 @@ void spacebound_println_bool(int stream, int value) {
 
 void spacebound_println_char(int stream, int value) {
     char buf[4];
-    int n = encode_code_point((uint32_t)value & 0xffffu, buf);
+    int n = sb_encode_code_point((uint32_t)value & 0xffffu, buf);
     FILE *out = println_file(stream);
     write_line(out, buf, n);
     fflush(out);
@@ -9093,7 +8430,7 @@ void spacebound_print_bool(int stream, int value) {
 
 void spacebound_print_char(int stream, int value) {
     char buf[4];
-    int n = encode_code_point((uint32_t)value & 0xffffu, buf);
+    int n = sb_encode_code_point((uint32_t)value & 0xffffu, buf);
     FILE *out = println_file(stream);
     write_text(out, buf, n, 0);
     fflush(out);
@@ -9173,8 +8510,8 @@ static void *fill_number_box(void *o, spacebound_class_t *meta, int64_t bits) {
     return o;
 }
 
-static void *alloc_number_box(spacebound_class_t *meta, int64_t bits) {
-    return fill_number_box(alloc_atomic(16), meta, bits);
+void *sb_alloc_number_box(spacebound_class_t *meta, int64_t bits) {
+    return fill_number_box(sb_alloc_atomic(16), meta, bits);
 }
 
 static void *cached_number_box(spacebound_class_t *meta, int64_t bits) {
@@ -9185,7 +8522,7 @@ static void *cached_number_box(spacebound_class_t *meta, int64_t bits) {
 // before its pointer is published with release semantics, and readers acquire
 // the pointer before using the box. This keeps JLS 5.1.7 identity across
 // concurrent first use without a lock on the common path.
-static void *cached_box_slot(_Atomic(void *) *slot, spacebound_class_t *meta, int64_t bits) {
+void *sb_cached_box_slot(_Atomic(void *) *slot, spacebound_class_t *meta, int64_t bits) {
     void *box = atomic_load_explicit(slot, memory_order_acquire);
     if (box) return box;
     void *fresh = cached_number_box(meta, bits);
@@ -9200,9 +8537,9 @@ static void *cached_box_slot(_Atomic(void *) *slot, spacebound_class_t *meta, in
 void *spacebound_integer_valueof(int value) {
     if (value >= -128 && value <= 127) {
         static _Atomic(void *) cache[256];
-        return cached_box_slot(&cache[value + 128], &spacebound_Integer_class, (int32_t)value);
+        return sb_cached_box_slot(&cache[value + 128], &spacebound_Integer_class, (int32_t)value);
     }
-    return alloc_number_box(&spacebound_Integer_class, (int32_t)value);
+    return sb_alloc_number_box(&spacebound_Integer_class, (int32_t)value);
 }
 
 int spacebound_integer_intvalue(void *obj) {
@@ -9231,9 +8568,9 @@ int spacebound_integer_equals(void *recv, void *other) {
 void *spacebound_long_valueof(long long value) {
     if (value >= -128 && value <= 127) {
         static _Atomic(void *) cache[256];
-        return cached_box_slot(&cache[(int)value + 128], &spacebound_Long_class, value);
+        return sb_cached_box_slot(&cache[(int)value + 128], &spacebound_Long_class, value);
     }
-    return alloc_number_box(&spacebound_Long_class, value);
+    return sb_alloc_number_box(&spacebound_Long_class, value);
 }
 
 long long spacebound_long_longvalue(void *obj) {
@@ -9247,7 +8584,7 @@ long long spacebound_long_longvalue(void *obj) {
 void *spacebound_byte_valueof(int value) {
     value = (int)(int8_t)value;
     static _Atomic(void *) cache[256];
-    return cached_box_slot(&cache[value + 128], &spacebound_Byte_class, (int8_t)value);
+    return sb_cached_box_slot(&cache[value + 128], &spacebound_Byte_class, (int8_t)value);
 }
 
 int spacebound_byte_bytevalue(void *obj) {
@@ -9262,9 +8599,9 @@ void *spacebound_short_valueof(int value) {
     value = (int)(int16_t)value;
     if (value >= -128 && value <= 127) {
         static _Atomic(void *) cache[256];
-        return cached_box_slot(&cache[value + 128], &spacebound_Short_class, (int16_t)value);
+        return sb_cached_box_slot(&cache[value + 128], &spacebound_Short_class, (int16_t)value);
     }
-    return alloc_number_box(&spacebound_Short_class, (int16_t)value);
+    return sb_alloc_number_box(&spacebound_Short_class, (int16_t)value);
 }
 
 int spacebound_short_shortvalue(void *obj) {
@@ -9275,25 +8612,10 @@ int spacebound_short_shortvalue(void *obj) {
     return (int)(int16_t)(int32_t)((int32_t *)((uint8_t *)obj + 8))[0];
 }
 
-void *spacebound_character_valueof(int code) {
-    code = (uint16_t)code;
-    if (code <= 127) {
-        static _Atomic(void *) cache[128];
-        return cached_box_slot(&cache[code], &spacebound_Character_class, (uint16_t)code);
-    }
-    return alloc_number_box(&spacebound_Character_class, (uint16_t)code);
-}
 
-int spacebound_character_charvalue(void *obj) {
-    if (!obj) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return 0;
-    }
-    return (int)(uint16_t)(int32_t)((int32_t *)((uint8_t *)obj + 8))[0];
-}
 
 void *spacebound_float_valueof(int ieee_bits) {
-    return alloc_number_box(&spacebound_Float_class, (int32_t)ieee_bits);
+    return sb_alloc_number_box(&spacebound_Float_class, (int32_t)ieee_bits);
 }
 
 int spacebound_float_floatvalue(void *obj) {
@@ -9305,7 +8627,7 @@ int spacebound_float_floatvalue(void *obj) {
 }
 
 void *spacebound_double_valueof(long long ieee_bits) {
-    return alloc_number_box(&spacebound_Double_class, ieee_bits);
+    return sb_alloc_number_box(&spacebound_Double_class, ieee_bits);
 }
 
 long long spacebound_double_doublevalue(void *obj) {
@@ -10658,7 +9980,7 @@ static void leave_java(spacebound_thread_obj_t *t) {
     int lasts = !t->daemon;
     count_thread(!lasts, -1);
     end_thread(t);
-    free_text_indexes();
+    sb_free_text_indexes();
     if (lasts) {
         count_lasting_thread(-1);
     }
@@ -12486,7 +11808,7 @@ typedef struct {
 } header_date_t;
 
 void *spacebound_header_date_new(void) {
-    header_date_t *date = alloc_atomic(sizeof(header_date_t));
+    header_date_t *date = sb_alloc_atomic(sizeof(header_date_t));
     date->cls = &spacebound_Object_class;
     return date;
 }
@@ -12541,32 +11863,17 @@ int spacebound_allow_security_manager(void *access) {
     return 0;
 }
 
-int spacebound_character_is_high_surrogate(int c) {
-    return c >= 0xd800 && c <= 0xdbff;
-}
 
-int spacebound_character_is_low_surrogate(int c) {
-    return c >= 0xdc00 && c <= 0xdfff;
-}
 
-int spacebound_character_to_code_point(int high, int low) {
-    return (high << 10) + low + (0x10000 - (0xd800 << 10) - 0xdc00);
-}
 
-int spacebound_character_high_surrogate(int cp) {
-    return (uint16_t)(((uint32_t)cp >> 10) + (0xd800 - (0x10000 >> 10)));
-}
 
-int spacebound_character_low_surrogate(int cp) {
-    return (cp & 0x3ff) + 0xdc00;
-}
 
 int spacebound_byte_compare(int a, int b) {
     return a - b;
 }
 
 void *spacebound_string_new_empty(void) {
-    return string_from_latin1((const uint8_t *)"", 0);
+    return sb_string_from_latin1((const uint8_t *)"", 0);
 }
 
 void *spacebound_string_new_copy(void *text) {
@@ -12574,7 +11881,7 @@ void *spacebound_string_new_copy(void *text) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    return string_copy(text);
+    return sb_string_copy(text);
 }
 
 void *spacebound_string_new_from_builder(void *builder) {
@@ -13053,7 +12360,7 @@ static spacebound_class_t spacebound_InetSocketAddress_class = {
     CLASS_HEADER, "java/net/InetSocketAddress", &spacebound_Object_class, NULL, 0};
 
 void *spacebound_inet_socket_address_new(void) {
-    void *o = alloc_atomic(sizeof(spacebound_inet_addr_t));
+    void *o = sb_alloc_atomic(sizeof(spacebound_inet_addr_t));
     *(spacebound_class_t **)o = &spacebound_InetSocketAddress_class;
     return o;
 }
@@ -16073,7 +15380,7 @@ static void skip_annotation_value(const char **at) {
 }
 
 static const char *copy_annotation_text(const char *text, int length) {
-    char *copy = alloc_atomic(length + 1);
+    char *copy = sb_alloc_atomic(length + 1);
     memcpy(copy, text, (size_t)length);
     copy[length] = '\0';
     return copy;
@@ -18259,7 +17566,7 @@ int spacebound_accessible_set_accessible(void *obj, int flag, const char *caller
         int lengths[4];
         const char *parts[4];
         for (int i = 0; i < 4; i++) {
-            parts[i] = texts[i] ? string_bytes(texts[i], &lengths[i]) : "";
+            parts[i] = texts[i] ? sb_string_bytes(texts[i], &lengths[i]) : "";
             lengths[i] = texts[i] ? lengths[i] : 0;
         }
         char message[2048];
@@ -18289,7 +17596,7 @@ static int accepts_receiver(void *member, spacebound_class_t *declaring, int nee
     } else {
         int length = 0;
         void *text = spacebound_member_to_string(member);
-        const char *bytes = text ? string_bytes(text, &length) : "";
+        const char *bytes = text ? sb_string_bytes(text, &length) : "";
         snprintf(message, sizeof(message), "%s object for %.*s", needs_object ? "null" : "non-null", length, bytes);
     }
     spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
@@ -19325,7 +18632,7 @@ void *spacebound_exception_stack_text(void *exc) {
     return result;
 }
 
-static int string_unit_len(string_t *s) {
+int sb_string_unit_len(string_t *s) {
     return string_length(s);
 }
 
@@ -19342,12 +18649,12 @@ int spacebound_string_starts_with(void *v, void *prefix, int offset) {
     }
     string_t *s = v;
     string_t *p = prefix;
-    int sl = string_unit_len(s);
-    int pl = string_unit_len(p);
+    int sl = sb_string_unit_len(s);
+    int pl = sb_string_unit_len(p);
     if (offset < 0 || offset > sl - pl) {
         return 0;
     }
-    return string_region_equals(s, offset, p, 0, pl);
+    return sb_string_region_equals(s, offset, p, 0, pl);
 }
 
 int spacebound_string_ends_with(void *v, void *suffix) {
@@ -19358,12 +18665,12 @@ int spacebound_string_ends_with(void *v, void *suffix) {
     }
     string_t *s = v;
     string_t *p = suffix;
-    return spacebound_string_starts_with(v, suffix, string_unit_len(s) - string_unit_len(p));
+    return spacebound_string_starts_with(v, suffix, sb_string_unit_len(s) - sb_string_unit_len(p));
 }
 
 // The first place of `p` in units `from` to `to` of `s`, or -1. Neither is empty.
 static int string_find(string_t *s, string_t *p, int from, int to) {
-    int pl = string_unit_len(p);
+    int pl = sb_string_unit_len(p);
     if (from > to - pl) {
         return -1;
     }
@@ -19379,7 +18686,7 @@ static int string_find(string_t *s, string_t *p, int from, int to) {
     const uint16_t *text = string_utf16(s);
     int first = string_unit_at(p, 0);
     for (int i = from; i + pl <= to; i++) {
-        if (text[i] == first && string_region_equals(s, i, p, 0, pl)) {
+        if (text[i] == first && sb_string_region_equals(s, i, p, 0, pl)) {
             return i;
         }
     }
@@ -19388,16 +18695,16 @@ static int string_find(string_t *s, string_t *p, int from, int to) {
 
 // The last place of `p` in `s` that starts at unit `from` or before, or -1.
 static int string_find_last(string_t *s, string_t *p, int from) {
-    int pl = string_unit_len(p);
-    if (from > string_unit_len(s) - pl) {
-        from = string_unit_len(s) - pl;
+    int pl = sb_string_unit_len(p);
+    if (from > sb_string_unit_len(s) - pl) {
+        from = sb_string_unit_len(s) - pl;
     }
     if (from < 0 || (string_is_latin1(s) && !string_is_latin1(p))) {
         return -1;
     }
     int first = string_unit_at(p, 0);
     for (int i = from; i >= 0; i--) {
-        if (string_unit_at(s, i) == first && string_region_equals(s, i, p, 0, pl)) {
+        if (string_unit_at(s, i) == first && sb_string_region_equals(s, i, p, 0, pl)) {
             return i;
         }
     }
@@ -19417,8 +18724,8 @@ int spacebound_string_indexof_str(void *v, void *part, int from) {
     }
     string_t *s = v;
     string_t *p = part;
-    int sl = string_unit_len(s);
-    int pl = string_unit_len(p);
+    int sl = sb_string_unit_len(s);
+    int pl = sb_string_unit_len(p);
     if (from < 0) {
         from = 0;
     }
@@ -19450,8 +18757,8 @@ int spacebound_string_last_indexof_str(void *v, void *part) {
     }
     string_t *s = v;
     string_t *p = part;
-    int sl = string_unit_len(s);
-    int pl = string_unit_len(p);
+    int sl = sb_string_unit_len(s);
+    int pl = sb_string_unit_len(p);
     if (pl == 0) {
         return sl;
     }
@@ -19467,8 +18774,8 @@ int spacebound_string_compare(void *v, void *other) {
     }
     string_t *s = v;
     string_t *o = other;
-    int sl = string_unit_len(s);
-    int ol = string_unit_len(o);
+    int sl = sb_string_unit_len(s);
+    int ol = sb_string_unit_len(o);
     int n = sl < ol ? sl : ol;
     if (string_is_latin1(s) && string_is_latin1(o)) {
         const uint8_t *x = string_latin1(s);
@@ -19489,160 +18796,13 @@ int spacebound_string_compare(void *v, void *other) {
     return sl - ol;
 }
 
-static int sb_wb_category(int cp) {
-    if (cp >= 0 && cp < 0x10000) {
-        unsigned idx = sb_wb_indices[cp >> 7];
-        return sb_wb_values[idx + (unsigned)(cp & 127)];
-    }
-    if (cp < 0x10000 || cp > 0x10ffff || sb_wb_supp_n < 2) {
-        return -1;
-    }
-    int i = 0;
-    int j = sb_wb_supp_n - 1;
-    for (;;) {
-        int k = (i + j) / 2;
-        int start = sb_wb_supp[k] >> 8;
-        int end = sb_wb_supp[k + 1] >> 8;
-        if (cp < start) {
-            j = k;
-        } else if (cp > end - 1) {
-            i = k;
-        } else {
-            int v = sb_wb_supp[k] & 0xff;
-            return v == 0xff ? -1 : v;
-        }
-        if (i == j || k + 1 >= sb_wb_supp_n) {
-            return -1;
-        }
-    }
-}
 
-static int wb_code_point_at(const uint16_t *u, int n, int i, int *advance) {
-    int c1 = u[i];
-    if (c1 >= 0xD800 && c1 <= 0xDBFF && i + 1 < n && u[i + 1] >= 0xDC00 && u[i + 1] <= 0xDFFF) {
-        *advance = 2;
-        return 0x10000 + ((c1 - 0xD800) << 10) + (u[i + 1] - 0xDC00);
-    }
-    *advance = 1;
-    return c1;
-}
 
-static int wb_next_boundary(const uint16_t *u, int n, int offset) {
-    if (offset >= n) {
-        return n;
-    }
-    int advance = 1;
-    wb_code_point_at(u, n, offset, &advance);
-    int result = offset + advance;
-    int state = 1;
-    int pos = offset;
-    while (pos < n && state != 0) {
-        int cp = wb_code_point_at(u, n, pos, &advance);
-        int cat = sb_wb_category(cp);
-        if (cat != -1) {
-            int next = sb_wb_state[state * sb_wb_num_categories + cat];
-            state = next;
-        }
-        if (state >= 0 && state < sb_wb_state_n && sb_wb_end[state]) {
-            result = pos + advance;
-        }
-        if (sb_wb_lookahead[state] && state >= 0 && state < sb_wb_state_n) {
-            // JDK 21 word tables have no lookahead states. Keep the hook so a
-            // regenerated table cannot silently change boundary placement.
-        }
-        pos += advance;
-        if (advance <= 0) {
-            break;
-        }
-    }
-    return result;
-}
 
-static int wb_is_boundary(const uint16_t *u, int n, int offset) {
-    if (offset <= 0 || offset >= n) {
-        return 1;
-    }
-    int pos = 0;
-    while (pos < offset) {
-        int next = wb_next_boundary(u, n, pos);
-        if (next <= pos) {
-            return 0;
-        }
-        if (next == offset) {
-            return 1;
-        }
-        if (next > offset) {
-            return 0;
-        }
-        pos = next;
-    }
-    return 1;
-}
 
-static int case_is_cased(int ch) {
-    int type = spacebound_character_get_type(ch);
-    if (type == 1 || type == 2 || type == 3) {
-        return 1;
-    }
-    if (ch >= 0x02B0 && ch <= 0x02B8) return 1;
-    if (ch >= 0x02C0 && ch <= 0x02C1) return 1;
-    if (ch >= 0x02E0 && ch <= 0x02E4) return 1;
-    if (ch == 0x0345 || ch == 0x037A) return 1;
-    if (ch >= 0x1D2C && ch <= 0x1D61) return 1;
-    if (ch >= 0x2160 && ch <= 0x217F) return 1;
-    if (ch >= 0x24B6 && ch <= 0x24E9) return 1;
-    return 0;
-}
 
-static int case_code_point_before(const uint16_t *u, int index, int *start) {
-    if (index >= 2 && u[index - 1] >= 0xDC00 && u[index - 1] <= 0xDFFF
-        && u[index - 2] >= 0xD800 && u[index - 2] <= 0xDBFF) {
-        *start = index - 2;
-        return 0x10000 + ((u[index - 2] - 0xD800) << 10) + (u[index - 1] - 0xDC00);
-    }
-    *start = index - 1;
-    return u[index - 1];
-}
 
-static int case_is_final_sigma(const uint16_t *u, int n, int index) {
-    for (int i = index; i > 0 && !wb_is_boundary(u, n, i);) {
-        int start = 0;
-        int ch = case_code_point_before(u, i, &start);
-        i = start;
-        if (!case_is_cased(ch)) {
-            continue;
-        }
-        int advance = 1;
-        wb_code_point_at(u, n, index, &advance);
-        for (int j = index + advance; j < n && !wb_is_boundary(u, n, j);) {
-            int cp = wb_code_point_at(u, n, j, &advance);
-            if (case_is_cased(cp)) {
-                return 0;
-            }
-            j += advance;
-        }
-        return 1;
-    }
-    return 0;
-}
 
-static int case_upper_expansion(int cp, int *out) {
-    int lo = 0, hi = sb_upper_exp_n - 1;
-    while (lo <= hi) {
-        int mid = (lo + hi) >> 1;
-        int key = sb_upper_exp[mid][0];
-        if (cp < key) hi = mid - 1;
-        else if (cp > key) lo = mid + 1;
-        else {
-            int n = sb_upper_exp[mid][1];
-            for (int i = 0; i < n; i++) {
-                out[i] = sb_upper_exp[mid][2 + i];
-            }
-            return n;
-        }
-    }
-    return 0;
-}
 
 static int compare_code_point_ci(int cp1, int cp2) {
     cp1 = spacebound_character_upper(cp1);
@@ -19742,8 +18902,8 @@ static int string_compare_ci_ranges(const uint16_t *a, int an, int aoff, int ale
 
 static int string_compare_ci(string_t *s, string_t *o) {
     int sn = 0, on = 0;
-    uint16_t *su = string_copy_units(s, &sn);
-    uint16_t *ou = string_copy_units(o, &on);
+    uint16_t *su = sb_string_copy_units(s, &sn);
+    uint16_t *ou = sb_string_copy_units(o, &on);
     int diff = string_compare_ci_ranges(su, sn, 0, sn, ou, on, 0, on);
     free(su);
     free(ou);
@@ -19763,7 +18923,7 @@ int spacebound_string_equals_ignore_case(void *v, void *other) {
     }
     string_t *s = v;
     string_t *o = other;
-    if (string_unit_len(s) != string_unit_len(o)) {
+    if (sb_string_unit_len(s) != sb_string_unit_len(o)) {
         return 0;
     }
     return string_compare_ci(s, o) == 0;
@@ -19784,7 +18944,7 @@ static int unit_is_trim(int u) {
 }
 
 // Character.isWhitespace: Unicode space except the no-break spaces.
-static int unit_is_java_whitespace(int u) {
+int sb_unit_is_java_whitespace(int u) {
     if (u == 0x20 || (u >= 0x09 && u <= 0x0D) || (u >= 0x1C && u <= 0x1F)
         || u == 0x1680 || u == 0x2028 || u == 0x2029 || u == 0x205F || u == 0x3000) {
         return 1;
@@ -19793,19 +18953,19 @@ static int unit_is_java_whitespace(int u) {
 }
 
 static int unit_is_strip(int u) {
-    return unit_is_java_whitespace(u);
+    return sb_unit_is_java_whitespace(u);
 }
 
 static void *string_slice_units(string_t *s, int begin, int end) {
-    if (begin == 0 && end == string_unit_len(s) && string_is_ascii(s)) {
+    if (begin == 0 && end == sb_string_unit_len(s) && string_is_ascii(s)) {
         return s;
     }
-    return string_slice(s, begin, end);
+    return sb_string_slice(s, begin, end);
 }
 
 void *spacebound_string_trim(void *v) {
     string_t *s = v;
-    int n = string_unit_len(s);
+    int n = sb_string_unit_len(s);
     int begin = 0;
     int end = n;
     while (begin < end && unit_is_trim(string_unit_at(s, begin))) {
@@ -19822,7 +18982,7 @@ void *spacebound_string_trim(void *v) {
 
 void *spacebound_string_strip(void *v) {
     string_t *s = v;
-    int n = string_unit_len(s);
+    int n = sb_string_unit_len(s);
     int begin = 0;
     int end = n;
     while (begin < end && unit_is_strip(string_unit_at(s, begin))) {
@@ -19837,231 +18997,25 @@ void *spacebound_string_strip(void *v) {
     return string_slice_units(s, begin, end);
 }
 
-static void case_emit_cp(uint16_t *out, int *w, int cp) {
-    if (cp > 0xffff) {
-        out[(*w)++] = (uint16_t)(0xD800 + ((cp - 0x10000) >> 10));
-        out[(*w)++] = (uint16_t)(0xDC00 + ((cp - 0x10000) & 0x3FF));
-    } else {
-        out[(*w)++] = (uint16_t)cp;
-    }
-}
 
-enum { CASE_ROOT, CASE_TURKIC, CASE_LITHUANIAN };
 
-static int case_language_mapping(
+int sb_case_language_mapping(
     int lithuanian, int upper, const uint16_t *u, int n, int index, int cp, int *out);
 
-static int case_has_upper(const uint16_t *u, int n) {
-    for (int i = 0; i < n;) {
-        int advance = 1;
-        int cp = wb_code_point_at(u, n, i, &advance);
-        int expanded[3];
-        if (case_upper_expansion(cp, expanded) > 0 || spacebound_character_upper(cp) != cp) {
-            return 1;
-        }
-        i += advance;
-    }
-    return 0;
-}
 
-static void *string_map_case(void *v, int upper, int rules) {
-    string_t *s = v;
-    int n = 0;
-    uint16_t *u = string_copy_units(s, &n);
-    uint16_t *out = malloc(sizeof(uint16_t) * (size_t)(n * 3 + 2));
-    if (!out) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    int w = 0;
-    int changed = 0;
-    // As in the JDK, a text with no letter to raise stays as it is, so
-    // Lithuanian does not drop a dot from it.
-    if (upper && rules == CASE_LITHUANIAN && !case_has_upper(u, n)) {
-        free(u);
-        free(out);
-        return s;
-    }
-    for (int i = 0; i < n;) {
-        int advance = 1;
-        int cp = wb_code_point_at(u, n, i, &advance);
-        int mapped[3];
-        int mapped_n = 1;
-        int own = rules == CASE_ROOT ? -1
-            : case_language_mapping(rules == CASE_LITHUANIAN, upper, u, n, i, cp, mapped);
-        if (own >= 0) {
-            mapped_n = own;
-        } else if (!upper && cp == 0x0130) {
-            mapped[0] = 0x0069;
-            mapped[1] = 0x0307;
-            mapped_n = 2;
-        } else if (!upper && cp == 0x03A3 && case_is_final_sigma(u, n, i)) {
-            mapped[0] = 0x03C2;
-        } else if (upper) {
-            int exp = case_upper_expansion(cp, mapped);
-            if (exp > 0) {
-                mapped_n = exp;
-            } else {
-                mapped[0] = spacebound_character_upper(cp);
-            }
-        } else {
-            mapped[0] = spacebound_character_lower(cp);
-        }
-        if (mapped_n != 1 || mapped[0] != cp) {
-            changed = 1;
-        } else if (advance == 2) {
-            // Supplementary identity still has to be copied as the original units.
-        }
-        for (int k = 0; k < mapped_n; k++) {
-            case_emit_cp(out, &w, mapped[k]);
-        }
-        i += advance;
-    }
-    if (!changed) {
-        free(u);
-        free(out);
-        return s;
-    }
-    string_t *made = string_from_units(out, w);
-    free(u);
-    free(out);
-    return made;
-}
 
-void *spacebound_string_lower(void *v) {
-    return string_map_case(v, 0, CASE_ROOT);
-}
 
-void *spacebound_string_upper(void *v) {
-    return string_map_case(v, 1, CASE_ROOT);
-}
 
 // Turkish, Azeri and Lithuanian have their own case rules, those of the JDK's
 // ConditionalSpecialCasing.
 
-#include "sb_jdk21_combining.h"
 
-// 0, 230 or, for any other combining class, 1.
-static int case_combining(int cp) {
-    SB_NEWER(combining, cp, delta->value);
-    int low = 0;
-    int high = (int)(sizeof(sb_combining) / sizeof(sb_combining[0])) - 1;
-    while (low <= high) {
-        int mid = (low + high) / 2;
-        if (cp < sb_combining[mid][0]) {
-            high = mid - 1;
-        } else if (cp > sb_combining[mid][1]) {
-            low = mid + 1;
-        } else {
-            return sb_combining[mid][2] ? 230 : 1;
-        }
-    }
-    return 0;
-}
 
-static int case_is_soft_dotted(int cp) {
-    return cp == 'i' || cp == 'j' || cp == 0x012F || cp == 0x0268 || cp == 0x0456 || cp == 0x0458
-        || cp == 0x1D62 || cp == 0x1E2D || cp == 0x1ECB || cp == 0x2071;
-}
 
-static int case_after_soft_dotted(const uint16_t *u, int index) {
-    while (index > 0) {
-        int cp = case_code_point_before(u, index, &index);
-        if (case_is_soft_dotted(cp)) {
-            return 1;
-        }
-        int combining = case_combining(cp);
-        if (combining == 0 || combining == 230) {
-            return 0;
-        }
-    }
-    return 0;
-}
 
-static int case_after_capital_i(const uint16_t *u, int index) {
-    while (index > 0) {
-        int cp = case_code_point_before(u, index, &index);
-        if (cp == 'I') {
-            return 1;
-        }
-        int combining = case_combining(cp);
-        if (combining == 0 || combining == 230) {
-            return 0;
-        }
-    }
-    return 0;
-}
 
-// Whether a mark above follows, or only U+0307 when dot_only is set.
-static int case_before_above(const uint16_t *u, int n, int index, int dot_only) {
-    while (index < n) {
-        int advance = 1;
-        int cp = wb_code_point_at(u, n, index, &advance);
-        int combining = case_combining(cp);
-        if (dot_only ? cp == 0x0307 : combining == 230) {
-            return 1;
-        }
-        if (combining == 0 || combining == 230) {
-            return 0;
-        }
-        index += advance;
-    }
-    return 0;
-}
 
-// The mapping of the code point at index where the language has its own, as the
-// number of code points it maps to, or -1 where it has the usual one.
-static int case_language_mapping(
-    int lithuanian, int upper, const uint16_t *u, int n, int index, int cp, int *out) {
-    if (lithuanian) {
-        if (upper) {
-            return cp == 0x0307 && case_after_soft_dotted(u, index) ? 0 : -1;
-        }
-        int accent = cp == 0x00CC ? 0x0300 : cp == 0x00CD ? 0x0301 : cp == 0x0128 ? 0x0303 : 0;
-        if (accent) {
-            out[0] = 'i';
-            out[1] = 0x0307;
-            out[2] = accent;
-            return 3;
-        }
-        if ((cp == 'I' || cp == 'J' || cp == 0x012E) && case_before_above(u, n, index + 1, 0)) {
-            out[0] = cp == 'I' ? 'i' : cp == 'J' ? 'j' : 0x012F;
-            out[1] = 0x0307;
-            return 2;
-        }
-        return -1;
-    }
-    if (upper) {
-        out[0] = 0x0130;
-        return cp == 'i' ? 1 : -1;
-    }
-    if (cp == 0x0130) {
-        out[0] = 'i';
-        return 1;
-    }
-    if (cp == 0x0307) {
-        return case_after_capital_i(u, index) ? 0 : -1;
-    }
-    out[0] = 0x0131;
-    return cp == 'I' && !case_before_above(u, n, index + 1, 1) ? 1 : -1;
-}
 
-void *spacebound_string_case_locale(void *v, void *locale, int upper) {
-    if (!locale) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    string_t *language = spacebound_locale_get_language(locale);
-    int rules = 0;
-    if (language && sb_string_utf8_length(language) == 2) {
-        if (memcmp(sb_string_utf8(language), "tr", 2) == 0 || memcmp(sb_string_utf8(language), "az", 2) == 0) {
-            rules = CASE_TURKIC;
-        } else if (memcmp(sb_string_utf8(language), "lt", 2) == 0) {
-            rules = CASE_LITHUANIAN;
-        }
-    }
-    return string_map_case(v, upper, rules);
-}
 
 void *spacebound_string_replace_char(void *v, int old_ch, int new_ch) {
     if (old_ch == new_ch) {
@@ -20069,7 +19023,7 @@ void *spacebound_string_replace_char(void *v, int old_ch, int new_ch) {
     }
     string_t *s = v;
     int n = 0;
-    uint16_t *u = string_copy_units(s, &n);
+    uint16_t *u = sb_string_copy_units(s, &n);
     int changed = 0;
     for (int i = 0; i < n; i++) {
         if (u[i] == (uint16_t)old_ch) {
@@ -20081,7 +19035,7 @@ void *spacebound_string_replace_char(void *v, int old_ch, int new_ch) {
         free(u);
         return s;
     }
-    string_t *out = string_from_units(u, n);
+    string_t *out = sb_string_from_units(u, n);
     free(u);
     return out;
 }
@@ -20108,11 +19062,11 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
     if (r->cls != &spacebound_String_class) {
         r = spacebound_default_tostring(replacement);
     }
-    int sl = string_unit_len(s);
-    int tl = string_unit_len(t);
+    int sl = sb_string_unit_len(s);
+    int tl = sb_string_unit_len(t);
     if (tl == 0) {
         // Empty target inserts the replacement between every unit, plus both ends.
-        int rl = string_unit_len(r);
+        int rl = sb_string_unit_len(r);
         int outn = sl + (sl + 1) * rl;
         uint16_t *out = malloc(sizeof(uint16_t) * (size_t)(outn > 0 ? outn : 1));
         if (!out) {
@@ -20128,7 +19082,7 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
                 out[w++] = (uint16_t)string_unit_at(s, i);
             }
         }
-        string_t *made = string_from_units(out, w);
+        string_t *made = sb_string_from_units(out, w);
         free(out);
         return made;
     }
@@ -20136,7 +19090,7 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
         const char *text = (const char *)string_latin1(s);
         const char *end = text + sl;
         const char *sought = (const char *)string_latin1(t);
-        int rl = string_unit_len(r);
+        int rl = sb_string_unit_len(r);
         int64_t length = sl;
         int hits = 0;
         for (const char *at = text; (at = memmem(at, (size_t)(end - at), sought, (size_t)tl)); at += tl) {
@@ -20150,7 +19104,7 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
             spacebound_throw_builtin("java/lang/OutOfMemoryError", "Required length exceeds implementation limit");
             return NULL;
         }
-        string_t *made = string_alloc_latin1((int)length);
+        string_t *made = sb_string_alloc_latin1((int)length);
         // The allocation can collect, which does not move `s`, `t` or `r`:
         // this frame holds them.
         char *to = (char *)string_latin1_buffer(made);
@@ -20185,7 +19139,7 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
     if (hits == 0) {
         return s;
     }
-    int rl = string_unit_len(r);
+    int rl = sb_string_unit_len(r);
     int outn = sl + hits * (rl - tl);
     uint16_t *out = malloc(sizeof(uint16_t) * (size_t)(outn > 0 ? outn : 1));
     if (!out) {
@@ -20213,71 +19167,9 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
             i++;
         }
     }
-    string_t *made = string_from_units(out, w);
+    string_t *made = sb_string_from_units(out, w);
     free(out);
     return made;
-}
-
-void spacebound_sb_insert_string(void *v, int offset, void *text) {
-    sb_t *sb = v;
-    if (!sb) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    if (offset < 0 || offset > sb->count) {
-        char buf[96];
-        snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", offset, sb->count, sb->count);
-        spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", buf);
-        return;
-    }
-    sb_splice_string(sb, offset, offset, text ? text : LITERAL("null"));
-}
-
-void spacebound_sb_delete_char(void *v, int index) {
-    sb_t *sb = v;
-    if (!sb) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    if (index < 0 || index >= sb->count) {
-        throw_string_index(index, sb->count);
-        return;
-    }
-    sb_splice_units(sb, index, index + 1, NULL, 0);
-}
-
-void spacebound_sb_reverse(void *v) {
-    sb_t *sb = v;
-    if (!sb) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    int n = sb->count;
-    if (sb->coder == STRING_LATIN1) {
-        uint8_t *p = sb_latin1(sb);
-        for (int i = 0, j = n - 1; i < j; i++, j--) {
-            uint8_t t = p[i];
-            p[i] = p[j];
-            p[j] = t;
-        }
-        return;
-    }
-    uint16_t *cur = sb_utf16(sb);
-    for (int i = 0, j = n - 1; i < j; i++, j--) {
-        uint16_t t = cur[i];
-        cur[i] = cur[j];
-        cur[j] = t;
-    }
-    // A reversed pair is low then high; swap those back into high-low order.
-    // JDK reverse keeps pairs as pairs.
-    for (int i = 0; i < n - 1; i++) {
-        if (cur[i] >= 0xDC00 && cur[i] <= 0xDFFF && cur[i + 1] >= 0xD800 && cur[i + 1] <= 0xDBFF) {
-            uint16_t tmp = cur[i];
-            cur[i] = cur[i + 1];
-            cur[i + 1] = tmp;
-            i++;
-        }
-    }
 }
 
 double sb_bits_d(unsigned long long bits) {
@@ -20315,7 +19207,7 @@ static int parse_signed(void *v, int bits, long long *out) {
         return 0;
     }
     int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
+    uint16_t *units = sb_string_copy_units(s, &n);
     int i = 0;
     int neg = 0;
     if (n > 0 && (units[0] == '+' || units[0] == '-')) {
@@ -20517,24 +19409,6 @@ void *spacebound_optional_get(void *opt) {
     return o->value;
 }
 
-void *spacebound_string_get_bytes(void *sv) {
-    if (!sv) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    string_t *s = sv;
-    if (!string_is_ascii(s)) {
-        // UTF-8 as the JDK writes it: a lone surrogate becomes '?'.
-        return spacebound_string_get_bytes_charset(sv, sb_string_of("UTF-8"));
-    }
-    void *array = spacebound_new_primitive_array('B', string_length(s));
-    if (!array || spacebound_pending) {
-        return NULL;
-    }
-    memcpy(ARRAY_DATA(array), string_latin1(s), (size_t)string_length(s));
-    return array;
-}
-
 int spacebound_string_content_equals(void *sv, void *other) {
     if (!sv) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -20572,8 +19446,8 @@ int spacebound_string_region_matches(void *sv, int toffset, void *other, int oof
     string_t *s = sv;
     string_t *o = other;
     // A negative length matches, as on the JVM.
-    if (toffset < 0 || ooffset < 0 || toffset > (long long)string_unit_len(s) - len
-        || ooffset > (long long)string_unit_len(o) - len) {
+    if (toffset < 0 || ooffset < 0 || toffset > (long long)sb_string_unit_len(s) - len
+        || ooffset > (long long)sb_string_unit_len(o) - len) {
         return 0;
     }
     for (int i = 0; i < len; i++) {
@@ -20586,7 +19460,7 @@ int spacebound_string_region_matches(void *sv, int toffset, void *other, int oof
 
 void *spacebound_string_strip_leading(void *sv) {
     string_t *s = sv;
-    int n = string_unit_len(s);
+    int n = sb_string_unit_len(s);
     int begin = 0;
     while (begin < n && unit_is_strip(string_unit_at(s, begin))) {
         begin++;
@@ -20596,7 +19470,7 @@ void *spacebound_string_strip_leading(void *sv) {
 
 void *spacebound_string_strip_trailing(void *sv) {
     string_t *s = sv;
-    int n = string_unit_len(s);
+    int n = sb_string_unit_len(s);
     int end = n;
     while (end > 0 && unit_is_strip(string_unit_at(s, end - 1))) {
         end--;
@@ -20606,9 +19480,9 @@ void *spacebound_string_strip_trailing(void *sv) {
 
 int spacebound_string_code_point_at(void *sv, int index) {
     string_t *s = sv;
-    int n = string_unit_len(s);
+    int n = sb_string_unit_len(s);
     if (index < 0 || index >= n) {
-        throw_string_index(index, n);
+        sb_throw_string_index(index, n);
         return 0;
     }
     int ch = string_unit_at(s, index);
@@ -20651,73 +19525,6 @@ void *spacebound_string_join_seq(void *delim, void *parts) {
         texts[at++] = text;
     }
     return string_join_parts((string_t *const *)texts, at);
-}
-
-// Throws if the range is not one of the characters of the builder.
-static int is_outside_builder(sb_t *sb, int begin, int end) {
-    if (begin >= 0 && begin <= end && end <= sb->count) {
-        return 0;
-    }
-    char buf[96];
-    snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", begin, end, sb->count);
-    spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", buf);
-    return 1;
-}
-
-void *spacebound_sb_substring(void *v, int begin, int end) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    sb_t *sb = v;
-    return is_outside_builder(sb, begin, end) ? NULL : spacebound_cs_subsequence(sb, begin, end);
-}
-
-int spacebound_sb_indexof(void *v, void *part) {
-    if (!v || !part) {
-        spacebound_throw_builtin("java/lang/NullPointerException",
-            v ? "Cannot invoke \"String.length()\" because \"tgtStr\" is null" : NULL);
-        return -1;
-    }
-    void *text = spacebound_sb_tostring(v);
-    return spacebound_string_indexof_str(text, part, 0);
-}
-
-void spacebound_sb_delete(void *v, int begin, int end) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    sb_t *sb = v;
-    if (end > sb->count) {
-        end = sb->count;
-    }
-    if (is_outside_builder(sb, begin, end) || begin == end) {
-        return;
-    }
-    sb_splice_units(sb, begin, end, NULL, 0);
-}
-
-void spacebound_sb_replace(void *v, int begin, int end, void *text) {
-    spacebound_sb_delete(v, begin, end);
-    if (spacebound_pending) {
-        return;
-    }
-    spacebound_sb_insert_string(v, begin, text);
-}
-
-void spacebound_sb_insert_int(void *v, int offset, int value) {
-    void *text = spacebound_string_valueof_int(value);
-    spacebound_sb_insert_string(v, offset, text);
-}
-
-int spacebound_sb_capacity(void *v) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return 0;
-    }
-    sb_t *sb = v;
-    return sb->ccap;
 }
 
 static void append_bytes(char **buf, int *len, int *cap, const char *text, int n) {
@@ -20767,7 +19574,7 @@ void *spacebound_arrays_tostring(void *array) {
             tn = snprintf(tmp, sizeof(tmp), "%d", array_int(array, name[1], i));
         } else if (strcmp(name, "[C") == 0) {
             char ch[4];
-            int cn = encode_code_point((uint32_t)array_int(array, 'C', i), ch);
+            int cn = sb_encode_code_point((uint32_t)array_int(array, 'C', i), ch);
             append_bytes(&buf, &len, &cap, ch, cn);
             continue;
         } else if (strcmp(name, "[F") == 0) {
@@ -21207,334 +20014,15 @@ float spacebound_float_parse(void *s) {
     return v;
 }
 
-static const int sb_digit_ranges[][2] = {
-{48,57},{1632,1641},{1776,1785},{1984,1993},{2406,2415},{2534,2543},{2662,2671},{2790,2799},
-{2918,2927},{3046,3055},{3174,3183},{3302,3311},{3430,3439},{3558,3567},{3664,3673},{3792,3801},
-{3872,3881},{4160,4169},{4240,4249},{6112,6121},{6160,6169},{6470,6479},{6608,6617},{6784,6793},
-{6800,6809},{6992,7001},{7088,7097},{7232,7241},{7248,7257},{42528,42537},{43216,43225},{43264,43273},
-{43472,43481},{43504,43513},{43600,43609},{44016,44025},{65296,65305},{66720,66729},{68912,68921},{69734,69743},
-{69872,69881},{69942,69951},{70096,70105},{70384,70393},{70736,70745},{70864,70873},{71248,71257},{71360,71369},
-{71472,71481},{71904,71913},{72016,72025},{72784,72793},{73040,73049},{73120,73129},{73552,73561},{92768,92777},
-{92864,92873},{93008,93017},{120782,120831},{123200,123209},{123632,123641},{124144,124153},{125264,125273},{130032,130041},
 
-};
-static const int sb_digit_ranges_n = (int)(sizeof(sb_digit_ranges)/sizeof(sb_digit_ranges[0]));
-static const int sb_letter_ranges[][2] = {
-{65,90},{97,122},{170,170},{181,181},{186,186},{192,214},{216,246},{248,705},
-{710,721},{736,740},{748,748},{750,750},{880,884},{886,887},{890,893},{895,895},
-{902,902},{904,906},{908,908},{910,929},{931,1013},{1015,1153},{1162,1327},{1329,1366},
-{1369,1369},{1376,1416},{1488,1514},{1519,1522},{1568,1610},{1646,1647},{1649,1747},{1749,1749},
-{1765,1766},{1774,1775},{1786,1788},{1791,1791},{1808,1808},{1810,1839},{1869,1957},{1969,1969},
-{1994,2026},{2036,2037},{2042,2042},{2048,2069},{2074,2074},{2084,2084},{2088,2088},{2112,2136},
-{2144,2154},{2160,2183},{2185,2190},{2208,2249},{2308,2361},{2365,2365},{2384,2384},{2392,2401},
-{2417,2432},{2437,2444},{2447,2448},{2451,2472},{2474,2480},{2482,2482},{2486,2489},{2493,2493},
-{2510,2510},{2524,2525},{2527,2529},{2544,2545},{2556,2556},{2565,2570},{2575,2576},{2579,2600},
-{2602,2608},{2610,2611},{2613,2614},{2616,2617},{2649,2652},{2654,2654},{2674,2676},{2693,2701},
-{2703,2705},{2707,2728},{2730,2736},{2738,2739},{2741,2745},{2749,2749},{2768,2768},{2784,2785},
-{2809,2809},{2821,2828},{2831,2832},{2835,2856},{2858,2864},{2866,2867},{2869,2873},{2877,2877},
-{2908,2909},{2911,2913},{2929,2929},{2947,2947},{2949,2954},{2958,2960},{2962,2965},{2969,2970},
-{2972,2972},{2974,2975},{2979,2980},{2984,2986},{2990,3001},{3024,3024},{3077,3084},{3086,3088},
-{3090,3112},{3114,3129},{3133,3133},{3160,3162},{3165,3165},{3168,3169},{3200,3200},{3205,3212},
-{3214,3216},{3218,3240},{3242,3251},{3253,3257},{3261,3261},{3293,3294},{3296,3297},{3313,3314},
-{3332,3340},{3342,3344},{3346,3386},{3389,3389},{3406,3406},{3412,3414},{3423,3425},{3450,3455},
-{3461,3478},{3482,3505},{3507,3515},{3517,3517},{3520,3526},{3585,3632},{3634,3635},{3648,3654},
-{3713,3714},{3716,3716},{3718,3722},{3724,3747},{3749,3749},{3751,3760},{3762,3763},{3773,3773},
-{3776,3780},{3782,3782},{3804,3807},{3840,3840},{3904,3911},{3913,3948},{3976,3980},{4096,4138},
-{4159,4159},{4176,4181},{4186,4189},{4193,4193},{4197,4198},{4206,4208},{4213,4225},{4238,4238},
-{4256,4293},{4295,4295},{4301,4301},{4304,4346},{4348,4680},{4682,4685},{4688,4694},{4696,4696},
-{4698,4701},{4704,4744},{4746,4749},{4752,4784},{4786,4789},{4792,4798},{4800,4800},{4802,4805},
-{4808,4822},{4824,4880},{4882,4885},{4888,4954},{4992,5007},{5024,5109},{5112,5117},{5121,5740},
-{5743,5759},{5761,5786},{5792,5866},{5873,5880},{5888,5905},{5919,5937},{5952,5969},{5984,5996},
-{5998,6000},{6016,6067},{6103,6103},{6108,6108},{6176,6264},{6272,6276},{6279,6312},{6314,6314},
-{6320,6389},{6400,6430},{6480,6509},{6512,6516},{6528,6571},{6576,6601},{6656,6678},{6688,6740},
-{6823,6823},{6917,6963},{6981,6988},{7043,7072},{7086,7087},{7098,7141},{7168,7203},{7245,7247},
-{7258,7293},{7296,7304},{7312,7354},{7357,7359},{7401,7404},{7406,7411},{7413,7414},{7418,7418},
-{7424,7615},{7680,7957},{7960,7965},{7968,8005},{8008,8013},{8016,8023},{8025,8025},{8027,8027},
-{8029,8029},{8031,8061},{8064,8116},{8118,8124},{8126,8126},{8130,8132},{8134,8140},{8144,8147},
-{8150,8155},{8160,8172},{8178,8180},{8182,8188},{8305,8305},{8319,8319},{8336,8348},{8450,8450},
-{8455,8455},{8458,8467},{8469,8469},{8473,8477},{8484,8484},{8486,8486},{8488,8488},{8490,8493},
-{8495,8505},{8508,8511},{8517,8521},{8526,8526},{8579,8580},{11264,11492},{11499,11502},{11506,11507},
-{11520,11557},{11559,11559},{11565,11565},{11568,11623},{11631,11631},{11648,11670},{11680,11686},{11688,11694},
-{11696,11702},{11704,11710},{11712,11718},{11720,11726},{11728,11734},{11736,11742},{11823,11823},{12293,12294},
-{12337,12341},{12347,12348},{12353,12438},{12445,12447},{12449,12538},{12540,12543},{12549,12591},{12593,12686},
-{12704,12735},{12784,12799},{13312,19903},{19968,42124},{42192,42237},{42240,42508},{42512,42527},{42538,42539},
-{42560,42606},{42623,42653},{42656,42725},{42775,42783},{42786,42888},{42891,42954},{42960,42961},{42963,42963},
-{42965,42969},{42994,43009},{43011,43013},{43015,43018},{43020,43042},{43072,43123},{43138,43187},{43250,43255},
-{43259,43259},{43261,43262},{43274,43301},{43312,43334},{43360,43388},{43396,43442},{43471,43471},{43488,43492},
-{43494,43503},{43514,43518},{43520,43560},{43584,43586},{43588,43595},{43616,43638},{43642,43642},{43646,43695},
-{43697,43697},{43701,43702},{43705,43709},{43712,43712},{43714,43714},{43739,43741},{43744,43754},{43762,43764},
-{43777,43782},{43785,43790},{43793,43798},{43808,43814},{43816,43822},{43824,43866},{43868,43881},{43888,44002},
-{44032,55203},{55216,55238},{55243,55291},{63744,64109},{64112,64217},{64256,64262},{64275,64279},{64285,64285},
-{64287,64296},{64298,64310},{64312,64316},{64318,64318},{64320,64321},{64323,64324},{64326,64433},{64467,64829},
-{64848,64911},{64914,64967},{65008,65019},{65136,65140},{65142,65276},{65313,65338},{65345,65370},{65382,65470},
-{65474,65479},{65482,65487},{65490,65495},{65498,65500},{65536,65547},{65549,65574},{65576,65594},{65596,65597},
-{65599,65613},{65616,65629},{65664,65786},{66176,66204},{66208,66256},{66304,66335},{66349,66368},{66370,66377},
-{66384,66421},{66432,66461},{66464,66499},{66504,66511},{66560,66717},{66736,66771},{66776,66811},{66816,66855},
-{66864,66915},{66928,66938},{66940,66954},{66956,66962},{66964,66965},{66967,66977},{66979,66993},{66995,67001},
-{67003,67004},{67072,67382},{67392,67413},{67424,67431},{67456,67461},{67463,67504},{67506,67514},{67584,67589},
-{67592,67592},{67594,67637},{67639,67640},{67644,67644},{67647,67669},{67680,67702},{67712,67742},{67808,67826},
-{67828,67829},{67840,67861},{67872,67897},{67968,68023},{68030,68031},{68096,68096},{68112,68115},{68117,68119},
-{68121,68149},{68192,68220},{68224,68252},{68288,68295},{68297,68324},{68352,68405},{68416,68437},{68448,68466},
-{68480,68497},{68608,68680},{68736,68786},{68800,68850},{68864,68899},{69248,69289},{69296,69297},{69376,69404},
-{69415,69415},{69424,69445},{69488,69505},{69552,69572},{69600,69622},{69635,69687},{69745,69746},{69749,69749},
-{69763,69807},{69840,69864},{69891,69926},{69956,69956},{69959,69959},{69968,70002},{70006,70006},{70019,70066},
-{70081,70084},{70106,70106},{70108,70108},{70144,70161},{70163,70187},{70207,70208},{70272,70278},{70280,70280},
-{70282,70285},{70287,70301},{70303,70312},{70320,70366},{70405,70412},{70415,70416},{70419,70440},{70442,70448},
-{70450,70451},{70453,70457},{70461,70461},{70480,70480},{70493,70497},{70656,70708},{70727,70730},{70751,70753},
-{70784,70831},{70852,70853},{70855,70855},{71040,71086},{71128,71131},{71168,71215},{71236,71236},{71296,71338},
-{71352,71352},{71424,71450},{71488,71494},{71680,71723},{71840,71903},{71935,71942},{71945,71945},{71948,71955},
-{71957,71958},{71960,71983},{71999,71999},{72001,72001},{72096,72103},{72106,72144},{72161,72161},{72163,72163},
-{72192,72192},{72203,72242},{72250,72250},{72272,72272},{72284,72329},{72349,72349},{72368,72440},{72704,72712},
-{72714,72750},{72768,72768},{72818,72847},{72960,72966},{72968,72969},{72971,73008},{73030,73030},{73056,73061},
-{73063,73064},{73066,73097},{73112,73112},{73440,73458},{73474,73474},{73476,73488},{73490,73523},{73648,73648},
-{73728,74649},{74880,75075},{77712,77808},{77824,78895},{78913,78918},{82944,83526},{92160,92728},{92736,92766},
-{92784,92862},{92880,92909},{92928,92975},{92992,92995},{93027,93047},{93053,93071},{93760,93823},{93952,94026},
-{94032,94032},{94099,94111},{94176,94177},{94179,94179},{94208,100343},{100352,101589},{101632,101640},{110576,110579},
-{110581,110587},{110589,110590},{110592,110882},{110898,110898},{110928,110930},{110933,110933},{110948,110951},{110960,111355},
-{113664,113770},{113776,113788},{113792,113800},{113808,113817},{119808,119892},{119894,119964},{119966,119967},{119970,119970},
-{119973,119974},{119977,119980},{119982,119993},{119995,119995},{119997,120003},{120005,120069},{120071,120074},{120077,120084},
-{120086,120092},{120094,120121},{120123,120126},{120128,120132},{120134,120134},{120138,120144},{120146,120485},{120488,120512},
-{120514,120538},{120540,120570},{120572,120596},{120598,120628},{120630,120654},{120656,120686},{120688,120712},{120714,120744},
-{120746,120770},{120772,120779},{122624,122654},{122661,122666},{122928,122989},{123136,123180},{123191,123197},{123214,123214},
-{123536,123565},{123584,123627},{124112,124139},{124896,124902},{124904,124907},{124909,124910},{124912,124926},{124928,125124},
-{125184,125251},{125259,125259},{126464,126467},{126469,126495},{126497,126498},{126500,126500},{126503,126503},{126505,126514},
-{126516,126519},{126521,126521},{126523,126523},{126530,126530},{126535,126535},{126537,126537},{126539,126539},{126541,126543},
-{126545,126546},{126548,126548},{126551,126551},{126553,126553},{126555,126555},{126557,126557},{126559,126559},{126561,126562},
-{126564,126564},{126567,126570},{126572,126578},{126580,126583},{126585,126588},{126590,126590},{126592,126601},{126603,126619},
-{126625,126627},{126629,126633},{126635,126651},{131072,173791},{173824,177977},{177984,178205},{178208,183969},{183984,191456},
-{194560,195101},{196608,201546},{201552,205743},
-};
-static const int sb_letter_ranges_n = (int)(sizeof(sb_letter_ranges)/sizeof(sb_letter_ranges[0]));
 
-static int sb_in_ranges(const int ranges[][2], int n, int cp) {
-    int lo = 0, hi = n - 1;
-    while (lo <= hi) {
-        int mid = (lo + hi) >> 1;
-        if (cp < ranges[mid][0]) hi = mid - 1;
-        else if (cp > ranges[mid][1]) lo = mid + 1;
-        else return 1;
-    }
-    return 0;
-}
 
-int spacebound_character_is_digit(int ch) {
-    SB_NEWER(type, ch, delta->value == 9);
-    return sb_in_ranges(sb_digit_ranges, sb_digit_ranges_n, ch);
-}
 
-int spacebound_character_is_letter(int ch) {
-    SB_NEWER(type, ch, delta->value >= 1 && delta->value <= 5);
-    return sb_in_ranges(sb_letter_ranges, sb_letter_ranges_n, ch);
-}
 
-int spacebound_character_is_whitespace(int ch) {
-    return unit_is_java_whitespace(ch);
-}
 
-static const unsigned short sb_upper_from[] = {
-97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,
-113,114,115,116,117,118,119,120,121,122,181,224,225,226,227,228,
-229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,
-245,246,248,249,250,251,252,253,254,255,257,259,261,263,265,267,
-269,271,273,275,277,279,281,283,285,287,289,291,293,295,297,299,
-301,303,305,307,309,311,314,316,318,320,322,324,326,328,331,333,
-335,337,339,341,343,345,347,349,351,353,355,357,359,361,363,365,
-367,369,371,373,375,378,380,382,383,384,387,389,392,396,402,405,
-409,410,414,417,419,421,424,429,432,436,438,441,445,447,453,454,
-456,457,459,460,462,464,466,468,470,472,474,476,477,479,481,483,
-485,487,489,491,493,495,498,499,501,505,507,509,511,513,515,517,
-519,521,523,525,527,529,531,533,535,537,539,541,543,547,549,551,
-553,555,557,559,561,563,572,575,576,578,583,585,587,589,591,592,
-593,594,595,596,598,599,601,603,604,608,609,611,613,614,616,617,
-618,619,620,623,625,626,629,637,640,642,643,647,648,649,650,651,
-652,658,669,670,837,881,883,887,891,892,893,940,941,942,943,945,
-946,947,948,949,950,951,952,953,954,955,956,957,958,959,960,961,
-962,963,964,965,966,967,968,969,970,971,972,973,974,976,977,981,
-982,983,985,987,989,991,993,995,997,999,1001,1003,1005,1007,1008,1009,
-1010,1011,1013,1016,1019,1072,1073,1074,1075,1076,1077,1078,1079,1080,1081,1082,
-1083,1084,1085,1086,1087,1088,1089,1090,1091,1092,1093,1094,1095,1096,1097,1098,
-1099,1100,1101,1102,1103,1104,1105,1106,1107,1108,1109,1110,1111,1112,1113,1114,
-1115,1116,1117,1118,1119,1121,1123,1125,1127,1129,1131,1133,1135,1137,1139,1141,
-1143,1145,1147,1149,1151,1153,1163,1165,1167,1169,1171,1173,1175,1177,1179,1181,
-1183,1185,1187,1189,1191,1193,1195,1197,1199,1201,1203,1205,1207,1209,1211,1213,
-1215,1218,1220,1222,1224,1226,1228,1230,1231,1233,1235,1237,1239,1241,1243,1245,
-1247,1249,1251,1253,1255,1257,1259,1261,1263,1265,1267,1269,1271,1273,1275,1277,
-1279,1281,1283,1285,1287,1289,1291,1293,1295,1297,1299,1301,1303,1305,1307,1309,
-1311,1313,1315,1317,1319,1321,1323,1325,1327,1377,1378,1379,1380,1381,1382,1383,
-1384,1385,1386,1387,1388,1389,1390,1391,1392,1393,1394,1395,1396,1397,1398,1399,
-1400,1401,1402,1403,1404,1405,1406,1407,1408,1409,1410,1411,1412,1413,1414,4304,
-4305,4306,4307,4308,4309,4310,4311,4312,4313,4314,4315,4316,4317,4318,4319,4320,
-4321,4322,4323,4324,4325,4326,4327,4328,4329,4330,4331,4332,4333,4334,4335,4336,
-4337,4338,4339,4340,4341,4342,4343,4344,4345,4346,4349,4350,4351,5112,5113,5114,
-5115,5116,5117,7296,7297,7298,7299,7300,7301,7302,7303,7304,7545,7549,7566,7681,
-7683,7685,7687,7689,7691,7693,7695,7697,7699,7701,7703,7705,7707,7709,7711,7713,
-7715,7717,7719,7721,7723,7725,7727,7729,7731,7733,7735,7737,7739,7741,7743,7745,
-7747,7749,7751,7753,7755,7757,7759,7761,7763,7765,7767,7769,7771,7773,7775,7777,
-7779,7781,7783,7785,7787,7789,7791,7793,7795,7797,7799,7801,7803,7805,7807,7809,
-7811,7813,7815,7817,7819,7821,7823,7825,7827,7829,7835,7841,7843,7845,7847,7849,
-7851,7853,7855,7857,7859,7861,7863,7865,7867,7869,7871,7873,7875,7877,7879,7881,
-7883,7885,7887,7889,7891,7893,7895,7897,7899,7901,7903,7905,7907,7909,7911,7913,
-7915,7917,7919,7921,7923,7925,7927,7929,7931,7933,7935,7936,7937,7938,7939,7940,
-7941,7942,7943,7952,7953,7954,7955,7956,7957,7968,7969,7970,7971,7972,7973,7974,
-7975,7984,7985,7986,7987,7988,7989,7990,7991,8000,8001,8002,8003,8004,8005,8017,
-8019,8021,8023,8032,8033,8034,8035,8036,8037,8038,8039,8048,8049,8050,8051,8052,
-8053,8054,8055,8056,8057,8058,8059,8060,8061,8064,8065,8066,8067,8068,8069,8070,
-8071,8080,8081,8082,8083,8084,8085,8086,8087,8096,8097,8098,8099,8100,8101,8102,
-8103,8112,8113,8115,8126,8131,8144,8145,8160,8161,8165,8179,8526,8560,8561,8562,
-8563,8564,8565,8566,8567,8568,8569,8570,8571,8572,8573,8574,8575,8580,9424,9425,
-9426,9427,9428,9429,9430,9431,9432,9433,9434,9435,9436,9437,9438,9439,9440,9441,
-9442,9443,9444,9445,9446,9447,9448,9449,11312,11313,11314,11315,11316,11317,11318,11319,
-11320,11321,11322,11323,11324,11325,11326,11327,11328,11329,11330,11331,11332,11333,11334,11335,
-11336,11337,11338,11339,11340,11341,11342,11343,11344,11345,11346,11347,11348,11349,11350,11351,
-11352,11353,11354,11355,11356,11357,11358,11359,11361,11365,11366,11368,11370,11372,11379,11382,
-11393,11395,11397,11399,11401,11403,11405,11407,11409,11411,11413,11415,11417,11419,11421,11423,
-11425,11427,11429,11431,11433,11435,11437,11439,11441,11443,11445,11447,11449,11451,11453,11455,
-11457,11459,11461,11463,11465,11467,11469,11471,11473,11475,11477,11479,11481,11483,11485,11487,
-11489,11491,11500,11502,11507,11520,11521,11522,11523,11524,11525,11526,11527,11528,11529,11530,
-11531,11532,11533,11534,11535,11536,11537,11538,11539,11540,11541,11542,11543,11544,11545,11546,
-11547,11548,11549,11550,11551,11552,11553,11554,11555,11556,11557,11559,11565,42561,42563,42565,
-42567,42569,42571,42573,42575,42577,42579,42581,42583,42585,42587,42589,42591,42593,42595,42597,
-42599,42601,42603,42605,42625,42627,42629,42631,42633,42635,42637,42639,42641,42643,42645,42647,
-42649,42651,42787,42789,42791,42793,42795,42797,42799,42803,42805,42807,42809,42811,42813,42815,
-42817,42819,42821,42823,42825,42827,42829,42831,42833,42835,42837,42839,42841,42843,42845,42847,
-42849,42851,42853,42855,42857,42859,42861,42863,42874,42876,42879,42881,42883,42885,42887,42892,
-42897,42899,42900,42903,42905,42907,42909,42911,42913,42915,42917,42919,42921,42933,42935,42937,
-42939,42941,42943,42945,42947,42952,42954,42961,42967,42969,42998,43859,43888,43889,43890,43891,
-43892,43893,43894,43895,43896,43897,43898,43899,43900,43901,43902,43903,43904,43905,43906,43907,
-43908,43909,43910,43911,43912,43913,43914,43915,43916,43917,43918,43919,43920,43921,43922,43923,
-43924,43925,43926,43927,43928,43929,43930,43931,43932,43933,43934,43935,43936,43937,43938,43939,
-43940,43941,43942,43943,43944,43945,43946,43947,43948,43949,43950,43951,43952,43953,43954,43955,
-43956,43957,43958,43959,43960,43961,43962,43963,43964,43965,43966,43967,65345,65346,65347,65348,
-65349,65350,65351,65352,65353,65354,65355,65356,65357,65358,65359,65360,65361,65362,65363,65364,
-65365,65366,65367,65368,65369,65370,
-};
-static const unsigned short sb_upper_to[] = {65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,924,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,216,217,218,219,220,221,222,376,256,258,260,262,264,266,268,270,272,274,276,278,280,282,284,286,288,290,292,294,296,298,300,302,73,306,308,310,313,315,317,319,321,323,325,327,330,332,334,336,338,340,342,344,346,348,350,352,354,356,358,360,362,364,366,368,370,372,374,377,379,381,83,579,386,388,391,395,401,502,408,573,544,416,418,420,423,428,431,435,437,440,444,503,452,452,455,455,458,458,461,463,465,467,469,471,473,475,398,478,480,482,484,486,488,490,492,494,497,497,500,504,506,508,510,512,514,516,518,520,522,524,526,528,530,532,534,536,538,540,542,546,548,550,552,554,556,558,560,562,571,11390,11391,577,582,584,586,588,590,11375,11373,11376,385,390,393,394,399,400,42923,403,42924,404,42893,42922,407,406,42926,11362,42925,412,11374,413,415,11364,422,42949,425,42929,430,580,433,434,581,439,42930,42928,921,880,882,886,1021,1022,1023,902,904,905,906,913,914,915,916,917,918,919,920,921,922,923,924,925,926,927,928,929,931,931,932,933,934,935,936,937,938,939,908,910,911,914,920,934,928,975,984,986,988,990,992,994,996,998,1000,1002,1004,1006,922,929,1017,895,917,1015,1018,1040,1041,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055,1056,1057,1058,1059,1060,1061,1062,1063,1064,1065,1066,1067,1068,1069,1070,1071,1024,1025,1026,1027,1028,1029,1030,1031,1032,1033,1034,1035,1036,1037,1038,1039,1120,1122,1124,1126,1128,1130,1132,1134,1136,1138,1140,1142,1144,1146,1148,1150,1152,1162,1164,1166,1168,1170,1172,1174,1176,1178,1180,1182,1184,1186,1188,1190,1192,1194,1196,1198,1200,1202,1204,1206,1208,1210,1212,1214,1217,1219,1221,1223,1225,1227,1229,1216,1232,1234,1236,1238,1240,1242,1244,1246,1248,1250,1252,1254,1256,1258,1260,1262,1264,1266,1268,1270,1272,1274,1276,1278,1280,1282,1284,1286,1288,1290,1292,1294,1296,1298,1300,1302,1304,1306,1308,1310,1312,1314,1316,1318,1320,1322,1324,1326,1329,1330,1331,1332,1333,1334,1335,1336,1337,1338,1339,1340,1341,1342,1343,1344,1345,1346,1347,1348,1349,1350,1351,1352,1353,1354,1355,1356,1357,1358,1359,1360,1361,1362,1363,1364,1365,1366,7312,7313,7314,7315,7316,7317,7318,7319,7320,7321,7322,7323,7324,7325,7326,7327,7328,7329,7330,7331,7332,7333,7334,7335,7336,7337,7338,7339,7340,7341,7342,7343,7344,7345,7346,7347,7348,7349,7350,7351,7352,7353,7354,7357,7358,7359,5104,5105,5106,5107,5108,5109,1042,1044,1054,1057,1058,1058,1066,1122,42570,42877,11363,42950,7680,7682,7684,7686,7688,7690,7692,7694,7696,7698,7700,7702,7704,7706,7708,7710,7712,7714,7716,7718,7720,7722,7724,7726,7728,7730,7732,7734,7736,7738,7740,7742,7744,7746,7748,7750,7752,7754,7756,7758,7760,7762,7764,7766,7768,7770,7772,7774,7776,7778,7780,7782,7784,7786,7788,7790,7792,7794,7796,7798,7800,7802,7804,7806,7808,7810,7812,7814,7816,7818,7820,7822,7824,7826,7828,7776,7840,7842,7844,7846,7848,7850,7852,7854,7856,7858,7860,7862,7864,7866,7868,7870,7872,7874,7876,7878,7880,7882,7884,7886,7888,7890,7892,7894,7896,7898,7900,7902,7904,7906,7908,7910,7912,7914,7916,7918,7920,7922,7924,7926,7928,7930,7932,7934,7944,7945,7946,7947,7948,7949,7950,7951,7960,7961,7962,7963,7964,7965,7976,7977,7978,7979,7980,7981,7982,7983,7992,7993,7994,7995,7996,7997,7998,7999,8008,8009,8010,8011,8012,8013,8025,8027,8029,8031,8040,8041,8042,8043,8044,8045,8046,8047,8122,8123,8136,8137,8138,8139,8154,8155,8184,8185,8170,8171,8186,8187,8072,8073,8074,8075,8076,8077,8078,8079,8088,8089,8090,8091,8092,8093,8094,8095,8104,8105,8106,8107,8108,8109,8110,8111,8120,8121,8124,921,8140,8152,8153,8168,8169,8172,8188,8498,8544,8545,8546,8547,8548,8549,8550,8551,8552,8553,8554,8555,8556,8557,8558,8559,8579,9398,9399,9400,9401,9402,9403,9404,9405,9406,9407,9408,9409,9410,9411,9412,9413,9414,9415,9416,9417,9418,9419,9420,9421,9422,9423,11264,11265,11266,11267,11268,11269,11270,11271,11272,11273,11274,11275,11276,11277,11278,11279,11280,11281,11282,11283,11284,11285,11286,11287,11288,11289,11290,11291,11292,11293,11294,11295,11296,11297,11298,11299,11300,11301,11302,11303,11304,11305,11306,11307,11308,11309,11310,11311,11360,570,574,11367,11369,11371,11378,11381,11392,11394,11396,11398,11400,11402,11404,11406,11408,11410,11412,11414,11416,11418,11420,11422,11424,11426,11428,11430,11432,11434,11436,11438,11440,11442,11444,11446,11448,11450,11452,11454,11456,11458,11460,11462,11464,11466,11468,11470,11472,11474,11476,11478,11480,11482,11484,11486,11488,11490,11499,11501,11506,4256,4257,4258,4259,4260,4261,4262,4263,4264,4265,4266,4267,4268,4269,4270,4271,4272,4273,4274,4275,4276,4277,4278,4279,4280,4281,4282,4283,4284,4285,4286,4287,4288,4289,4290,4291,4292,4293,4295,4301,42560,42562,42564,42566,42568,42570,42572,42574,42576,42578,42580,42582,42584,42586,42588,42590,42592,42594,42596,42598,42600,42602,42604,42624,42626,42628,42630,42632,42634,42636,42638,42640,42642,42644,42646,42648,42650,42786,42788,42790,42792,42794,42796,42798,42802,42804,42806,42808,42810,42812,42814,42816,42818,42820,42822,42824,42826,42828,42830,42832,42834,42836,42838,42840,42842,42844,42846,42848,42850,42852,42854,42856,42858,42860,42862,42873,42875,42878,42880,42882,42884,42886,42891,42896,42898,42948,42902,42904,42906,42908,42910,42912,42914,42916,42918,42920,42932,42934,42936,42938,42940,42942,42944,42946,42951,42953,42960,42966,42968,42997,42931,5024,5025,5026,5027,5028,5029,5030,5031,5032,5033,5034,5035,5036,5037,5038,5039,5040,5041,5042,5043,5044,5045,5046,5047,5048,5049,5050,5051,5052,5053,5054,5055,5056,5057,5058,5059,5060,5061,5062,5063,5064,5065,5066,5067,5068,5069,5070,5071,5072,5073,5074,5075,5076,5077,5078,5079,5080,5081,5082,5083,5084,5085,5086,5087,5088,5089,5090,5091,5092,5093,5094,5095,5096,5097,5098,5099,5100,5101,5102,5103,65313,65314,65315,65316,65317,65318,65319,65320,65321,65322,65323,65324,65325,65326,65327,65328,65329,65330,65331,65332,65333,65334,65335,65336,65337,65338,
-};
-static const int sb_upper_n = 1190;
-static const unsigned short sb_lower_from[] = {
-65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,
-81,82,83,84,85,86,87,88,89,90,192,193,194,195,196,197,
-198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,
-214,216,217,218,219,220,221,222,256,258,260,262,264,266,268,270,
-272,274,276,278,280,282,284,286,288,290,292,294,296,298,300,302,
-304,306,308,310,313,315,317,319,321,323,325,327,330,332,334,336,
-338,340,342,344,346,348,350,352,354,356,358,360,362,364,366,368,
-370,372,374,376,377,379,381,385,386,388,390,391,393,394,395,398,
-399,400,401,403,404,406,407,408,412,413,415,416,418,420,422,423,
-425,428,430,431,433,434,435,437,439,440,444,452,453,455,456,458,
-459,461,463,465,467,469,471,473,475,478,480,482,484,486,488,490,
-492,494,497,498,500,502,503,504,506,508,510,512,514,516,518,520,
-522,524,526,528,530,532,534,536,538,540,542,544,546,548,550,552,
-554,556,558,560,562,570,571,573,574,577,579,580,581,582,584,586,
-588,590,880,882,886,895,902,904,905,906,908,910,911,913,914,915,
-916,917,918,919,920,921,922,923,924,925,926,927,928,929,931,932,
-933,934,935,936,937,938,939,975,984,986,988,990,992,994,996,998,
-1000,1002,1004,1006,1012,1015,1017,1018,1021,1022,1023,1024,1025,1026,1027,1028,
-1029,1030,1031,1032,1033,1034,1035,1036,1037,1038,1039,1040,1041,1042,1043,1044,
-1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055,1056,1057,1058,1059,1060,
-1061,1062,1063,1064,1065,1066,1067,1068,1069,1070,1071,1120,1122,1124,1126,1128,
-1130,1132,1134,1136,1138,1140,1142,1144,1146,1148,1150,1152,1162,1164,1166,1168,
-1170,1172,1174,1176,1178,1180,1182,1184,1186,1188,1190,1192,1194,1196,1198,1200,
-1202,1204,1206,1208,1210,1212,1214,1216,1217,1219,1221,1223,1225,1227,1229,1232,
-1234,1236,1238,1240,1242,1244,1246,1248,1250,1252,1254,1256,1258,1260,1262,1264,
-1266,1268,1270,1272,1274,1276,1278,1280,1282,1284,1286,1288,1290,1292,1294,1296,
-1298,1300,1302,1304,1306,1308,1310,1312,1314,1316,1318,1320,1322,1324,1326,1329,
-1330,1331,1332,1333,1334,1335,1336,1337,1338,1339,1340,1341,1342,1343,1344,1345,
-1346,1347,1348,1349,1350,1351,1352,1353,1354,1355,1356,1357,1358,1359,1360,1361,
-1362,1363,1364,1365,1366,4256,4257,4258,4259,4260,4261,4262,4263,4264,4265,4266,
-4267,4268,4269,4270,4271,4272,4273,4274,4275,4276,4277,4278,4279,4280,4281,4282,
-4283,4284,4285,4286,4287,4288,4289,4290,4291,4292,4293,4295,4301,5024,5025,5026,
-5027,5028,5029,5030,5031,5032,5033,5034,5035,5036,5037,5038,5039,5040,5041,5042,
-5043,5044,5045,5046,5047,5048,5049,5050,5051,5052,5053,5054,5055,5056,5057,5058,
-5059,5060,5061,5062,5063,5064,5065,5066,5067,5068,5069,5070,5071,5072,5073,5074,
-5075,5076,5077,5078,5079,5080,5081,5082,5083,5084,5085,5086,5087,5088,5089,5090,
-5091,5092,5093,5094,5095,5096,5097,5098,5099,5100,5101,5102,5103,5104,5105,5106,
-5107,5108,5109,7312,7313,7314,7315,7316,7317,7318,7319,7320,7321,7322,7323,7324,
-7325,7326,7327,7328,7329,7330,7331,7332,7333,7334,7335,7336,7337,7338,7339,7340,
-7341,7342,7343,7344,7345,7346,7347,7348,7349,7350,7351,7352,7353,7354,7357,7358,
-7359,7680,7682,7684,7686,7688,7690,7692,7694,7696,7698,7700,7702,7704,7706,7708,
-7710,7712,7714,7716,7718,7720,7722,7724,7726,7728,7730,7732,7734,7736,7738,7740,
-7742,7744,7746,7748,7750,7752,7754,7756,7758,7760,7762,7764,7766,7768,7770,7772,
-7774,7776,7778,7780,7782,7784,7786,7788,7790,7792,7794,7796,7798,7800,7802,7804,
-7806,7808,7810,7812,7814,7816,7818,7820,7822,7824,7826,7828,7838,7840,7842,7844,
-7846,7848,7850,7852,7854,7856,7858,7860,7862,7864,7866,7868,7870,7872,7874,7876,
-7878,7880,7882,7884,7886,7888,7890,7892,7894,7896,7898,7900,7902,7904,7906,7908,
-7910,7912,7914,7916,7918,7920,7922,7924,7926,7928,7930,7932,7934,7944,7945,7946,
-7947,7948,7949,7950,7951,7960,7961,7962,7963,7964,7965,7976,7977,7978,7979,7980,
-7981,7982,7983,7992,7993,7994,7995,7996,7997,7998,7999,8008,8009,8010,8011,8012,
-8013,8025,8027,8029,8031,8040,8041,8042,8043,8044,8045,8046,8047,8072,8073,8074,
-8075,8076,8077,8078,8079,8088,8089,8090,8091,8092,8093,8094,8095,8104,8105,8106,
-8107,8108,8109,8110,8111,8120,8121,8122,8123,8124,8136,8137,8138,8139,8140,8152,
-8153,8154,8155,8168,8169,8170,8171,8172,8184,8185,8186,8187,8188,8486,8490,8491,
-8498,8544,8545,8546,8547,8548,8549,8550,8551,8552,8553,8554,8555,8556,8557,8558,
-8559,8579,9398,9399,9400,9401,9402,9403,9404,9405,9406,9407,9408,9409,9410,9411,
-9412,9413,9414,9415,9416,9417,9418,9419,9420,9421,9422,9423,11264,11265,11266,11267,
-11268,11269,11270,11271,11272,11273,11274,11275,11276,11277,11278,11279,11280,11281,11282,11283,
-11284,11285,11286,11287,11288,11289,11290,11291,11292,11293,11294,11295,11296,11297,11298,11299,
-11300,11301,11302,11303,11304,11305,11306,11307,11308,11309,11310,11311,11360,11362,11363,11364,
-11367,11369,11371,11373,11374,11375,11376,11378,11381,11390,11391,11392,11394,11396,11398,11400,
-11402,11404,11406,11408,11410,11412,11414,11416,11418,11420,11422,11424,11426,11428,11430,11432,
-11434,11436,11438,11440,11442,11444,11446,11448,11450,11452,11454,11456,11458,11460,11462,11464,
-11466,11468,11470,11472,11474,11476,11478,11480,11482,11484,11486,11488,11490,11499,11501,11506,
-42560,42562,42564,42566,42568,42570,42572,42574,42576,42578,42580,42582,42584,42586,42588,42590,
-42592,42594,42596,42598,42600,42602,42604,42624,42626,42628,42630,42632,42634,42636,42638,42640,
-42642,42644,42646,42648,42650,42786,42788,42790,42792,42794,42796,42798,42802,42804,42806,42808,
-42810,42812,42814,42816,42818,42820,42822,42824,42826,42828,42830,42832,42834,42836,42838,42840,
-42842,42844,42846,42848,42850,42852,42854,42856,42858,42860,42862,42873,42875,42877,42878,42880,
-42882,42884,42886,42891,42893,42896,42898,42902,42904,42906,42908,42910,42912,42914,42916,42918,
-42920,42922,42923,42924,42925,42926,42928,42929,42930,42931,42932,42934,42936,42938,42940,42942,
-42944,42946,42948,42949,42950,42951,42953,42960,42966,42968,42997,65313,65314,65315,65316,65317,
-65318,65319,65320,65321,65322,65323,65324,65325,65326,65327,65328,65329,65330,65331,65332,65333,
-65334,65335,65336,65337,65338,
-};
-static const unsigned short sb_lower_to[] = {97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,248,249,250,251,252,253,254,257,259,261,263,265,267,269,271,273,275,277,279,281,283,285,287,289,291,293,295,297,299,301,303,105,307,309,311,314,316,318,320,322,324,326,328,331,333,335,337,339,341,343,345,347,349,351,353,355,357,359,361,363,365,367,369,371,373,375,255,378,380,382,595,387,389,596,392,598,599,396,477,601,603,402,608,611,617,616,409,623,626,629,417,419,421,640,424,643,429,648,432,650,651,436,438,658,441,445,454,454,457,457,460,460,462,464,466,468,470,472,474,476,479,481,483,485,487,489,491,493,495,499,499,501,405,447,505,507,509,511,513,515,517,519,521,523,525,527,529,531,533,535,537,539,541,543,414,547,549,551,553,555,557,559,561,563,11365,572,410,11366,578,384,649,652,583,585,587,589,591,881,883,887,1011,940,941,942,943,972,973,974,945,946,947,948,949,950,951,952,953,954,955,956,957,958,959,960,961,963,964,965,966,967,968,969,970,971,983,985,987,989,991,993,995,997,999,1001,1003,1005,1007,952,1016,1010,1019,891,892,893,1104,1105,1106,1107,1108,1109,1110,1111,1112,1113,1114,1115,1116,1117,1118,1119,1072,1073,1074,1075,1076,1077,1078,1079,1080,1081,1082,1083,1084,1085,1086,1087,1088,1089,1090,1091,1092,1093,1094,1095,1096,1097,1098,1099,1100,1101,1102,1103,1121,1123,1125,1127,1129,1131,1133,1135,1137,1139,1141,1143,1145,1147,1149,1151,1153,1163,1165,1167,1169,1171,1173,1175,1177,1179,1181,1183,1185,1187,1189,1191,1193,1195,1197,1199,1201,1203,1205,1207,1209,1211,1213,1215,1231,1218,1220,1222,1224,1226,1228,1230,1233,1235,1237,1239,1241,1243,1245,1247,1249,1251,1253,1255,1257,1259,1261,1263,1265,1267,1269,1271,1273,1275,1277,1279,1281,1283,1285,1287,1289,1291,1293,1295,1297,1299,1301,1303,1305,1307,1309,1311,1313,1315,1317,1319,1321,1323,1325,1327,1377,1378,1379,1380,1381,1382,1383,1384,1385,1386,1387,1388,1389,1390,1391,1392,1393,1394,1395,1396,1397,1398,1399,1400,1401,1402,1403,1404,1405,1406,1407,1408,1409,1410,1411,1412,1413,1414,11520,11521,11522,11523,11524,11525,11526,11527,11528,11529,11530,11531,11532,11533,11534,11535,11536,11537,11538,11539,11540,11541,11542,11543,11544,11545,11546,11547,11548,11549,11550,11551,11552,11553,11554,11555,11556,11557,11559,11565,43888,43889,43890,43891,43892,43893,43894,43895,43896,43897,43898,43899,43900,43901,43902,43903,43904,43905,43906,43907,43908,43909,43910,43911,43912,43913,43914,43915,43916,43917,43918,43919,43920,43921,43922,43923,43924,43925,43926,43927,43928,43929,43930,43931,43932,43933,43934,43935,43936,43937,43938,43939,43940,43941,43942,43943,43944,43945,43946,43947,43948,43949,43950,43951,43952,43953,43954,43955,43956,43957,43958,43959,43960,43961,43962,43963,43964,43965,43966,43967,5112,5113,5114,5115,5116,5117,4304,4305,4306,4307,4308,4309,4310,4311,4312,4313,4314,4315,4316,4317,4318,4319,4320,4321,4322,4323,4324,4325,4326,4327,4328,4329,4330,4331,4332,4333,4334,4335,4336,4337,4338,4339,4340,4341,4342,4343,4344,4345,4346,4349,4350,4351,7681,7683,7685,7687,7689,7691,7693,7695,7697,7699,7701,7703,7705,7707,7709,7711,7713,7715,7717,7719,7721,7723,7725,7727,7729,7731,7733,7735,7737,7739,7741,7743,7745,7747,7749,7751,7753,7755,7757,7759,7761,7763,7765,7767,7769,7771,7773,7775,7777,7779,7781,7783,7785,7787,7789,7791,7793,7795,7797,7799,7801,7803,7805,7807,7809,7811,7813,7815,7817,7819,7821,7823,7825,7827,7829,223,7841,7843,7845,7847,7849,7851,7853,7855,7857,7859,7861,7863,7865,7867,7869,7871,7873,7875,7877,7879,7881,7883,7885,7887,7889,7891,7893,7895,7897,7899,7901,7903,7905,7907,7909,7911,7913,7915,7917,7919,7921,7923,7925,7927,7929,7931,7933,7935,7936,7937,7938,7939,7940,7941,7942,7943,7952,7953,7954,7955,7956,7957,7968,7969,7970,7971,7972,7973,7974,7975,7984,7985,7986,7987,7988,7989,7990,7991,8000,8001,8002,8003,8004,8005,8017,8019,8021,8023,8032,8033,8034,8035,8036,8037,8038,8039,8064,8065,8066,8067,8068,8069,8070,8071,8080,8081,8082,8083,8084,8085,8086,8087,8096,8097,8098,8099,8100,8101,8102,8103,8112,8113,8048,8049,8115,8050,8051,8052,8053,8131,8144,8145,8054,8055,8160,8161,8058,8059,8165,8056,8057,8060,8061,8179,969,107,229,8526,8560,8561,8562,8563,8564,8565,8566,8567,8568,8569,8570,8571,8572,8573,8574,8575,8580,9424,9425,9426,9427,9428,9429,9430,9431,9432,9433,9434,9435,9436,9437,9438,9439,9440,9441,9442,9443,9444,9445,9446,9447,9448,9449,11312,11313,11314,11315,11316,11317,11318,11319,11320,11321,11322,11323,11324,11325,11326,11327,11328,11329,11330,11331,11332,11333,11334,11335,11336,11337,11338,11339,11340,11341,11342,11343,11344,11345,11346,11347,11348,11349,11350,11351,11352,11353,11354,11355,11356,11357,11358,11359,11361,619,7549,637,11368,11370,11372,593,625,592,594,11379,11382,575,576,11393,11395,11397,11399,11401,11403,11405,11407,11409,11411,11413,11415,11417,11419,11421,11423,11425,11427,11429,11431,11433,11435,11437,11439,11441,11443,11445,11447,11449,11451,11453,11455,11457,11459,11461,11463,11465,11467,11469,11471,11473,11475,11477,11479,11481,11483,11485,11487,11489,11491,11500,11502,11507,42561,42563,42565,42567,42569,42571,42573,42575,42577,42579,42581,42583,42585,42587,42589,42591,42593,42595,42597,42599,42601,42603,42605,42625,42627,42629,42631,42633,42635,42637,42639,42641,42643,42645,42647,42649,42651,42787,42789,42791,42793,42795,42797,42799,42803,42805,42807,42809,42811,42813,42815,42817,42819,42821,42823,42825,42827,42829,42831,42833,42835,42837,42839,42841,42843,42845,42847,42849,42851,42853,42855,42857,42859,42861,42863,42874,42876,7545,42879,42881,42883,42885,42887,42892,613,42897,42899,42903,42905,42907,42909,42911,42913,42915,42917,42919,42921,614,604,609,620,618,670,647,669,43859,42933,42935,42937,42939,42941,42943,42945,42947,42900,642,7566,42952,42954,42961,42967,42969,42998,65345,65346,65347,65348,65349,65350,65351,65352,65353,65354,65355,65356,65357,65358,65359,65360,65361,65362,65363,65364,65365,65366,65367,65368,65369,65370,
-};
-static const int sb_lower_n = 1173;
 
-static int sb_map_case(const unsigned short *from, const unsigned short *to, int n, int ch) {
-    int lo = 0, hi = n - 1;
-    unsigned key = (unsigned) ch;
-    while (lo <= hi) {
-        int mid = (lo + hi) >> 1;
-        if (key < from[mid]) hi = mid - 1;
-        else if (key > from[mid]) lo = mid + 1;
-        else return to[mid];
-    }
-    return ch;
-}
 
-static int sb_map_supp_case(const int table[][2], int n, int ch) {
-    int lo = 0, hi = n - 1;
-    while (lo <= hi) {
-        int mid = (lo + hi) >> 1;
-        if (ch < table[mid][0]) hi = mid - 1;
-        else if (ch > table[mid][0]) lo = mid + 1;
-        else return table[mid][1];
-    }
-    return ch;
-}
 
-int spacebound_character_upper(int ch) {
-    SB_NEWER(upper, ch, ch + delta->value);
-    if (ch > 0xffff && ch <= 0x10ffff) {
-        return sb_map_supp_case(sb_supp_upper, sb_supp_upper_n, ch);
-    }
-    if (ch < 0 || ch > 0xffff) {
-        return ch;
-    }
-    return sb_map_case(sb_upper_from, sb_upper_to, sb_upper_n, ch);
-}
-
-int spacebound_character_lower(int ch) {
-    SB_NEWER(lower, ch, ch + delta->value);
-    if (ch > 0xffff && ch <= 0x10ffff) {
-        return sb_map_supp_case(sb_supp_lower, sb_supp_lower_n, ch);
-    }
-    if (ch < 0 || ch > 0xffff) {
-        return ch;
-    }
-    return sb_map_case(sb_lower_from, sb_lower_to, sb_lower_n, ch);
-}
 
 void *spacebound_boolean_tostring(int v) {
     return spacebound_string_valueof_bool(v != 0);
@@ -22072,171 +20560,7 @@ int spacebound_character_digit(int ch, int radix);
 // Next ordinary hooks found by the remaining-hole scan.
 // ---------------------------------------------------------------------------
 
-static const int sb_upper_ranges[][2] = {
-{65,90},{192,214},{216,222},{256,256},{258,258},{260,260},{262,262},{264,264},
-{266,266},{268,268},{270,270},{272,272},{274,274},{276,276},{278,278},{280,280},
-{282,282},{284,284},{286,286},{288,288},{290,290},{292,292},{294,294},{296,296},
-{298,298},{300,300},{302,302},{304,304},{306,306},{308,308},{310,310},{313,313},
-{315,315},{317,317},{319,319},{321,321},{323,323},{325,325},{327,327},{330,330},
-{332,332},{334,334},{336,336},{338,338},{340,340},{342,342},{344,344},{346,346},
-{348,348},{350,350},{352,352},{354,354},{356,356},{358,358},{360,360},{362,362},
-{364,364},{366,366},{368,368},{370,370},{372,372},{374,374},{376,377},{379,379},
-{381,381},{385,386},{388,388},{390,391},{393,395},{398,401},{403,404},{406,408},
-{412,413},{415,416},{418,418},{420,420},{422,423},{425,425},{428,428},{430,431},
-{433,435},{437,437},{439,440},{444,444},{452,452},{455,455},{458,458},{461,461},
-{463,463},{465,465},{467,467},{469,469},{471,471},{473,473},{475,475},{478,478},
-{480,480},{482,482},{484,484},{486,486},{488,488},{490,490},{492,492},{494,494},
-{497,497},{500,500},{502,504},{506,506},{508,508},{510,510},{512,512},{514,514},
-{516,516},{518,518},{520,520},{522,522},{524,524},{526,526},{528,528},{530,530},
-{532,532},{534,534},{536,536},{538,538},{540,540},{542,542},{544,544},{546,546},
-{548,548},{550,550},{552,552},{554,554},{556,556},{558,558},{560,560},{562,562},
-{570,571},{573,574},{577,577},{579,582},{584,584},{586,586},{588,588},{590,590},
-{880,880},{882,882},{886,886},{895,895},{902,902},{904,906},{908,908},{910,911},
-{913,929},{931,939},{975,975},{978,980},{984,984},{986,986},{988,988},{990,990},
-{992,992},{994,994},{996,996},{998,998},{1000,1000},{1002,1002},{1004,1004},{1006,1006},
-{1012,1012},{1015,1015},{1017,1018},{1021,1071},{1120,1120},{1122,1122},{1124,1124},{1126,1126},
-{1128,1128},{1130,1130},{1132,1132},{1134,1134},{1136,1136},{1138,1138},{1140,1140},{1142,1142},
-{1144,1144},{1146,1146},{1148,1148},{1150,1150},{1152,1152},{1162,1162},{1164,1164},{1166,1166},
-{1168,1168},{1170,1170},{1172,1172},{1174,1174},{1176,1176},{1178,1178},{1180,1180},{1182,1182},
-{1184,1184},{1186,1186},{1188,1188},{1190,1190},{1192,1192},{1194,1194},{1196,1196},{1198,1198},
-{1200,1200},{1202,1202},{1204,1204},{1206,1206},{1208,1208},{1210,1210},{1212,1212},{1214,1214},
-{1216,1217},{1219,1219},{1221,1221},{1223,1223},{1225,1225},{1227,1227},{1229,1229},{1232,1232},
-{1234,1234},{1236,1236},{1238,1238},{1240,1240},{1242,1242},{1244,1244},{1246,1246},{1248,1248},
-{1250,1250},{1252,1252},{1254,1254},{1256,1256},{1258,1258},{1260,1260},{1262,1262},{1264,1264},
-{1266,1266},{1268,1268},{1270,1270},{1272,1272},{1274,1274},{1276,1276},{1278,1278},{1280,1280},
-{1282,1282},{1284,1284},{1286,1286},{1288,1288},{1290,1290},{1292,1292},{1294,1294},{1296,1296},
-{1298,1298},{1300,1300},{1302,1302},{1304,1304},{1306,1306},{1308,1308},{1310,1310},{1312,1312},
-{1314,1314},{1316,1316},{1318,1318},{1320,1320},{1322,1322},{1324,1324},{1326,1326},{1329,1366},
-{4256,4293},{4295,4295},{4301,4301},{5024,5109},{7312,7354},{7357,7359},{7680,7680},{7682,7682},
-{7684,7684},{7686,7686},{7688,7688},{7690,7690},{7692,7692},{7694,7694},{7696,7696},{7698,7698},
-{7700,7700},{7702,7702},{7704,7704},{7706,7706},{7708,7708},{7710,7710},{7712,7712},{7714,7714},
-{7716,7716},{7718,7718},{7720,7720},{7722,7722},{7724,7724},{7726,7726},{7728,7728},{7730,7730},
-{7732,7732},{7734,7734},{7736,7736},{7738,7738},{7740,7740},{7742,7742},{7744,7744},{7746,7746},
-{7748,7748},{7750,7750},{7752,7752},{7754,7754},{7756,7756},{7758,7758},{7760,7760},{7762,7762},
-{7764,7764},{7766,7766},{7768,7768},{7770,7770},{7772,7772},{7774,7774},{7776,7776},{7778,7778},
-{7780,7780},{7782,7782},{7784,7784},{7786,7786},{7788,7788},{7790,7790},{7792,7792},{7794,7794},
-{7796,7796},{7798,7798},{7800,7800},{7802,7802},{7804,7804},{7806,7806},{7808,7808},{7810,7810},
-{7812,7812},{7814,7814},{7816,7816},{7818,7818},{7820,7820},{7822,7822},{7824,7824},{7826,7826},
-{7828,7828},{7838,7838},{7840,7840},{7842,7842},{7844,7844},{7846,7846},{7848,7848},{7850,7850},
-{7852,7852},{7854,7854},{7856,7856},{7858,7858},{7860,7860},{7862,7862},{7864,7864},{7866,7866},
-{7868,7868},{7870,7870},{7872,7872},{7874,7874},{7876,7876},{7878,7878},{7880,7880},{7882,7882},
-{7884,7884},{7886,7886},{7888,7888},{7890,7890},{7892,7892},{7894,7894},{7896,7896},{7898,7898},
-{7900,7900},{7902,7902},{7904,7904},{7906,7906},{7908,7908},{7910,7910},{7912,7912},{7914,7914},
-{7916,7916},{7918,7918},{7920,7920},{7922,7922},{7924,7924},{7926,7926},{7928,7928},{7930,7930},
-{7932,7932},{7934,7934},{7944,7951},{7960,7965},{7976,7983},{7992,7999},{8008,8013},{8025,8025},
-{8027,8027},{8029,8029},{8031,8031},{8040,8047},{8120,8123},{8136,8139},{8152,8155},{8168,8172},
-{8184,8187},{8450,8450},{8455,8455},{8459,8461},{8464,8466},{8469,8469},{8473,8477},{8484,8484},
-{8486,8486},{8488,8488},{8490,8493},{8496,8499},{8510,8511},{8517,8517},{8544,8559},{8579,8579},
-{9398,9423},{11264,11311},{11360,11360},{11362,11364},{11367,11367},{11369,11369},{11371,11371},{11373,11376},
-{11378,11378},{11381,11381},{11390,11392},{11394,11394},{11396,11396},{11398,11398},{11400,11400},{11402,11402},
-{11404,11404},{11406,11406},{11408,11408},{11410,11410},{11412,11412},{11414,11414},{11416,11416},{11418,11418},
-{11420,11420},{11422,11422},{11424,11424},{11426,11426},{11428,11428},{11430,11430},{11432,11432},{11434,11434},
-{11436,11436},{11438,11438},{11440,11440},{11442,11442},{11444,11444},{11446,11446},{11448,11448},{11450,11450},
-{11452,11452},{11454,11454},{11456,11456},{11458,11458},{11460,11460},{11462,11462},{11464,11464},{11466,11466},
-{11468,11468},{11470,11470},{11472,11472},{11474,11474},{11476,11476},{11478,11478},{11480,11480},{11482,11482},
-{11484,11484},{11486,11486},{11488,11488},{11490,11490},{11499,11499},{11501,11501},{11506,11506},{42560,42560},
-{42562,42562},{42564,42564},{42566,42566},{42568,42568},{42570,42570},{42572,42572},{42574,42574},{42576,42576},
-{42578,42578},{42580,42580},{42582,42582},{42584,42584},{42586,42586},{42588,42588},{42590,42590},{42592,42592},
-{42594,42594},{42596,42596},{42598,42598},{42600,42600},{42602,42602},{42604,42604},{42624,42624},{42626,42626},
-{42628,42628},{42630,42630},{42632,42632},{42634,42634},{42636,42636},{42638,42638},{42640,42640},{42642,42642},
-{42644,42644},{42646,42646},{42648,42648},{42650,42650},{42786,42786},{42788,42788},{42790,42790},{42792,42792},
-{42794,42794},{42796,42796},{42798,42798},{42802,42802},{42804,42804},{42806,42806},{42808,42808},{42810,42810},
-{42812,42812},{42814,42814},{42816,42816},{42818,42818},{42820,42820},{42822,42822},{42824,42824},{42826,42826},
-{42828,42828},{42830,42830},{42832,42832},{42834,42834},{42836,42836},{42838,42838},{42840,42840},{42842,42842},
-{42844,42844},{42846,42846},{42848,42848},{42850,42850},{42852,42852},{42854,42854},{42856,42856},{42858,42858},
-{42860,42860},{42862,42862},{42873,42873},{42875,42875},{42877,42878},{42880,42880},{42882,42882},{42884,42884},
-{42886,42886},{42891,42891},{42893,42893},{42896,42896},{42898,42898},{42902,42902},{42904,42904},{42906,42906},
-{42908,42908},{42910,42910},{42912,42912},{42914,42914},{42916,42916},{42918,42918},{42920,42920},{42922,42926},
-{42928,42932},{42934,42934},{42936,42936},{42938,42938},{42940,42940},{42942,42942},{42944,42944},{42946,42946},
-{42948,42951},{42953,42953},{42960,42960},{42966,42966},{42968,42968},{42997,42997},{65313,65338},
-};
-static const int sb_upper_ranges_n = (int)(sizeof(sb_upper_ranges)/sizeof(sb_upper_ranges[0]));
-static const int sb_lower_ranges[][2] = {
-{97,122},{170,170},{181,181},{186,186},{223,246},{248,255},{257,257},{259,259},
-{261,261},{263,263},{265,265},{267,267},{269,269},{271,271},{273,273},{275,275},
-{277,277},{279,279},{281,281},{283,283},{285,285},{287,287},{289,289},{291,291},
-{293,293},{295,295},{297,297},{299,299},{301,301},{303,303},{305,305},{307,307},
-{309,309},{311,312},{314,314},{316,316},{318,318},{320,320},{322,322},{324,324},
-{326,326},{328,329},{331,331},{333,333},{335,335},{337,337},{339,339},{341,341},
-{343,343},{345,345},{347,347},{349,349},{351,351},{353,353},{355,355},{357,357},
-{359,359},{361,361},{363,363},{365,365},{367,367},{369,369},{371,371},{373,373},
-{375,375},{378,378},{380,380},{382,384},{387,387},{389,389},{392,392},{396,397},
-{402,402},{405,405},{409,411},{414,414},{417,417},{419,419},{421,421},{424,424},
-{426,427},{429,429},{432,432},{436,436},{438,438},{441,442},{445,447},{454,454},
-{457,457},{460,460},{462,462},{464,464},{466,466},{468,468},{470,470},{472,472},
-{474,474},{476,477},{479,479},{481,481},{483,483},{485,485},{487,487},{489,489},
-{491,491},{493,493},{495,496},{499,499},{501,501},{505,505},{507,507},{509,509},
-{511,511},{513,513},{515,515},{517,517},{519,519},{521,521},{523,523},{525,525},
-{527,527},{529,529},{531,531},{533,533},{535,535},{537,537},{539,539},{541,541},
-{543,543},{545,545},{547,547},{549,549},{551,551},{553,553},{555,555},{557,557},
-{559,559},{561,561},{563,569},{572,572},{575,576},{578,578},{583,583},{585,585},
-{587,587},{589,589},{591,659},{661,696},{704,705},{736,740},{837,837},{881,881},
-{883,883},{887,887},{890,893},{912,912},{940,974},{976,977},{981,983},{985,985},
-{987,987},{989,989},{991,991},{993,993},{995,995},{997,997},{999,999},{1001,1001},
-{1003,1003},{1005,1005},{1007,1011},{1013,1013},{1016,1016},{1019,1020},{1072,1119},{1121,1121},
-{1123,1123},{1125,1125},{1127,1127},{1129,1129},{1131,1131},{1133,1133},{1135,1135},{1137,1137},
-{1139,1139},{1141,1141},{1143,1143},{1145,1145},{1147,1147},{1149,1149},{1151,1151},{1153,1153},
-{1163,1163},{1165,1165},{1167,1167},{1169,1169},{1171,1171},{1173,1173},{1175,1175},{1177,1177},
-{1179,1179},{1181,1181},{1183,1183},{1185,1185},{1187,1187},{1189,1189},{1191,1191},{1193,1193},
-{1195,1195},{1197,1197},{1199,1199},{1201,1201},{1203,1203},{1205,1205},{1207,1207},{1209,1209},
-{1211,1211},{1213,1213},{1215,1215},{1218,1218},{1220,1220},{1222,1222},{1224,1224},{1226,1226},
-{1228,1228},{1230,1231},{1233,1233},{1235,1235},{1237,1237},{1239,1239},{1241,1241},{1243,1243},
-{1245,1245},{1247,1247},{1249,1249},{1251,1251},{1253,1253},{1255,1255},{1257,1257},{1259,1259},
-{1261,1261},{1263,1263},{1265,1265},{1267,1267},{1269,1269},{1271,1271},{1273,1273},{1275,1275},
-{1277,1277},{1279,1279},{1281,1281},{1283,1283},{1285,1285},{1287,1287},{1289,1289},{1291,1291},
-{1293,1293},{1295,1295},{1297,1297},{1299,1299},{1301,1301},{1303,1303},{1305,1305},{1307,1307},
-{1309,1309},{1311,1311},{1313,1313},{1315,1315},{1317,1317},{1319,1319},{1321,1321},{1323,1323},
-{1325,1325},{1327,1327},{1376,1416},{4304,4346},{4348,4351},{5112,5117},{7296,7304},{7424,7615},
-{7681,7681},{7683,7683},{7685,7685},{7687,7687},{7689,7689},{7691,7691},{7693,7693},{7695,7695},
-{7697,7697},{7699,7699},{7701,7701},{7703,7703},{7705,7705},{7707,7707},{7709,7709},{7711,7711},
-{7713,7713},{7715,7715},{7717,7717},{7719,7719},{7721,7721},{7723,7723},{7725,7725},{7727,7727},
-{7729,7729},{7731,7731},{7733,7733},{7735,7735},{7737,7737},{7739,7739},{7741,7741},{7743,7743},
-{7745,7745},{7747,7747},{7749,7749},{7751,7751},{7753,7753},{7755,7755},{7757,7757},{7759,7759},
-{7761,7761},{7763,7763},{7765,7765},{7767,7767},{7769,7769},{7771,7771},{7773,7773},{7775,7775},
-{7777,7777},{7779,7779},{7781,7781},{7783,7783},{7785,7785},{7787,7787},{7789,7789},{7791,7791},
-{7793,7793},{7795,7795},{7797,7797},{7799,7799},{7801,7801},{7803,7803},{7805,7805},{7807,7807},
-{7809,7809},{7811,7811},{7813,7813},{7815,7815},{7817,7817},{7819,7819},{7821,7821},{7823,7823},
-{7825,7825},{7827,7827},{7829,7837},{7839,7839},{7841,7841},{7843,7843},{7845,7845},{7847,7847},
-{7849,7849},{7851,7851},{7853,7853},{7855,7855},{7857,7857},{7859,7859},{7861,7861},{7863,7863},
-{7865,7865},{7867,7867},{7869,7869},{7871,7871},{7873,7873},{7875,7875},{7877,7877},{7879,7879},
-{7881,7881},{7883,7883},{7885,7885},{7887,7887},{7889,7889},{7891,7891},{7893,7893},{7895,7895},
-{7897,7897},{7899,7899},{7901,7901},{7903,7903},{7905,7905},{7907,7907},{7909,7909},{7911,7911},
-{7913,7913},{7915,7915},{7917,7917},{7919,7919},{7921,7921},{7923,7923},{7925,7925},{7927,7927},
-{7929,7929},{7931,7931},{7933,7933},{7935,7943},{7952,7957},{7968,7975},{7984,7991},{8000,8005},
-{8016,8023},{8032,8039},{8048,8061},{8064,8071},{8080,8087},{8096,8103},{8112,8116},{8118,8119},
-{8126,8126},{8130,8132},{8134,8135},{8144,8147},{8150,8151},{8160,8167},{8178,8180},{8182,8183},
-{8305,8305},{8319,8319},{8336,8348},{8458,8458},{8462,8463},{8467,8467},{8495,8495},{8500,8500},
-{8505,8505},{8508,8509},{8518,8521},{8526,8526},{8560,8575},{8580,8580},{9424,9449},{11312,11359},
-{11361,11361},{11365,11366},{11368,11368},{11370,11370},{11372,11372},{11377,11377},{11379,11380},{11382,11389},
-{11393,11393},{11395,11395},{11397,11397},{11399,11399},{11401,11401},{11403,11403},{11405,11405},{11407,11407},
-{11409,11409},{11411,11411},{11413,11413},{11415,11415},{11417,11417},{11419,11419},{11421,11421},{11423,11423},
-{11425,11425},{11427,11427},{11429,11429},{11431,11431},{11433,11433},{11435,11435},{11437,11437},{11439,11439},
-{11441,11441},{11443,11443},{11445,11445},{11447,11447},{11449,11449},{11451,11451},{11453,11453},{11455,11455},
-{11457,11457},{11459,11459},{11461,11461},{11463,11463},{11465,11465},{11467,11467},{11469,11469},{11471,11471},
-{11473,11473},{11475,11475},{11477,11477},{11479,11479},{11481,11481},{11483,11483},{11485,11485},{11487,11487},
-{11489,11489},{11491,11492},{11500,11500},{11502,11502},{11507,11507},{11520,11557},{11559,11559},{11565,11565},
-{42561,42561},{42563,42563},{42565,42565},{42567,42567},{42569,42569},{42571,42571},{42573,42573},{42575,42575},
-{42577,42577},{42579,42579},{42581,42581},{42583,42583},{42585,42585},{42587,42587},{42589,42589},{42591,42591},
-{42593,42593},{42595,42595},{42597,42597},{42599,42599},{42601,42601},{42603,42603},{42605,42605},{42625,42625},
-{42627,42627},{42629,42629},{42631,42631},{42633,42633},{42635,42635},{42637,42637},{42639,42639},{42641,42641},
-{42643,42643},{42645,42645},{42647,42647},{42649,42649},{42651,42653},{42787,42787},{42789,42789},{42791,42791},
-{42793,42793},{42795,42795},{42797,42797},{42799,42801},{42803,42803},{42805,42805},{42807,42807},{42809,42809},
-{42811,42811},{42813,42813},{42815,42815},{42817,42817},{42819,42819},{42821,42821},{42823,42823},{42825,42825},
-{42827,42827},{42829,42829},{42831,42831},{42833,42833},{42835,42835},{42837,42837},{42839,42839},{42841,42841},
-{42843,42843},{42845,42845},{42847,42847},{42849,42849},{42851,42851},{42853,42853},{42855,42855},{42857,42857},
-{42859,42859},{42861,42861},{42863,42872},{42874,42874},{42876,42876},{42879,42879},{42881,42881},{42883,42883},
-{42885,42885},{42887,42887},{42892,42892},{42894,42894},{42897,42897},{42899,42901},{42903,42903},{42905,42905},
-{42907,42907},{42909,42909},{42911,42911},{42913,42913},{42915,42915},{42917,42917},{42919,42919},{42921,42921},
-{42927,42927},{42933,42933},{42935,42935},{42937,42937},{42939,42939},{42941,42941},{42943,42943},{42945,42945},
-{42947,42947},{42952,42952},{42954,42954},{42961,42961},{42963,42963},{42965,42965},{42967,42967},{42969,42969},
-{42994,42996},{42998,42998},{43000,43002},{43824,43866},{43868,43881},{43888,43967},{64256,64262},{64275,64279},
-{65345,65370},
-};
-static const int sb_lower_ranges_n = (int)(sizeof(sb_lower_ranges)/sizeof(sb_lower_ranges[0]));
 
-static int sb_char_in(const int ranges[][2], int n, int ch) {
-    return sb_in_ranges(ranges, n, ch);
-}
 
 void *spacebound_string_valueof_chars(void *chars) {
     if (!chars) {
@@ -22254,7 +20578,7 @@ void *spacebound_string_valueof_chars(void *chars) {
     for (int i = 0; i < header->length; i++) {
         units[i] = (uint16_t)elems[i];
     }
-    string_t *out = string_from_units(units, header->length);
+    string_t *out = sb_string_from_units(units, header->length);
     free(units);
     return out;
 }
@@ -22314,202 +20638,6 @@ int spacebound_integer_parse_range(void *cs, int begin, int end, int radix) {
     return (int)(neg ? -acc : acc);
 }
 
-int spacebound_character_is_iso_control(int ch) {
-    return ch <= 0x9F && ch >= 0 && (ch >= 0x7F || ch <= 0x1F);
-}
-
-static void sb_put_escaped(void *sb, const char *bytes, int n) {
-    for (int i = 0; i < n; i++) {
-        char text[4];
-        snprintf(text, sizeof(text), "%%%02X", (unsigned char)bytes[i]);
-        sb_put(sb, text, 3);
-    }
-}
-
-// URI.quote: percent-encode the ASCII outside the mask and, where the mask
-// admits escapes, the spaces and controls beyond ASCII.
-void *spacebound_uri_quote(void *text, long long low, long long high) {
-    if (!text) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    string_t *s = text;
-    void *sb = spacebound_sb_new();
-    for (int i = 0; i < sb_string_utf8_length(s);) {
-        int k = seq_len_at(sb_string_utf8(s) + i, sb_string_utf8_length(s) - i);
-        uint32_t cp = decode_seq(sb_string_utf8(s) + i, k);
-        int plain;
-        if (cp < 0x80) {
-            unsigned long long mask = (unsigned long long)(cp < 64 ? low : high);
-            plain = cp != 0 && (mask >> (cp & 63) & 1);
-        } else {
-            // The JVM tests UTF-16 units, and no surrogate is a space.
-            plain = !(low & 1) || cp > 0xFFFF
-                || !(spacebound_character_is_space_char((int)cp) || spacebound_character_is_iso_control((int)cp));
-        }
-        if (plain) {
-            sb_put(sb, sb_string_utf8(s) + i, k);
-        } else {
-            sb_put_escaped(sb, sb_string_utf8(s) + i, k);
-        }
-        i += k;
-    }
-    return spacebound_sb_tostring(sb);
-}
-
-// Length of the UTF-8 sequence at p, or minus the number of bytes the JDK's
-// decoder replaces with one U+FFFD.
-static int utf8_decode_step(const unsigned char *p, int left) {
-    unsigned b1 = p[0];
-    if (b1 < 0x80) {
-        return 1;
-    }
-    if (b1 >= 0xC2 && b1 <= 0xDF) {
-        return left < 2 || (p[1] & 0xC0) != 0x80 ? -1 : 2;
-    }
-    if ((b1 & 0xF0) == 0xE0) {
-        if (left > 1 && ((b1 == 0xE0 && (p[1] & 0xE0) == 0x80) || (p[1] & 0xC0) != 0x80)) {
-            return -1;
-        }
-        if (left < 3) {
-            return -left;
-        }
-        if ((p[2] & 0xC0) != 0x80) {
-            return -2;
-        }
-        // An encoded surrogate.
-        return b1 == 0xED && p[1] >= 0xA0 ? -3 : 3;
-    }
-    if ((b1 & 0xF8) == 0xF0) {
-        if (left > 1
-            && (b1 > 0xF4 || (b1 == 0xF0 && p[1] < 0x90) || (b1 == 0xF4 && p[1] > 0x8F)
-                || (p[1] & 0xC0) != 0x80)) {
-            return -1;
-        }
-        if (left > 2 && (p[2] & 0xC0) != 0x80) {
-            return -2;
-        }
-        if (left < 4) {
-            return -left;
-        }
-        return (p[3] & 0xC0) != 0x80 ? -3 : 4;
-    }
-    return -1;
-}
-
-static void sb_put_decoded(void *sb, const unsigned char *p, int n) {
-    for (int i = 0; i < n;) {
-        int k = utf8_decode_step(p + i, n - i);
-        if (k > 0) {
-            sb_put(sb, (const char *)p + i, k);
-        } else {
-            sb_put(sb, "\xEF\xBF\xBD", 3);
-            k = -k;
-        }
-        i += k;
-    }
-}
-
-// URI.decode: each run of escapes is one UTF-8 text. The parser has checked
-// that two hex digits follow every percent sign.
-void *spacebound_uri_decode(void *text, int keep_in_brackets) {
-    if (!text) {
-        return NULL;
-    }
-    string_t *s = text;
-    if (!memchr(sb_string_utf8(s), '%', (size_t)sb_string_utf8_length(s))) {
-        return s;
-    }
-    void *sb = spacebound_sb_new();
-    unsigned char *run = malloc((size_t)sb_string_utf8_length(s));
-    if (!run) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    int in_brackets = 0;
-    for (int i = 0; i < sb_string_utf8_length(s);) {
-        // Text that stays goes in whole runs, as a character has several bytes.
-        int from = i;
-        for (; i < sb_string_utf8_length(s); i++) {
-            char c = sb_string_utf8(s)[i];
-            in_brackets = c == '[' || (in_brackets && c != ']');
-            if (c == '%' && !(in_brackets && keep_in_brackets)) {
-                break;
-            }
-        }
-        sb_put(sb, sb_string_utf8(s) + from, i - from);
-        if (i >= sb_string_utf8_length(s)) {
-            break;
-        }
-        int n = 0;
-        for (; i + 2 < sb_string_utf8_length(s) && sb_string_utf8(s)[i] == '%'; i += 3) {
-            run[n++] = (unsigned char)(spacebound_character_digit((unsigned char)sb_string_utf8(s)[i + 1], 16) << 4
-                | spacebound_character_digit((unsigned char)sb_string_utf8(s)[i + 2], 16));
-        }
-        sb_put_decoded(sb, run, n);
-        if (n == 0) {
-            break;
-        }
-    }
-    free(run);
-    return spacebound_sb_tostring(sb);
-}
-
-// ParseUtil.decode, for the path of a file URL. Unlike URI.decode it meets
-// text no parser has checked, and it rejects escapes that are not UTF-8.
-void *spacebound_url_decode(void *text) {
-    if (!text) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    string_t *s = text;
-    int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
-    void *sb = spacebound_sb_new();
-    unsigned char *run = malloc((size_t)n + 1);
-    if (!run) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    for (int i = 0; i < n && !spacebound_pending;) {
-        if (units[i] != '%') {
-            spacebound_sb_append_char(sb, units[i++]);
-            continue;
-        }
-        int count = 0;
-        for (; i < n && units[i] == '%'; i += 3) {
-            if (i + 3 > n) {
-                char buf[96];
-                snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", i + 1, i + 3, n);
-                spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", buf);
-                break;
-            }
-            // parseInt reads the two characters, so a sign counts as one.
-            int first = units[i + 1];
-            int high = first == '+' || first == '-' ? 0 : spacebound_character_digit(first, 16);
-            int low = spacebound_character_digit(units[i + 2], 16);
-            if (high < 0 || low < 0) {
-                spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
-                break;
-            }
-            int value = high << 4 | low;
-            run[count++] = (unsigned char)(first == '-' ? -value : value);
-        }
-        for (int k = 0; k < count && !spacebound_pending;) {
-            int step = utf8_decode_step(run + k, count - k);
-            if (step < 0) {
-                spacebound_throw_builtin(
-                    "java/lang/IllegalArgumentException", "Error decoding percent encoded characters");
-                break;
-            }
-            sb_put(sb, (const char *)run + k, step);
-            k += step;
-        }
-    }
-    free(run);
-    free(units);
-    return spacebound_pending ? NULL : spacebound_sb_tostring(sb);
-}
 
 // The number of a handler that compiled code makes, from 1 for http, if it has
 // the first `handlers` of these. The JVM has a handler for the others too, so
@@ -22591,7 +20719,7 @@ int spacebound_integer_parse_radix(void *sv, int radix) {
         return 0;
     }
     int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
+    uint16_t *units = sb_string_copy_units(s, &n);
     int i = 0;
     int neg = 0;
     if (n > 0 && (units[0] == '+' || units[0] == '-')) {
@@ -22659,7 +20787,7 @@ long long spacebound_long_parse_radix(void *sv, int radix) {
         return 0;
     }
     int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
+    uint16_t *units = sb_string_copy_units(s, &n);
     int i = 0;
     int neg = 0;
     if (n > 0 && (units[0] == '+' || units[0] == '-')) {
@@ -22756,43 +20884,6 @@ int spacebound_objects_check_index(int index, int length) {
     return index;
 }
 
-int spacebound_sb_last_indexof(void *sb, void *part) {
-    if (!sb || !part) {
-        spacebound_throw_builtin("java/lang/NullPointerException",
-            sb ? "Cannot read field \"value\" because \"tgtStr\" is null" : NULL);
-        return -1;
-    }
-    return spacebound_string_last_indexof_str(spacebound_sb_tostring(sb), part);
-}
-
-int spacebound_sb_indexof_from(void *sb, void *part, int from) {
-    if (!sb || !part) {
-        spacebound_throw_builtin("java/lang/NullPointerException",
-            sb ? "Cannot invoke \"String.length()\" because \"tgtStr\" is null" : NULL);
-        return -1;
-    }
-    return spacebound_string_indexof_str(spacebound_sb_tostring(sb), part, from);
-}
-
-int spacebound_sb_compare(void *sb, void *other) {
-    if (!other) {
-        spacebound_throw_builtin("java/lang/NullPointerException",
-            "Cannot read field \"value\" because \"another\" is null");
-        return 0;
-    }
-    if (!spacebound_is_builder_class(*(spacebound_class_t **)other)) {
-        spacebound_check_cast(other, "java/lang/StringBuilder");
-        if (spacebound_pending) {
-            return 0;
-        }
-    }
-    if (!sb) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return 0;
-    }
-    return spacebound_string_compare(spacebound_sb_tostring(sb), spacebound_sb_tostring(other));
-}
-
 static int cmp_long(const void *a, const void *b) {
     int64_t x = *(const int64_t *)a;
     int64_t y = *(const int64_t *)b;
@@ -22860,61 +20951,9 @@ void *spacebound_optional_or_else_throw(void *opt) {
     return spacebound_optional_get(opt);
 }
 
-int spacebound_character_is_upper(int ch) {
-    SB_NEWER(is_upper, ch, delta->value);
-    if (ch > 0xffff) {
-        return sb_in_ranges(sb_supp_is_upper, sb_supp_is_upper_n, ch);
-    }
-    return sb_char_in(sb_upper_ranges, sb_upper_ranges_n, ch);
-}
 
-int spacebound_character_is_lower(int ch) {
-    SB_NEWER(is_lower, ch, delta->value);
-    if (ch > 0xffff) {
-        return sb_in_ranges(sb_supp_is_lower, sb_supp_is_lower_n, ch);
-    }
-    return sb_char_in(sb_lower_ranges, sb_lower_ranges_n, ch);
-}
 
-int spacebound_character_digit(int ch, int radix) {
-    if (radix < 2 || radix > 36) {
-        return -1;
-    }
-    int v = -1;
-    if (ch >= '0' && ch <= '9') v = ch - '0';
-    else if (ch >= 'a' && ch <= 'z') v = ch - 'a' + 10;
-    else if (ch >= 'A' && ch <= 'Z') v = ch - 'A' + 10;
-    // A digit that is newer than JDK 21. Its range starts with a zero.
-    else if (unicode_newer && unicode_delta(&unicode_newer->type, ch)) {
-        const sb_delta_t *delta = unicode_delta(&unicode_newer->type, ch);
-        if (delta->value == 9) v = (ch - delta->first) % 10;
-    }
-    // The wide letters of East Asian text.
-    else if (ch >= 0xFF21 && ch <= 0xFF3A) v = ch - 0xFF21 + 10;
-    else if (ch >= 0xFF41 && ch <= 0xFF5A) v = ch - 0xFF41 + 10;
-    else {
-        for (int i = 0; i < sb_digit_ranges_n; i++) {
-            if (ch >= sb_digit_ranges[i][0] && ch <= sb_digit_ranges[i][1]) {
-                v = (ch - sb_digit_ranges[i][0]) % 10;
-                break;
-            }
-        }
-    }
-    return (v >= 0 && v < radix) ? v : -1;
-}
 
-int spacebound_character_numeric(int ch) {
-    int d = spacebound_character_digit(ch, 10);
-    if (d >= 0) {
-        return d;
-    }
-    ch &= 0xffff;
-    if (ch >= 'a' && ch <= 'z') return ch - 'a' + 10;
-    if (ch >= 'A' && ch <= 'Z') return ch - 'A' + 10;
-    if (ch >= 0xFF41 && ch <= 0xFF5A) return ch - 0xFF41 + 10;
-    if (ch >= 0xFF21 && ch <= 0xFF3A) return ch - 0xFF21 + 10;
-    return -1;
-}
 
 int spacebound_string_last_indexof_char(void *sv, int ch, int from) {
     if (!sv) {
@@ -22922,7 +20961,7 @@ int spacebound_string_last_indexof_char(void *sv, int ch, int from) {
         return -1;
     }
     string_t *s = sv;
-    int n = string_unit_len(s);
+    int n = sb_string_unit_len(s);
     if (from < 0) {
         return -1;
     }
@@ -22966,13 +21005,13 @@ int spacebound_string_region_matches_fold(void *sv, int ignore, int toffset, voi
     string_t *s = sv;
     string_t *o = other;
     // A negative length matches, as on the JVM.
-    if (toffset < 0 || ooffset < 0 || toffset > (long long)string_unit_len(s) - len
-        || ooffset > (long long)string_unit_len(o) - len) {
+    if (toffset < 0 || ooffset < 0 || toffset > (long long)sb_string_unit_len(s) - len
+        || ooffset > (long long)sb_string_unit_len(o) - len) {
         return 0;
     }
     int sn = 0, on = 0;
-    uint16_t *su = string_copy_units(s, &sn);
-    uint16_t *ou = string_copy_units(o, &on);
+    uint16_t *su = sb_string_copy_units(s, &sn);
+    uint16_t *ou = sb_string_copy_units(o, &on);
     int same = len <= 0 || string_compare_ci_ranges(su, sn, toffset, len, ou, on, ooffset, len) == 0;
     free(su);
     free(ou);
@@ -23002,7 +21041,7 @@ void *spacebound_string_valueof_chars_range(void *chars, int offset, int count) 
     for (int i = 0; i < count; i++) {
         units[i] = (uint16_t)elems[offset + i];
     }
-    string_t *out = string_from_units(units, count);
+    string_t *out = sb_string_from_units(units, count);
     free(units);
     return out;
 }
@@ -23014,7 +21053,7 @@ void *spacebound_string_indent(void *sv, int n) {
     }
     string_t *s = sv;
     int units_n = 0;
-    uint16_t *units = string_copy_units(s, &units_n);
+    uint16_t *units = sb_string_copy_units(s, &units_n);
     if (units_n == 0) {
         free(units);
         return s;
@@ -23033,7 +21072,7 @@ void *spacebound_string_indent(void *sv, int n) {
         int drop = 0;
         if (n < 0) {
             int limit = n == INT_MIN ? line_len : -n;
-            while (drop < line_len && drop < limit && unit_is_java_whitespace(units[start + drop])) {
+            while (drop < line_len && drop < limit && sb_unit_is_java_whitespace(units[start + drop])) {
                 drop++;
             }
         }
@@ -23071,7 +21110,7 @@ void *spacebound_string_indent(void *sv, int n) {
         int drop = 0;
         if (n < 0) {
             int limit = n == INT_MIN ? line_len : -n;
-            while (drop < line_len && drop < limit && unit_is_java_whitespace(units[start + drop])) {
+            while (drop < line_len && drop < limit && sb_unit_is_java_whitespace(units[start + drop])) {
                 drop++;
             }
         }
@@ -23093,7 +21132,7 @@ void *spacebound_string_indent(void *sv, int n) {
             }
         }
     }
-    string_t *made = string_from_units(out, w);
+    string_t *made = sb_string_from_units(out, w);
     free(out);
     free(units);
     return made;
@@ -23110,9 +21149,6 @@ void *spacebound_boolean_valueof_str(void *s) {
     return spacebound_boolean_valueof(v);
 }
 
-void *spacebound_character_tostring(int ch) {
-    return spacebound_string_valueof_char(ch);
-}
 
 int spacebound_arrays_hash_int(void *array) {
     if (!array) {
@@ -23151,7 +21187,7 @@ int spacebound_integer_parse_unsigned(void *sv) {
         return 0;
     }
     int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
+    uint16_t *units = sb_string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
         size_t cap = (size_t)sb_string_utf8_length(s) + 64;
@@ -23204,14 +21240,14 @@ void *spacebound_string_intern(void *sv) {
         return NULL;
     }
     string_t *s = sv;
-    return intern_insert(s, intern_spread(string_hash_code(s)));
+    return intern_insert(s, intern_spread(sb_string_hash_code(s)));
 }
 
 int spacebound_string_code_point_before(void *sv, int index) {
     string_t *s = sv;
-    int n = string_unit_len(s);
+    int n = sb_string_unit_len(s);
     if (index < 1 || index > n) {
-        throw_string_index(index - 1, n);
+        sb_throw_string_index(index - 1, n);
         return 0;
     }
     int ch = string_unit_at(s, index - 1);
@@ -23226,7 +21262,7 @@ int spacebound_string_code_point_before(void *sv, int index) {
 
 int spacebound_string_code_point_count(void *sv, int begin, int end) {
     string_t *s = sv;
-    int n = string_unit_len(s);
+    int n = sb_string_unit_len(s);
     if (begin < 0 || end > n || begin > end) {
         char buf[96];
         snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", begin, end, n);
@@ -23249,7 +21285,7 @@ int spacebound_string_code_point_count(void *sv, int begin, int end) {
 
 int spacebound_string_offset_by_cp(void *sv, int index, int offset) {
     string_t *s = sv;
-    int n = string_unit_len(s);
+    int n = sb_string_unit_len(s);
     if (index < 0 || index > n) {
         spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", NULL);
         return 0;
@@ -23287,26 +21323,6 @@ int spacebound_string_offset_by_cp(void *sv, int index, int offset) {
         }
     }
     return i;
-}
-
-void spacebound_sb_insert_char(void *sb, int offset, int ch) {
-    void *text = spacebound_string_valueof_char(ch);
-    spacebound_sb_insert_string(sb, offset, text);
-}
-
-void spacebound_sb_append_code_point(void *sb, int cp) {
-    if (cp < 0 || cp > 0x10FFFF) {
-        char buf[80];
-        snprintf(buf, sizeof(buf), "Not a valid Unicode code point: 0x%X", cp);
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", buf);
-        return;
-    }
-    if (cp < 0x10000) {
-        spacebound_sb_append_char(sb, cp);
-        return;
-    }
-    spacebound_sb_append_char(sb, 0xD800 + ((cp - 0x10000) >> 10));
-    spacebound_sb_append_char(sb, 0xDC00 + ((cp - 0x10000) & 0x3FF));
 }
 
 static void *unsigned_text(unsigned long long v, int radix, int bits) {
@@ -23377,7 +21393,7 @@ static void throw_decode_input(const uint16_t *units, int begin, int end, int ne
     for (int i = begin; i < end; i++) {
         buf[w++] = units[i];
     }
-    string_t *text = string_from_units(buf, w);
+    string_t *text = sb_string_from_units(buf, w);
     free(buf);
     throw_for_input(text, radix);
 }
@@ -23394,7 +21410,7 @@ int spacebound_integer_decode(void *sv) {
         return 0;
     }
     int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
+    uint16_t *units = sb_string_copy_units(s, &n);
     int index = 0;
     int neg = 0;
     if (units[0] == '-' || units[0] == '+') {
@@ -23455,7 +21471,7 @@ int spacebound_integer_parse_unsigned_radix(void *sv, int radix) {
         return 0;
     }
     int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
+    uint16_t *units = sb_string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
         size_t cap = (size_t)sb_string_utf8_length(s) + 64;
@@ -23517,7 +21533,7 @@ long long spacebound_long_parse_unsigned(void *sv) {
         return 0;
     }
     int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
+    uint16_t *units = sb_string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
         size_t cap = (size_t)sb_string_utf8_length(s) + 64;
@@ -23570,68 +21586,13 @@ int spacebound_boolean_compare(int a, int b) {
     return x == y ? 0 : (x ? 1 : -1);
 }
 
-void *spacebound_character_tostring_cp(int cp) {
-    if (cp < 0 || cp > 0x10FFFF) {
-        char buf[80];
-        snprintf(buf, sizeof(buf), "Not a valid Unicode code point: 0x%X", cp);
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", buf);
-        return NULL;
-    }
-    uint16_t units[2];
-    int n = 1;
-    if (cp < 0x10000) {
-        units[0] = (uint16_t)cp;
-    } else {
-        units[0] = (uint16_t)(0xD800 + ((cp - 0x10000) >> 10));
-        units[1] = (uint16_t)(0xDC00 + ((cp - 0x10000) & 0x3FF));
-        n = 2;
-    }
-    return string_from_units(units, n);
-}
 
-int spacebound_character_char_count(int cp) {
-    return cp >= 0x10000 ? 2 : 1;
-}
 
-int spacebound_character_is_bmp(int cp) {
-    return cp >= 0 && cp <= 0xFFFF;
-}
 
-int spacebound_character_is_supp(int cp) {
-    return cp >= 0x10000 && cp <= 0x10FFFF;
-}
 
-int spacebound_character_is_surrogate(int ch) {
-    ch &= 0xffff;
-    return ch >= 0xD800 && ch <= 0xDFFF;
-}
 
-int spacebound_character_is_letter_or_digit(int ch) {
-    return spacebound_character_is_letter(ch) || spacebound_character_is_digit(ch);
-}
 
-int spacebound_character_compare(int a, int b) {
-    return (a & 0xffff) - (b & 0xffff);
-}
 
-void *spacebound_character_to_chars(int cp) {
-    if (cp < 0 || cp > 0x10FFFF) {
-        char buf[80];
-        snprintf(buf, sizeof(buf), "Not a valid Unicode code point: 0x%X", cp);
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", buf);
-        return NULL;
-    }
-    int n = cp >= 0x10000 ? 2 : 1;
-    void *array = spacebound_new_primitive_array('C', n);
-    uint16_t *slots = (uint16_t *)ARRAY_DATA(array);
-    if (n == 1) {
-        slots[0] = cp;
-    } else {
-        slots[0] = 0xD800 + ((cp - 0x10000) >> 10);
-        slots[1] = 0xDC00 + ((cp - 0x10000) & 0x3FF);
-    }
-    return array;
-}
 
 int spacebound_arrays_hash(void *array) {
     if (!array) {
@@ -23762,99 +21723,14 @@ void *spacebound_system_getenv(void *key) {
 // Arrays deep/compare, Character tables, and Runtime.getRuntime.
 // ---------------------------------------------------------------------------
 
-static int sb_title_map(int ch) {
-    int lo = 0;
-    int hi = sb_title_n - 1;
-    while (lo <= hi) {
-        int mid = (lo + hi) >> 1;
-        if (ch < sb_title_from[mid]) {
-            hi = mid - 1;
-        } else if (ch > sb_title_from[mid]) {
-            lo = mid + 1;
-        } else {
-            return sb_title_to[mid];
-        }
-    }
-    return -1;
-}
 
-int spacebound_character_get_type(int ch) {
-    SB_NEWER(type, ch, delta->value);
-    if (ch >= 0 && ch < 65536) {
-        return sb_bmp_type[ch];
-    }
-    if (ch < 0 || ch > 0x10ffff) {
-        return 0;
-    }
-    int lo = 0;
-    int hi = sb_supp_type_n - 1;
-    while (lo <= hi) {
-        int mid = (lo + hi) >> 1;
-        if (ch < sb_supp_type[mid][0]) {
-            hi = mid - 1;
-        } else if (ch > sb_supp_type[mid][1]) {
-            lo = mid + 1;
-        } else {
-            return sb_supp_type[mid][2];
-        }
-    }
-    return 0;
-}
 
-int spacebound_character_is_defined(int ch) {
-    return spacebound_character_get_type(ch) != 0;
-}
 
-int spacebound_character_for_digit(int digit, int radix) {
-    if (digit >= radix || digit < 0) {
-        return 0;
-    }
-    if (radix < 2 || radix > 36) {
-        return 0;
-    }
-    if (digit < 10) {
-        return '0' + digit;
-    }
-    return 'a' - 10 + digit;
-}
 
-int spacebound_character_is_id_start(int ch) {
-    SB_NEWER(id_start, ch, delta->value);
-    return sb_in_ranges(sb_id_start, sb_id_start_n, ch);
-}
 
-int spacebound_character_is_id_part(int ch) {
-    SB_NEWER(id_part, ch, delta->value);
-    return sb_in_ranges(sb_id_part, sb_id_part_n, ch);
-}
 
-int spacebound_character_is_space_char(int ch) {
-    int type = spacebound_character_get_type(ch);
-    return type == 12 || type == 13 || type == 14;
-}
 
-int spacebound_character_is_title(int ch) {
-    return spacebound_character_get_type(ch) == 3;
-}
 
-int spacebound_character_to_title(int ch) {
-    if (ch < 0 || ch > 0x10ffff) {
-        return ch;
-    }
-    SB_NEWER(title, ch, ch + delta->value);
-    // A titlecase letter is already its own titlecase mapping.
-    if (spacebound_character_get_type(ch) == 3) {
-        return ch;
-    }
-    if (ch > 0xffff) {
-        return spacebound_character_upper(ch);
-    }
-    int mapped = sb_title_map(ch);
-    if (mapped >= 0) {
-        return mapped;
-    }
-    return spacebound_character_upper(ch);
-}
 
 static spacebound_obj_t spacebound_runtime_singleton;
 
@@ -24188,7 +22064,7 @@ void *spacebound_string_transform(void *sv, void *fn, int slot) {
 
 static int unit_index_non_ws(const uint16_t *u, int n) {
     int i = 0;
-    while (i < n && unit_is_java_whitespace(u[i])) {
+    while (i < n && sb_unit_is_java_whitespace(u[i])) {
         i++;
     }
     return i;
@@ -24196,7 +22072,7 @@ static int unit_index_non_ws(const uint16_t *u, int n) {
 
 static int unit_last_non_ws(const uint16_t *u, int n) {
     int i = n;
-    while (i > 0 && unit_is_java_whitespace(u[i - 1])) {
+    while (i > 0 && sb_unit_is_java_whitespace(u[i - 1])) {
         i--;
     }
     return i;
@@ -24209,7 +22085,7 @@ void *spacebound_string_strip_indent(void *sv) {
     }
     string_t *s = sv;
     int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
+    uint16_t *units = sb_string_copy_units(s, &n);
     if (n == 0) {
         free(units);
         return LITERAL("");
@@ -24312,7 +22188,7 @@ void *spacebound_string_strip_indent(void *sv) {
             out[w++] = '\n';
         }
     }
-    string_t *result = string_from_units(out, w);
+    string_t *result = sb_string_from_units(out, w);
     free(out);
     free(units);
     free(start);
@@ -24327,7 +22203,7 @@ void *spacebound_string_translate_escapes(void *sv) {
     }
     string_t *s = sv;
     int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
+    uint16_t *units = sb_string_copy_units(s, &n);
     if (n == 0) {
         free(units);
         return LITERAL("");
@@ -24386,7 +22262,7 @@ void *spacebound_string_translate_escapes(void *sv) {
                 int m = (int)strlen(prefix);
                 memcpy(msg, prefix, (size_t)m);
                 // JDK formats the bad unit with %c, including NUL and non-ASCII.
-                m += encode_code_point((uint32_t)(ch & 0xffff), msg + m);
+                m += sb_encode_code_point((uint32_t)(ch & 0xffff), msg + m);
                 m += snprintf(msg + m, sizeof(msg) - (size_t)m, " \\\\u%04X", ch & 0xffff);
                 free(out);
                 free(units);
@@ -24396,27 +22272,13 @@ void *spacebound_string_translate_escapes(void *sv) {
         }
         out[to++] = (uint16_t)ch;
     }
-    string_t *result = string_from_units(out, to);
+    string_t *result = sb_string_from_units(out, to);
     free(out);
     free(units);
     return result;
 }
 
-static int charset_eq(const uint16_t *u, int n, const char *name) {
-    int i = 0;
-    for (; i < n && name[i]; i++) {
-        int c = u[i];
-        if (c >= 'A' && c <= 'Z') {
-            c = c - 'A' + 'a';
-        }
-        if (c != name[i]) {
-            return 0;
-        }
-    }
-    return i == n && name[i] == 0;
-}
-
-static void bytes_add(unsigned char **buf, int *len, int *cap, int b) {
+void sb_bytes_add(unsigned char **buf, int *len, int *cap, int b) {
     if (*len == *cap) {
         int next = *cap ? *cap * 2 : 16;
         unsigned char *grown = realloc(*buf, (size_t)next);
@@ -24430,172 +22292,6 @@ static void bytes_add(unsigned char **buf, int *len, int *cap, int b) {
     (*buf)[(*len)++] = (unsigned char)b;
 }
 
-static void *(*encode_with)(void *, void *);
-static void *(*decode_with)(void *, int, int, void *);
-static void *(*find_with)(void *);
-
-void spacebound_register_charsets(void *(*encode)(void *, void *), void *(*decode)(void *, int, int, void *),
-                                  void *(*find)(void *)) {
-    encode_with = encode;
-    decode_with = decode;
-    find_with = find;
-}
-
-// A charset that is not in java.base, or null.
-void *spacebound_other_charset(void *name) {
-    return find_with ? find_with(name) : NULL;
-}
-
-// 1 UTF-8, 2 ISO-8859-1, 3 US-ASCII, 4 UTF-16, 5 UTF-16BE, 6 UTF-16LE, 0 other.
-static int charset_kind(string_t *cs) {
-    int cn = 0;
-    uint16_t *cu = string_copy_units(cs, &cn);
-    int kind = 0;
-    if (charset_eq(cu, cn, "utf-8") || charset_eq(cu, cn, "utf8")) {
-        kind = 1;
-    } else if (charset_eq(cu, cn, "iso-8859-1") || charset_eq(cu, cn, "iso8859-1")
-        || charset_eq(cu, cn, "iso8859_1") || charset_eq(cu, cn, "latin1")) {
-        kind = 2;
-    } else if (charset_eq(cu, cn, "us-ascii") || charset_eq(cu, cn, "ascii")) {
-        kind = 3;
-    } else if (charset_eq(cu, cn, "utf-16") || charset_eq(cu, cn, "utf_16")
-        || charset_eq(cu, cn, "unicode")) {
-        kind = 4;
-    } else if (charset_eq(cu, cn, "utf-16be") || charset_eq(cu, cn, "utf_16be")
-        || charset_eq(cu, cn, "unicodebigunmarked")) {
-        kind = 5;
-    } else if (charset_eq(cu, cn, "utf-16le") || charset_eq(cu, cn, "utf_16le")
-        || charset_eq(cu, cn, "unicodelittleunmarked")) {
-        kind = 6;
-    }
-    free(cu);
-    return kind;
-}
-
-void *spacebound_string_get_bytes_charset(void *sv, void *charset) {
-    if (!sv) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    if (!charset) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    string_t *cs = charset;
-    int kind = charset_kind(cs);
-    if (!kind) {
-        if (encode_with) {
-            return encode_with(sv, charset);
-        }
-        spacebound_throw_builtin("java/io/UnsupportedEncodingException", sb_string_utf8(cs));
-        return NULL;
-    }
-    string_t *s = sv;
-    int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
-    unsigned char *buf = NULL;
-    int len = 0;
-    int cap = 0;
-    if (kind == 4 && n) {
-        bytes_add(&buf, &len, &cap, 0xfe);
-        bytes_add(&buf, &len, &cap, 0xff);
-    }
-    for (int i = 0; i < n; i++) {
-        uint32_t cp = units[i];
-        int pair = 0;
-        if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < n && units[i + 1] >= 0xdc00 && units[i + 1] <= 0xdfff) {
-            cp = 0x10000 + ((cp - 0xd800) << 10) + (units[i + 1] - 0xdc00);
-            pair = 1;
-        }
-        if (kind == 1) {
-            if (!pair && cp >= 0xd800 && cp <= 0xdfff) {
-                bytes_add(&buf, &len, &cap, '?');
-            } else {
-                char tmp[4];
-                int k = encode_code_point(cp, tmp);
-                for (int b = 0; b < k; b++) {
-                    bytes_add(&buf, &len, &cap, (unsigned char)tmp[b]);
-                }
-            }
-        } else if (kind == 2) {
-            bytes_add(&buf, &len, &cap, (!pair && cp <= 0xff) ? (int)cp : '?');
-            if (pair) {
-                // supplementary characters are unmappable in Latin-1
-            }
-        } else if (kind == 3) {
-            bytes_add(&buf, &len, &cap, (!pair && cp <= 0x7f) ? (int)cp : '?');
-        } else {
-            if (!pair && cp >= 0xd800 && cp <= 0xdfff) {
-                cp = 0xfffd;
-            }
-            uint16_t hi = pair ? (uint16_t)(0xd800 + ((cp - 0x10000) >> 10)) : (uint16_t)cp;
-            uint16_t lo = pair ? (uint16_t)(0xdc00 + ((cp - 0x10000) & 0x3ff)) : 0;
-            int units_out = pair ? 2 : 1;
-            for (int u = 0; u < units_out; u++) {
-                uint16_t unit = u == 0 ? hi : lo;
-                if (kind == 6) {
-                    bytes_add(&buf, &len, &cap, unit & 0xff);
-                    bytes_add(&buf, &len, &cap, unit >> 8);
-                } else {
-                    bytes_add(&buf, &len, &cap, unit >> 8);
-                    bytes_add(&buf, &len, &cap, unit & 0xff);
-                }
-            }
-        }
-        if (pair) {
-            i++;
-        }
-    }
-    free(units);
-    void *array = spacebound_new_primitive_array('B', len);
-    if (!array || spacebound_pending) {
-        free(buf);
-        return NULL;
-    }
-    int8_t *slots = (int8_t *)ARRAY_DATA(array);
-    for (int i = 0; i < len; i++) {
-        slots[i] = buf ? (signed char)buf[i] : 0;
-    }
-    free(buf);
-    return array;
-}
-
-// The charsets the runtime converts itself, by the class of their object. NULL
-// for one that `StringCharsets` converts.
-static const char *charset_object_name(void *charset) {
-    static const char *const names[][2] = {
-        {"sun/nio/cs/UTF_8", "UTF-8"}, {"sun/nio/cs/ISO_8859_1", "ISO-8859-1"},
-        {"sun/nio/cs/US_ASCII", "US-ASCII"}, {"sun/nio/cs/UTF_16", "UTF-16"},
-        {"sun/nio/cs/UTF_16BE", "UTF-16BE"}, {"sun/nio/cs/UTF_16LE", "UTF-16LE"},
-    };
-    const char *cls = (*(spacebound_class_t **)charset)->name;
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-        if (strcmp(cls, names[i][0]) == 0) {
-            return names[i][1];
-        }
-    }
-    if (encode_with) {
-        return NULL;
-    }
-    fprintf(stderr, "spacebound: String conversion with charset %s is not supported\n", cls);
-    abort();
-}
-
-void *spacebound_string_get_bytes_cs(void *sv, void *charset) {
-    if (!sv) {
-        spacebound_throw_builtin(
-            "java/lang/NullPointerException",
-            "Cannot invoke \"String.getBytes(java.nio.charset.Charset)\" because \"null\" is null");
-        return NULL;
-    }
-    if (!charset) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    const char *name = charset_object_name(charset);
-    return name ? spacebound_string_get_bytes_charset(sv, sb_string_of(name)) : encode_with(sv, charset);
-}
-
 typedef struct {
     unsigned char *data;
     int len;
@@ -24604,7 +22300,7 @@ typedef struct {
 
 static void decoded_put(decoded_t *out, const char *text, int n) {
     for (int i = 0; i < n; i++) {
-        bytes_add(&out->data, &out->len, &out->cap, (unsigned char)text[i]);
+        sb_bytes_add(&out->data, &out->len, &out->cap, (unsigned char)text[i]);
     }
 }
 
@@ -24647,7 +22343,7 @@ static int utf8_sequence(const unsigned char *p, int left) {
     return -1;
 }
 
-static void *decode_bytes(void *bytes, int from, int count, int kind) {
+void *sb_decode_bytes(void *bytes, int from, int count, int kind) {
     if (!bytes) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
@@ -24686,7 +22382,7 @@ static void *decode_bytes(void *bytes, int from, int count, int kind) {
             if (kind == 3 && in[i] > 0x7f) {
                 append_replacement(&out);
             } else {
-                decoded_put(&out, tmp, encode_code_point(in[i], tmp));
+                decoded_put(&out, tmp, sb_encode_code_point(in[i], tmp));
             }
         }
     } else {
@@ -24722,25 +22418,16 @@ static void *decode_bytes(void *bytes, int from, int count, int kind) {
                 continue;
             }
             char tmp[4];
-            decoded_put(&out, tmp, encode_code_point(unit, tmp));
+            decoded_put(&out, tmp, sb_encode_code_point(unit, tmp));
         }
         if (i < count) {
             append_replacement(&out);
         }
     }
     free(in);
-    string_t *result = string_from_utf8(out.data ? (const char *)out.data : "", out.len);
+    string_t *result = sb_string_from_utf8(out.data ? (const char *)out.data : "", out.len);
     free(out.data);
     return result;
-}
-
-void *spacebound_string_decode(void *bytes) {
-    if (!bytes) {
-        spacebound_throw_builtin("java/lang/NullPointerException",
-            "Cannot read the array length because \"bytes\" is null");
-        return NULL;
-    }
-    return decode_bytes(bytes, 0, bytes ? ((array_header_t *)bytes)->length : 0, 1);
 }
 
 // The deprecated String constructor that takes the high byte of each char.
@@ -24750,7 +22437,7 @@ void *spacebound_string_from_latin1(void *bytes, int high, int from, int count) 
         return NULL;
     }
     if (!high) {
-        return decode_bytes(bytes, from, count, 2);
+        return sb_decode_bytes(bytes, from, count, 2);
     }
     int length = ((array_header_t *)bytes)->length;
     if (from < 0 || count < 0 || from > length - count) {
@@ -24768,7 +22455,7 @@ void *spacebound_string_from_latin1(void *bytes, int high, int from, int count) 
     int n = 0;
     for (int i = 0; i < count; i++) {
         uint32_t unit = ((uint32_t)(high & 0xff) << 8) | slots[i];
-        n += encode_code_point(unit, buf + n);
+        n += sb_encode_code_point(unit, buf + n);
     }
     void *result = sb_new_text(buf, n);
     free(buf);
@@ -24817,58 +22504,9 @@ void *spacebound_string_from_points(void *points, int from, int count) {
         }
         units[size++] = (uint16_t)point;
     }
-    void *text = string_from_units(units, size);
+    void *text = sb_string_from_units(units, size);
     free(units);
     return text;
-}
-
-void *spacebound_string_decode_range(void *bytes, int from, int count) {
-    return decode_bytes(bytes, from, count, 1);
-}
-
-static void *decode_object(void *bytes, int from, int count, void *charset) {
-    const char *name = charset_object_name(charset);
-    if (name || !bytes) {
-        return decode_bytes(bytes, from, count, name ? charset_kind(sb_string_of(name)) : 1);
-    }
-    return decode_with(bytes, from, count, charset);
-}
-
-void *spacebound_string_decode_cs(void *bytes, void *charset) {
-    if (!charset) {
-        spacebound_throw_builtin("java/lang/NullPointerException", "charset");
-        return NULL;
-    }
-    return decode_object(bytes, 0, bytes ? ((array_header_t *)bytes)->length : 0, charset);
-}
-
-void *spacebound_string_decode_range_cs(void *bytes, int from, int count, void *charset) {
-    if (!charset) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    return decode_object(bytes, from, count, charset);
-}
-
-void *spacebound_string_decode_range_named(void *bytes, int from, int count, void *name) {
-    if (!name) {
-        spacebound_throw_builtin("java/lang/NullPointerException", "charsetName");
-        return NULL;
-    }
-    int kind = charset_kind(name);
-    if (!kind) {
-        if (decode_with && bytes) {
-            return decode_with(bytes, from, count, name);
-        }
-        spacebound_throw_builtin("java/io/UnsupportedEncodingException", sb_string_utf8((string_t *)name));
-        return NULL;
-    }
-    return decode_bytes(bytes, from, count, kind);
-}
-
-void *spacebound_string_decode_named(void *bytes, void *name) {
-    return spacebound_string_decode_range_named(
-        bytes, 0, bytes ? ((array_header_t *)bytes)->length : 0, name);
 }
 
 int spacebound_arrays_mismatch(void *a, void *b) {
@@ -25188,7 +22826,7 @@ static void arrays_deep_tostring_rec(void *a, char **buf, int *len, int *cap, vo
 // Remaining ordinary hooks.
 // ---------------------------------------------------------------------------
 
-static void throw_range(const char *cls, int begin, int end, int length) {
+void sb_throw_range(const char *cls, int begin, int end, int length) {
     char buf[96];
     snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", begin, end, length);
     spacebound_throw_builtin(cls, buf);
@@ -25206,16 +22844,16 @@ static void throw_offset_count(int offset, int count, int length) {
 // string_destination selects the JAVA-004 String.getChars destination
 // exception. StringBuilder.getChars passes 0 to keep its historical
 // java/lang/IndexOutOfBoundsException destination behavior.
-static void string_get_chars_impl(void *sv, int begin, int end, void *dst,
+void sb_string_get_chars_impl(void *sv, int begin, int end, void *dst,
                                   int dst_begin, int string_destination) {
     if (!sv) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return;
     }
     string_t *s = sv;
-    int n = string_unit_len(s);
+    int n = sb_string_unit_len(s);
     if (begin < 0 || begin > end || end > n) {
-        throw_range("java/lang/StringIndexOutOfBoundsException", begin, end, n);
+        sb_throw_range("java/lang/StringIndexOutOfBoundsException", begin, end, n);
         return;
     }
     if (!dst) {
@@ -25229,7 +22867,7 @@ static void string_get_chars_impl(void *sv, int begin, int end, void *dst,
         if (string_destination) {
             throw_offset_count(dst_begin, count, header->length);
         } else {
-            throw_range("java/lang/IndexOutOfBoundsException", dst_begin,
+            sb_throw_range("java/lang/IndexOutOfBoundsException", dst_begin,
                         dst_begin + count, header->length);
         }
         return;
@@ -25241,7 +22879,7 @@ static void string_get_chars_impl(void *sv, int begin, int end, void *dst,
 }
 
 void spacebound_string_get_chars(void *sv, int begin, int end, void *dst, int dst_begin) {
-    string_get_chars_impl(sv, begin, end, dst, dst_begin, 1);
+    sb_string_get_chars_impl(sv, begin, end, dst, dst_begin, 1);
 }
 
 int spacebound_string_last_indexof_from(void *sv, void *part, int from) {
@@ -25255,8 +22893,8 @@ int spacebound_string_last_indexof_from(void *sv, void *part, int from) {
     }
     string_t *s = sv;
     string_t *p = part;
-    int sl = string_unit_len(s);
-    int pl = string_unit_len(p);
+    int sl = sb_string_unit_len(s);
+    int pl = sb_string_unit_len(p);
     if (pl == 0) {
         if (from < 0) {
             return -1;
@@ -25281,12 +22919,12 @@ int spacebound_string_indexof_range(void *sv, void *part, int begin, int end) {
     }
     string_t *s = sv;
     string_t *p = part;
-    int sl = string_unit_len(s);
+    int sl = sb_string_unit_len(s);
     if (begin < 0 || begin > end || end > sl) {
-        throw_range("java/lang/StringIndexOutOfBoundsException", begin, end, sl);
+        sb_throw_range("java/lang/StringIndexOutOfBoundsException", begin, end, sl);
         return -1;
     }
-    int pl = string_unit_len(p);
+    int pl = sb_string_unit_len(p);
     if (pl == 0) {
         return begin;
     }
@@ -25299,16 +22937,16 @@ int spacebound_string_indexof_cp_range(void *sv, int ch, int begin, int end) {
         return -1;
     }
     string_t *s = sv;
-    int sl = string_unit_len(s);
+    int sl = sb_string_unit_len(s);
     if (begin < 0 || begin > end || end > sl) {
-        throw_range("java/lang/StringIndexOutOfBoundsException", begin, end, sl);
+        sb_throw_range("java/lang/StringIndexOutOfBoundsException", begin, end, sl);
         return -1;
     }
     if (ch < 0 || ch > 0x10FFFF) {
         return -1;
     }
     int n = 0;
-    uint16_t *u = string_copy_units(s, &n);
+    uint16_t *u = sb_string_copy_units(s, &n);
     int found = -1;
     for (int i = begin; i < end && found < 0; i++) {
         if (ch < 0x10000) {
@@ -25322,194 +22960,6 @@ int spacebound_string_indexof_cp_range(void *sv, int ch, int begin, int end) {
     }
     free(u);
     return found;
-}
-
-void spacebound_sb_ensure_capacity(void *v, int minimum) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    if (minimum <= 0) {
-        return;
-    }
-    sb_t *sb = v;
-    if (minimum <= sb->ccap) {
-        return;
-    }
-    int next = sb->ccap * 2 + 2;
-    if (next < minimum) {
-        next = minimum;
-    }
-    if (next < sb->ccap) {
-        next = minimum;
-    }
-    sb->ccap = next;
-    int room = next < 1 << 20 ? next : 1 << 20;
-    if (room > sb->room) {
-        sb_grow(sb, room);
-    }
-}
-
-void spacebound_sb_trim(void *v) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    sb_t *sb = v;
-    sb->ccap = sb->count;
-}
-
-void spacebound_sb_get_chars(void *v, int begin, int end, void *dst, int dst_begin) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    void *text = spacebound_sb_tostring(v);
-    if (spacebound_pending) {
-        return;
-    }
-    string_get_chars_impl(text, begin, end, dst, dst_begin, 0);
-}
-
-void spacebound_sb_init_cs(void *sb, void *cs) {
-    if (!sb) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    if (!cs) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    void *text = spacebound_cs_tostring(cs);
-    if (spacebound_pending) {
-        return;
-    }
-    spacebound_sb_init_string(sb, text);
-}
-
-void spacebound_sb_repeat_cs(void *v, void *cs, int count) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    if (count < 0) {
-        char buf[48];
-        snprintf(buf, sizeof(buf), "count is negative: %d", count);
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", buf);
-        return;
-    }
-    if (count == 0) {
-        return;
-    }
-    void *text = cs ? spacebound_cs_tostring(cs) : spacebound_string_null();
-    if (spacebound_pending) {
-        return;
-    }
-    if (count == 1) {
-        spacebound_sb_append_string(v, text);
-        return;
-    }
-    string_t *s = text;
-    if (string_unit_len(s) == 0) {
-        return;
-    }
-    for (int i = 0; i < count; i++) {
-        spacebound_sb_append_string(v, text);
-        if (spacebound_pending) {
-            return;
-        }
-    }
-}
-
-int spacebound_sb_code_point_at(void *v, int index) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return 0;
-    }
-    return spacebound_string_code_point_at(spacebound_sb_tostring(v), index);
-}
-
-int spacebound_sb_code_point_before(void *v, int index) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return 0;
-    }
-    return spacebound_string_code_point_before(spacebound_sb_tostring(v), index);
-}
-
-int spacebound_sb_code_point_count(void *v, int begin, int end) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return 0;
-    }
-    return spacebound_string_code_point_count(spacebound_sb_tostring(v), begin, end);
-}
-
-int spacebound_sb_offset_by_cp(void *v, int index, int offset) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return 0;
-    }
-    return spacebound_string_offset_by_cp(spacebound_sb_tostring(v), index, offset);
-}
-
-int spacebound_sb_last_indexof_from(void *v, void *part, int from) {
-    if (!v) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return -1;
-    }
-    return spacebound_string_last_indexof_from(spacebound_sb_tostring(v), part, from);
-}
-
-void spacebound_sb_insert_text(void *v, int offset, void *text) {
-    spacebound_sb_insert_string(v, offset, text ? text : spacebound_string_null());
-}
-
-void spacebound_sb_insert_chars(void *v, int offset, void *chars, int start, int len, int ranged) {
-    if (v && is_outside_builder(v, offset, ((sb_t *)v)->count)) {
-        return;
-    }
-    if (!chars) {
-        spacebound_throw_builtin("java/lang/NullPointerException",
-            "Cannot read the array length because \"str\" is null");
-        return;
-    }
-    if (ranged) {
-        int length = ((array_header_t *)chars)->length;
-        int end = (int)((unsigned)start + (unsigned)len);
-        if (start < 0 || start > end || end > length) {
-            throw_range("java/lang/StringIndexOutOfBoundsException", start, end, length);
-            return;
-        }
-    }
-    void *text = ranged ? spacebound_string_valueof_chars_range(chars, start, len)
-                        : spacebound_string_valueof_chars(chars);
-    if (spacebound_pending) {
-        return;
-    }
-    spacebound_sb_insert_string(v, offset, text);
-}
-
-void spacebound_sb_insert_cs_range(void *v, int offset, void *cs, int start, int end) {
-    if (!cs) {
-        cs = spacebound_string_null();
-    }
-    if (v && is_outside_builder(v, offset, ((sb_t *)v)->count)) {
-        return;
-    }
-    int length = spacebound_cs_length(cs);
-    if (spacebound_pending) {
-        return;
-    }
-    if (start < 0 || start > end || end > length) {
-        throw_range("java/lang/IndexOutOfBoundsException", start, end, length);
-        return;
-    }
-    void *text = spacebound_cs_subsequence(cs, start, end);
-    if (spacebound_pending) {
-        return;
-    }
-    spacebound_sb_insert_string(v, offset, text);
 }
 
 int sb_float_compare_bits(unsigned ab, unsigned bb) {
@@ -26727,7 +24177,7 @@ long long spacebound_long_parse_unsigned_radix(void *sv, int radix) {
     }
     string_t *s = sv;
     int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
+    uint16_t *units = sb_string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
         size_t cap = (size_t)sb_string_utf8_length(s) + 64;
@@ -26777,7 +24227,7 @@ long long spacebound_long_decode(void *sv) {
         return 0;
     }
     int n = 0;
-    uint16_t *units = string_copy_units(s, &n);
+    uint16_t *units = sb_string_copy_units(s, &n);
     int index = 0;
     int neg = 0;
     if (units[0] == '-' || units[0] == '+') {
@@ -27245,7 +24695,7 @@ void spacebound_print_chars(int stream, void *chars, int newline) {
     uint16_t *slots = (uint16_t *)ARRAY_DATA(chars);
     for (int i = 0; i < header->length; i++) {
         char buf[4];
-        int n = encode_code_point((uint32_t)slots[i] & 0xffffu, buf);
+        int n = sb_encode_code_point((uint32_t)slots[i] & 0xffffu, buf);
         write_text(out, buf, n, 0);
     }
     if (newline) {
@@ -27466,7 +24916,7 @@ static const char *sb_gc_name(void *obj) {
 static void library_visit_references(void); // in sb_library.h
 
 static void sb_gc_mark_roots(void) {
-    forget_text_places();
+    sb_forget_text_places();
     mark_registration_roots();
     for (static_roots_t *e = static_roots; e; e = e->next) {
         for (int i = 0; i < e->count; i++) {
@@ -27902,9 +25352,6 @@ void *spacebound_double_to_hex(int64_t bits) {
     return sb_new_text(text, (int)strlen(text));
 }
 
-int spacebound_character_is_code_point(int c) {
-    return c >= 0 && c <= 0x10FFFF;
-}
 
 // ---------------------------------------------------------------------------
 // java.lang.reflect.Parameter, and calls that name a supertype of the

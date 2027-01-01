@@ -178,42 +178,10 @@ static void sb_gc_forget_young(void); // after a collection: no table entry is n
 // Read by compiled code at loop back edges. Nonzero asks threads to stop.
 _Atomic int spacebound_gc_stop = 0;
 
-// One byte for each KiB of memory. Set when a reference is stored there.
-// Places 2 GiB apart share one, which costs time and no correctness.
-#define SB_GC_CARD_SHIFT 10
-#define SB_GC_CARD_SIZE ((size_t)1 << SB_GC_CARD_SHIFT)
-#define SB_GC_CARDS ((size_t)1 << 21)
-// Allocated on first use (mmap/calloc gives lazy zero pages), not carried
-// as 2 MiB of zero-fill in every executable.
+// The cards of internal/gc.h. Allocated on first use (mmap/calloc gives lazy
+// zero pages), not carried as 2 MiB of zero-fill in every executable.
 unsigned char *spacebound_gc_cards = NULL;
-
-static inline unsigned char *sb_gc_card(const void *p) {
-    static unsigned char sink;
-    if (!spacebound_gc_cards) return &sink;
-    return &spacebound_gc_cards[((uintptr_t)p >> SB_GC_CARD_SHIFT) & (SB_GC_CARDS - 1)];
-}
-
-// After storing a reference in an object that this function did not make. The
-// test keeps threads from writing the same cache line all the time.
-static inline void sb_gc_touch(const void *slot) {
-    unsigned char *card = sb_gc_card(slot);
-    if (!__atomic_load_n(card, __ATOMIC_RELAXED)) {
-        __atomic_store_n(card, 1, __ATOMIC_RELAXED);
-    }
-}
-
-void sb_gc_note_store(const void *slot) {
-    sb_gc_touch(slot);
-}
-
-static inline void sb_gc_touch_range(const void *from, size_t bytes) {
-    for (size_t at = 0; at < bytes; at += SB_GC_CARD_SIZE) {
-        sb_gc_touch((const char *)from + at);
-    }
-    if (bytes) {
-        sb_gc_touch((const char *)from + bytes - 1);
-    }
-}
+unsigned char sb_gc_card_sink; // where marks go before there are cards
 
 static sb_gc_chunk_t ***sb_gc_map;
 static void *sb_gc_lazy_table(void *slot, size_t bytes) {

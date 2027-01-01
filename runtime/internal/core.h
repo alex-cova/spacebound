@@ -3,6 +3,7 @@
 #define SB_INTERNAL_CORE_H
 
 #include "common.h"
+#include "strings.h"
 
 #pragma GCC visibility push(hidden)
 
@@ -54,6 +55,49 @@ unsigned long long sb_double_to_long_bits(unsigned long long bits);
 int sb_float_compare_bits(unsigned ab, unsigned bb);
 
 void sb_format_fp(char *buf, size_t buflen, double value, int is_float);
+
+void *sb_alloc_atomic(int64_t size);
+
+void sb_bytes_add(unsigned char **buf, int *len, int *cap, int b);
+
+void *sb_decode_bytes(void *bytes, int from, int count, int kind);
+
+// A builder holds UTF-16 units as AbstractStringBuilder does: one byte per
+// unit (Latin-1) until a unit above 0xFF arrives, then two. `count` is the
+// Java length; `room` how many units the buffer has space for.
+typedef struct {
+    spacebound_class_t *cls;
+    int count;
+    int room;
+    char *buf; // a cell of the heap that only this builder points to
+    int coder; // STRING_LATIN1 or STRING_UTF16
+    int ascii; // Latin-1 with every unit below 0x80
+    int ccap; // Java capacity, in UTF-16 units
+    int spare;
+} sb_t;
+
+void sb_put(sb_t *sb, const char *bytes, int n);
+
+void *sb_cs_text(void *cs);
+
+int sb_put_decimal(char out[20], long long value);
+
+void sb_reject_charsequence(void *obj);
+
+string_t *sb_slice(const sb_t *sb, int begin, int end);
+
+void sb_string_get_chars_impl(void *sv, int begin, int end, void *dst,
+                                  int dst_begin, int string_destination);
+
+int sb_string_unit_len(string_t *s);
+
+void sb_throw_range(const char *cls, int begin, int end, int length);
+
+void *sb_alloc_number_box(spacebound_class_t *meta, int64_t bits);
+
+void *sb_cached_box_slot(_Atomic(void *) *slot, spacebound_class_t *meta, int64_t bits);
+
+int sb_unit_is_java_whitespace(int u);
 
 #pragma GCC visibility pop
 

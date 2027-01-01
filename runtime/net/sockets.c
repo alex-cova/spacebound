@@ -3,6 +3,7 @@
 #include "internal/strings.h"
 #include "internal/core.h"
 #include "internal/io.h"
+#include "internal/gc.h"
 #include "internal/net.h"
 
 // ---------------------------------------------------------------------------
@@ -233,7 +234,7 @@ int spacebound_net_accept(int32_t *fd, int32_t *made, void *ends) {
     net.init_end(
         object, address, ntohs(end.any.sa_family == AF_INET6 ? end.in6.sin6_port : end.in4.sin_port));
     ((void **)ARRAY_DATA(ends))[0] = object;
-    sb_gc_note_store(ARRAY_DATA(ends));
+    sb_gc_touch(ARRAY_DATA(ends));
     return 1;
 }
 
