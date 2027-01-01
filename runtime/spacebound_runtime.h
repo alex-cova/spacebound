@@ -1087,6 +1087,8 @@ typedef struct {
     int view_access_unnamed; int view_heap_plain_only; int number_message_keeps_blanks;     // No message for an access that a view of bytes lacks.
 } spacebound_java_release_t;
 void spacebound_set_java_release(const spacebound_java_release_t *release);
+// A system property that the program starts with. The strings are kept.
+void spacebound_set_image_property(const char *name, const char *value);
 
 // What exported functions of a library call; see sb_library.h. The caller frees
 // the memory of buffers. In them, NULL data stands for null.

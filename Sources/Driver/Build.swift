@@ -46,6 +46,14 @@ public struct BuildRequest: Sendable {
     public var reflectionStrict: Bool
     /// Directories with reachability metadata that the inputs do not have.
     public var reflectionConfig: [String] = []
+    public var springAot: SpringAotMode = .disabled
+    /// Whether `reflection` and `missingClasses` were chosen, so that a Spring
+    /// application keeps them.
+    public var reflectionGiven = false
+    public var missingClassesGiven = false
+    /// The application that starts from Spring's generated code, as resolved
+    /// from `springAot`.
+    var springAotApplication: String?
     public var optimization: OptimizationLevel
     /// Which compilation profile (`--dev`, `--release`, or the established default) runs.
     public var profile: CompilationProfile
@@ -405,6 +413,7 @@ private func build(_ request: BuildRequest) throws {
             return
         }
         try BuildCancellation.shared.check()
+        if request.swiftLibrary == nil { try resolveSpringAot(&request, warn: { writeStandardError($0 + "\n") }) }
         BuildTrace.shared?.phase("fingerprint")
         let fingerprintStarted = Date()
         let digests = DigestCache(
@@ -2180,7 +2189,7 @@ private func compileExecutable(
         registrationSymbols: Array(Set(
             moduleNames.map { "sb_registration_\(mangleComponent($0))" }
             + universe.libNames.map { "sb_registration_\(mangleComponent($0))" }
-        )).sorted())
+        )).sorted(), springAot: request.springAotApplication != nil)
     BuildTrace.shared?.phase("resource-hash-and-support-digests")
     var resourceHash = SHA256.Digest()
     resources.data.withUnsafeBytes { resourceHash.update($0) }
@@ -2811,7 +2820,7 @@ private func launcherSource(
     library: SwiftLibrary?, exports: ExportedAPI,
     mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool, otherCharsets: Bool,
     resources: ResourceImage, release: JDKRelease?, messages: JDKMessages, outlines: [ClassOutline], sharedPackages: [SharedPackage],
-    registrationSymbols: [String] = []
+    registrationSymbols: [String] = [], springAot: Bool = false
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
         vtableIndex(of: name, descriptor: descriptor, in: context) ?? -1
@@ -2893,6 +2902,7 @@ private func launcherSource(
         lines.append("    spacebound_keep_registrations(sb_keep_registrations, \(registrationSymbols.count));")
     }
     if release != nil { lines.append("    spacebound_set_java_release(&java_release);") }
+    if springAot { lines.append("    spacebound_set_image_property(\"spring.aot.enabled\", \"true\");") }
     if generics { lines.append("    spacebound_register_generics(&generics);") }
     if charsets {
         let all = converters + [otherCharsets ? finder : "NULL"]

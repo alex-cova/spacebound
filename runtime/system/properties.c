@@ -60,6 +60,19 @@ static void sysprop_require_key(void *key) {
 
 static int sysprop_ready = 0;
 
+static struct {
+    const char *name;
+    const char *value;
+} image_properties[4];
+static int image_property_count;
+
+void spacebound_set_image_property(const char *name, const char *value) {
+    if (image_property_count < 4) {
+        image_properties[image_property_count].name = name;
+        image_properties[image_property_count++].value = value;
+    }
+}
+
 static void sysprop_put_lit(const char *key, const char *value) {
     void *k = spacebound_new_string(key, (int)strlen(key));
     void *v = spacebound_new_string(value, (int)strlen(value));
@@ -177,6 +190,9 @@ static void sysprop_seed(void) {
     sb_put_host_locale(sysprop_put_lit);
     sysprop_put_java();
     sysprop_put_system();
+    for (int i = 0; i < image_property_count; i++) {
+        sysprop_put_lit(image_properties[i].name, image_properties[i].value);
+    }
 }
 
 void *spacebound_system_get_property(void *key, void *def) {

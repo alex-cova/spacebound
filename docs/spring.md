@@ -53,6 +53,16 @@ The [v9 contract](beta-subset-v9.md) says 681. That probe was never committed, s
 
 The build accepts class files of Java 5 through 27 (major 49–71). Libraries often still compile for Java 8 or earlier: `commons-logging`, `jspecify` and the copy of Objenesis in `spring-core` do. The frozen contracts named 17 and 21 only.
 
+## Ahead-of-time processed applications
+
+A Spring Boot application that the build processed ahead of time (the `process-aot` goal of the Maven plugin) builds with no options:
+
+```sh
+spacebound build -o app target/app.jar
+```
+
+`--spring-aot=auto`, the default, looks for the `__ApplicationContextInitializer` of the entry class. When it is there, the build takes `--reflection=app --missing-classes=runtime` unless they are given, and the program starts with `spring.aot.enabled=true`. Spring reads a `spring.properties` before that property: one that says `false` turns the generated code off. `enabled` fails the build without the generated code, and `disabled` leaves the program as any other.
+
 ## Order of nested libraries
 
 When two libraries in a Spring Boot jar have the same class or file, Spacebound

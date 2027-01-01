@@ -147,7 +147,9 @@ struct BuildOptions: ParsableArguments {
     )
     var noDefaultJDK: Bool = false
     @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app (the input with the main class), inferred (framework and bytecode rules) or full.")
-    var reflection: ReflectionOption = .minimal
+    var reflection: ReflectionOption?
+    @Option(name: .customLong("spring-aot"), help: "Start from what Spring generated ahead of time: auto (default, when the inputs have it), enabled (fail without it) or disabled.")
+    var springAot: SpringAotOption = .auto
     @Flag(name: .customLong("reflection-strict"), help: "With --reflection=inferred, reject unresolved reflection sites instead of applying a bounded fallback.")
     var reflectionStrict: Bool = false
     @Option(
@@ -158,7 +160,7 @@ struct BuildOptions: ParsableArguments {
         name: .customLong("missing-classes"),
         help: "Classes no input provides: error (default) or runtime (throw NoClassDefFoundError when used)."
     )
-    var missingClasses: MissingClassesOption = .error
+    var missingClasses: MissingClassesOption?
     @Flag(
         name: .customLong("spring-classes"),
         help: "Run Spring on the JVM during the build, to make its subclasses of configuration classes and beans."
@@ -198,7 +200,7 @@ struct BuildOptions: ParsableArguments {
         if let jobs, jobs < 1 {
             throw ValidationError("-j must be at least 1")
         }
-        if reflectionStrict && reflection.mode != .inferred {
+        if reflectionStrict && reflection != .inferred {
             throw ValidationError("--reflection-strict requires --reflection=inferred")
         }
         if dev && release {
@@ -241,9 +243,9 @@ struct BuildOptions: ParsableArguments {
             jdkHome: jdk,
             admits: admit,
             defaultJDKAdmits: !noDefaultJDK,
-            reflection: reflection.mode, reflectionStrict: reflectionStrict,
+            reflection: reflection?.mode ?? .minimal, reflectionStrict: reflectionStrict,
             optimization: optimizationOption.explicitLevel ?? selectedProfile.defaultOptimization,
-            missingClasses: missingClasses.mode,
+            missingClasses: missingClasses?.mode ?? .error,
             springClasses: springClasses,
             recordsCoverage: coverage,
             // `validate` has refused the others.
@@ -256,6 +258,9 @@ struct BuildOptions: ParsableArguments {
             targetTriple: target)
         request.platformSource = platformOption.source
         request.reflectionConfig = reflectionConfig
+        request.springAot = springAot.mode
+        request.reflectionGiven = reflection != nil
+        request.missingClassesGiven = missingClasses != nil
         return request
     }
 }
@@ -376,6 +381,12 @@ struct SwiftLibraryCommand: ParsableCommand {
         request.platformSource = platformOption.source
         try runBuild(request)
     }
+}
+
+enum SpringAotOption: String, ExpressibleByArgument {
+    case auto, enabled, disabled
+
+    var mode: SpringAotMode { SpringAotMode(rawValue: rawValue)! }
 }
 
 enum MissingClassesOption: String, ExpressibleByArgument {
