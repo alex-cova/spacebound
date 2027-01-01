@@ -13,8 +13,8 @@ static const char *keep_text(void *string) {
         return NULL;
     }
     // The text before the lock: making it can collect.
-    const char *text = string_utf8(string);
-    size_t length = (size_t)string_utf8_length(string);
+    const char *text = sb_string_utf8(string);
+    size_t length = (size_t)sb_string_utf8_length(string);
     unsigned hash = 0;
     for (size_t i = 0; i < length; i++) {
         hash = hash * 31 + (unsigned char)text[i];
@@ -486,7 +486,7 @@ int spacebound_signal_number(void *name) {
         {"CONT", SIGCONT}, {"CHLD", SIGCHLD}, {"TTIN", SIGTTIN}, {"TTOU", SIGTTOU}, {"IO", SIGIO},
         {"XCPU", SIGXCPU}, {"XFSZ", SIGXFSZ}, {"VTALRM", SIGVTALRM}, {"PROF", SIGPROF}, {"WINCH", SIGWINCH},
         {"USR1", SIGUSR1}, {"USR2", SIGUSR2}};
-    const char *text = string_utf8((string_t *)name);
+    const char *text = sb_string_utf8((string_t *)name);
     for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
         if (strcmp(text, known[i].name) == 0) {
             return known[i].number;

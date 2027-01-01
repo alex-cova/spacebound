@@ -10,7 +10,9 @@ struct StringLayoutTests {
     private func header() throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        return try String(contentsOf: root.appendingPathComponent("runtime/sb_string.h"), encoding: .utf8)
+        return try ["runtime/sb_string.h", "runtime/internal/strings.h"]
+            .map { try String(contentsOf: root.appendingPathComponent($0), encoding: .utf8) }
+            .joined()
     }
 
     @Test func offsetsAgreeWithTheRuntime() throws {

@@ -282,7 +282,7 @@ static unsigned char *library_copy(const void *data, size_t length, int64_t *cop
 // The bytes of a String as UTF-8, or NULL for null.
 unsigned char *spacebound_library_text(void *string, int64_t *length) {
     string_t *s = string;
-    return s ? library_copy(string_utf8(s), (size_t)string_utf8_length(s), length) : NULL;
+    return s ? library_copy(sb_string_utf8(s), (size_t)sb_string_utf8_length(s), length) : NULL;
 }
 
 // The numbers of an array, or NULL for null. The length is in bytes.
@@ -302,7 +302,7 @@ static int library_length_fits(int64_t length) {
 
 // The arguments: a length below 0 stands for null.
 void *spacebound_library_string(const unsigned char *text, int64_t length) {
-    return length < 0 || !library_length_fits(length) ? NULL : new_text((const char *)text, (int)length);
+    return length < 0 || !library_length_fits(length) ? NULL : sb_new_text((const char *)text, (int)length);
 }
 
 void *spacebound_library_number_array(const void *numbers, char kind, int64_t length) {

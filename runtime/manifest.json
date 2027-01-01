@@ -16,6 +16,8 @@
     { "source": "crypto/bigint.c" },
     { "source": "net/options.c" },
     { "source": "system/user.c" },
-    { "source": "system/exec.c" }
+    { "source": "system/exec.c" },
+    { "source": "io/image.c" },
+    { "source": "io/inflate.c" }
   ]
 }

@@ -74,6 +74,9 @@ static int spacebound_random_fill(void *data, size_t length) {
 
 #include "spacebound_runtime.h"
 #include "internal/object.h"
+#include "internal/core.h"
+#include "internal/inflate.h"
+#include "internal/image.h"
 #include "sb_jdk21_char.h"
 #include "sb_jdk21_case.h"
 #include "sb_jdk21_word.h"
@@ -125,7 +128,6 @@ static const sb_delta_t *unicode_delta(const sb_deltas_t *deltas, int ch) {
         } \
     } while (0)
 #include "sb_gc.h"
-#include "sb_inflate.h"
 
 // Exception and shadow-stack state is per-thread: workers run Java code
 // concurrently, so a single global would let one thread's throw unwind
@@ -1473,15 +1475,8 @@ static int lookup_exception_trace(void *obj, const trace_entry_t **trace, size_t
 // Forward declarations (defined below).
 static int is_builtin_exception_meta(spacebound_class_t *meta);
 void *spacebound_new_string(const char *utf8, int len);
-static void *new_text(const char *utf8, int len);
+void *sb_new_text(const char *utf8, int len);
 
-// The String of a C literal, found once for each place in the code.
-#define LITERAL(text)                                                                              \
-    ({                                                                                             \
-        static void *literal_slot;                                                                 \
-        void *known = __atomic_load_n(&literal_slot, __ATOMIC_ACQUIRE);                            \
-        known ? known : spacebound_literal(&literal_slot, "" text, (int)sizeof(text) - 1);         \
-    })
 
 __attribute__((noinline)) static void capture(const char *class_name, void *message, void *obj) {
     pending_obj = obj;
@@ -1546,7 +1541,7 @@ void spacebound_throw_builtin(const char *class_name, const char *message) {
     sb_gc_limit_bypass++;
     void *message_obj = NULL;
     if (message) {
-        message_obj = new_text(message, (int)strlen(message));
+        message_obj = sb_new_text(message, (int)strlen(message));
     }
     throw_builtin_message(class_name, message_obj);
     sb_gc_limit_bypass--;
@@ -1556,7 +1551,7 @@ static void spacebound_throw_builtin_len(const char *class_name, const char *mes
     sb_gc_limit_bypass++;
     void *message_obj = NULL;
     if (message) {
-        message_obj = new_text(message, len);
+        message_obj = sb_new_text(message, len);
     }
     throw_builtin_message(class_name, message_obj);
     sb_gc_limit_bypass--;
@@ -1883,7 +1878,7 @@ void spacebound_index_exception_init(void *exc, long long index) {
         : is_subclass_of(cls, &spacebound_StringIndexOutOfBoundsException_class) ? "String index"
                                                                                  : "Index",
         index);
-    void *msg = new_text(buf, (int)strlen(buf));
+    void *msg = sb_new_text(buf, (int)strlen(buf));
     spacebound_exception_init_msg(exc, msg);
 }
 
@@ -2055,7 +2050,7 @@ void spacebound_clinit_erroneous(const char *class_name) {
         }
     }
     void *ncdfe = spacebound_new_builtin_exception("java/lang/NoClassDefFoundError");
-    void *msg = new_text(buf, n);
+    void *msg = sb_new_text(buf, n);
     free(buf);
     spacebound_exception_init_msg(ncdfe, msg);
     // JDK 21 records a fresh ExceptionInInitializerError as the cause.
@@ -2064,7 +2059,7 @@ void spacebound_clinit_erroneous(const char *class_name) {
         if (strcmp(failure->class_name, class_name) == 0) {
             void *wrapper = spacebound_new_builtin_exception("java/lang/ExceptionInInitializerError");
             spacebound_exception_init_msg(
-                wrapper, new_text(failure->text, (int)strlen(failure->text)));
+                wrapper, sb_new_text(failure->text, (int)strlen(failure->text)));
             remember_exception_trace_mode(wrapper, failure->trace, failure->trace ? failure->count : 0, 1);
             spacebound_exception_set_cause(ncdfe, wrapper);
             break;
@@ -2273,12 +2268,12 @@ static void report_throwable(FILE *out, void *obj, const char *cls, void *messag
                              size_t count, size_t shared, int indent) {
     string_t *text = throwable_text(obj);
     if (text) {
-        fprintf(out, "%.*s", string_utf8_length(text), string_utf8(text));
+        fprintf(out, "%.*s", sb_string_utf8_length(text), sb_string_utf8(text));
     } else {
         print_dotted(out, throwable_class_name(obj, cls));
         if (message) {
             string_t *m = message;
-            fprintf(out, ": %.*s", string_utf8_length(m), string_utf8(m));
+            fprintf(out, ": %.*s", sb_string_utf8_length(m), sb_string_utf8(m));
         }
     }
     fprintf(out, "\n");
@@ -2350,7 +2345,7 @@ static void report_enclosed(FILE *out, void *obj, const char *caption, const tra
     fprintf(out, "%s", caption);
     if (was_printed(printed, obj)) {
         string_t *text = throwable_text(obj);
-        fprintf(out, "[CIRCULAR REFERENCE: %.*s]\n", text ? string_utf8_length(text) : 0, text ? string_utf8(text) : "");
+        fprintf(out, "[CIRCULAR REFERENCE: %.*s]\n", text ? sb_string_utf8_length(text) : 0, text ? sb_string_utf8(text) : "");
         return;
     }
     const trace_entry_t *trace = NULL;
@@ -2674,7 +2669,7 @@ void *spacebound_object_tostring(void *obj) {
         buf[pos++] = name_char(p);
     }
     pos += (size_t)snprintf(buf + pos, 24, "@%x", (unsigned)hash);
-    void *text = new_text(buf, (int)pos);
+    void *text = sb_new_text(buf, (int)pos);
     free(buf);
     return text;
 }
@@ -2850,11 +2845,6 @@ static union {
 #define spacebound_platform_class_loader class_loaders[1].object
 
 
-typedef struct {
-    const char *pkg;
-    const char *module;
-    unsigned char loader; // 0 bootstrap, 1 platform, 2 app
-} jdk_pkg_t;
 
 static const jdk_pkg_t jdk_pkgs_21[] = {
     {"apple/laf", "java.desktop", 0},
@@ -3633,8 +3623,8 @@ static const jdk_pkg_t jdk_pkgs_21[] = {
 #include "sb_packages_newer.h"
 
 // The packages of the JDK of the program: JDK 21's, until a newer release is set.
-static const jdk_pkg_t *jdk_pkgs = jdk_pkgs_21;
-static int jdk_pkg_count = sizeof(jdk_pkgs_21) / sizeof(jdk_pkgs_21[0]);
+const jdk_pkg_t *sb_jdk_pkgs = jdk_pkgs_21;
+int sb_jdk_pkg_count = sizeof(jdk_pkgs_21) / sizeof(jdk_pkgs_21[0]);
 
 typedef struct {
     const char *module; // NULL means the unnamed module
@@ -3693,18 +3683,18 @@ static void change_jdk_packages(const jdk_pkg_t *changes, int count) {
         next++;
         base += order == 0;
     }
-    jdk_pkgs = table;
-    jdk_pkg_count = size;
+    sb_jdk_pkgs = table;
+    sb_jdk_pkg_count = size;
 }
 
 static const jdk_pkg_t *find_jdk_pkg(const char *pkg) {
     int lo = 0;
-    int hi = jdk_pkg_count - 1;
+    int hi = sb_jdk_pkg_count - 1;
     while (lo <= hi) {
         int mid = lo + (hi - lo) / 2;
-        int cmp = strcmp(pkg, jdk_pkgs[mid].pkg);
+        int cmp = strcmp(pkg, sb_jdk_pkgs[mid].pkg);
         if (cmp == 0) {
-            return &jdk_pkgs[mid];
+            return &sb_jdk_pkgs[mid];
         }
         if (cmp < 0) {
             hi = mid - 1;
@@ -3893,7 +3883,7 @@ void *spacebound_exception_tostring(void *exc) {
         }
     }
     size_t nlen = strlen(name);
-    size_t mlen = stored ? (size_t)string_utf8_length((string_t *)stored) : 0;
+    size_t mlen = stored ? (size_t)sb_string_utf8_length((string_t *)stored) : 0;
     char *buf = malloc(nlen + 2 + mlen + 1);
     if (!buf) {
         fprintf(stderr, "spacebound: out of memory\n");
@@ -3907,11 +3897,11 @@ void *spacebound_exception_tostring(void *exc) {
         string_t *sv = stored;
         buf[pos++] = ':';
         buf[pos++] = ' ';
-        memcpy(buf + pos, string_utf8(sv), (size_t)string_utf8_length(sv));
-        pos += (size_t)string_utf8_length(sv);
+        memcpy(buf + pos, sb_string_utf8(sv), (size_t)sb_string_utf8_length(sv));
+        pos += (size_t)sb_string_utf8_length(sv);
     }
     buf[pos] = '\0';
-    void *s = new_text(buf, (int)pos);
+    void *s = sb_new_text(buf, (int)pos);
     free(buf);
     return s;
 }
@@ -3936,7 +3926,7 @@ static void *thread_text(spacebound_thread_obj_t *t) {
     int finished = spacebound_thread_is_terminated(t);
     const char *name = t->name ? t->name : "";
     string_t *group = finished || !group_of(t) ? NULL : *(string_t **)((char *)group_of(t) + group_name_offset);
-    size_t size = strlen(name) + 64 + (group ? (size_t)string_utf8_length(group) : 0);
+    size_t size = strlen(name) + 64 + (group ? (size_t)sb_string_utf8_length(group) : 0);
     char *text = malloc(size);
     if (!text) {
         fprintf(stderr, "spacebound: out of memory\n");
@@ -3944,8 +3934,8 @@ static void *thread_text(spacebound_thread_obj_t *t) {
     }
     // A thread that has ended has no group.
     int length = snprintf(text, size, "Thread[#%lld,%s,%d,%s]", (long long)t->tid, name, t->priority,
-        finished ? "" : group ? string_utf8(group) : group_of(t) ? "null" : "main");
-    void *string = new_text(text, length);
+        finished ? "" : group ? sb_string_utf8(group) : group_of(t) ? "null" : "main");
+    void *string = sb_new_text(text, length);
     free(text);
     return string;
 }
@@ -4118,7 +4108,7 @@ void *spacebound_new_string(const char *utf8, int len) {
 }
 
 // A new String of its own, as the JVM makes for a text that it computes.
-static void *new_text(const char *utf8, int len) {
+void *sb_new_text(const char *utf8, int len) {
     return string_from_utf8(utf8, len);
 }
 
@@ -4434,12 +4424,12 @@ int spacebound_string_isblank(void *v) {
 
 void *spacebound_string_valueof_int(int v) {
     char buf[20];
-    return new_text(buf, put_decimal(buf, v));
+    return sb_new_text(buf, put_decimal(buf, v));
 }
 
 void *spacebound_string_valueof_long(long long v) {
     char buf[20];
-    return new_text(buf, put_decimal(buf, v));
+    return sb_new_text(buf, put_decimal(buf, v));
 }
 
 void *spacebound_string_valueof_float(unsigned bits) {
@@ -4447,7 +4437,7 @@ void *spacebound_string_valueof_float(unsigned bits) {
     memcpy(&f, &bits, sizeof(f));
     char buf[64];
     format_fp(buf, sizeof(buf), (double)f, 1);
-    return new_text(buf, (int)strlen(buf));
+    return sb_new_text(buf, (int)strlen(buf));
 }
 
 void *spacebound_string_valueof_double(unsigned long long bits) {
@@ -4455,7 +4445,7 @@ void *spacebound_string_valueof_double(unsigned long long bits) {
     memcpy(&d, &bits, sizeof(d));
     char buf[64];
     format_fp(buf, sizeof(buf), d, 0);
-    return new_text(buf, (int)strlen(buf));
+    return sb_new_text(buf, (int)strlen(buf));
 }
 
 void *spacebound_string_valueof_bool(int v) {
@@ -5912,11 +5902,11 @@ void *spacebound_string_to_chars(void *v) {
         return NULL;
     }
     string_t *s = v;
-    const unsigned char *p = (const unsigned char *)string_utf8(s);
+    const unsigned char *p = (const unsigned char *)sb_string_utf8(s);
     int units = 0;
-    for (int i = 0; i < string_utf8_length(s);) {
+    for (int i = 0; i < sb_string_utf8_length(s);) {
         int need = utf8_seq_len(p[i]);
-        if (need > string_utf8_length(s) - i) {
+        if (need > sb_string_utf8_length(s) - i) {
             need = 1;
         }
         units += need == 4 ? 2 : 1;
@@ -5928,9 +5918,9 @@ void *spacebound_string_to_chars(void *v) {
     }
     uint16_t *elems = (uint16_t *)ARRAY_DATA(array);
     int out = 0;
-    for (int i = 0; i < string_utf8_length(s);) {
+    for (int i = 0; i < sb_string_utf8_length(s);) {
         int need = utf8_seq_len(p[i]);
-        if (need > string_utf8_length(s) - i) {
+        if (need > sb_string_utf8_length(s) - i) {
             need = 1;
         }
         uint32_t cp = 0xFFFD;
@@ -6052,7 +6042,7 @@ void *spacebound_primitive_class(void *name) {
     };
     for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
         size_t n = strlen(table[i].name);
-        if ((size_t)string_utf8_length(s) == n && memcmp(string_utf8(s), table[i].name, n) == 0) {
+        if ((size_t)sb_string_utf8_length(s) == n && memcmp(sb_string_utf8(s), table[i].name, n) == 0) {
             return table[i].cls;
         }
     }
@@ -6700,7 +6690,7 @@ void *spacebound_class_for_name(void *nameStr) {
         return NULL;
     }
     string_t *s = nameStr;
-    char *buf = malloc((size_t)string_utf8_length(s) + 1);
+    char *buf = malloc((size_t)sb_string_utf8_length(s) + 1);
     if (!buf) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
@@ -6710,11 +6700,11 @@ void *spacebound_class_for_name(void *nameStr) {
     static const char *const primitives[] = {
         "boolean", "byte", "char", "short", "int", "long", "float", "double", "void"};
     int slashed = 0;
-    for (int i = 0; i < string_utf8_length(s); i++) {
-        slashed |= string_utf8(s)[i] == '/';
-        buf[i] = string_utf8(s)[i] == '.' ? '/' : string_utf8(s)[i];
+    for (int i = 0; i < sb_string_utf8_length(s); i++) {
+        slashed |= sb_string_utf8(s)[i] == '/';
+        buf[i] = sb_string_utf8(s)[i] == '.' ? '/' : sb_string_utf8(s)[i];
     }
-    buf[string_utf8_length(s)] = '\0';
+    buf[sb_string_utf8_length(s)] = '\0';
     for (int i = 0; i < (int)(sizeof(primitives) / sizeof(primitives[0])); i++) {
         slashed |= strcmp(buf, primitives[i]) == 0;
     }
@@ -6983,7 +6973,7 @@ void *spacebound_nio_probe_type(void *detector, void *extension) {
         return NULL;
     }
     string_t *name = extension;
-    const void *ending = create(NULL, string_utf8(name), utf8);
+    const void *ending = create(NULL, sb_string_utf8(name), utf8);
     if (!ending) {
         return NULL;
     }
@@ -7100,15 +7090,15 @@ static char *module_package_name(void *package) {
     if (!text) {
         return NULL;
     }
-    char *name = malloc((size_t)string_utf8_length(text) + 1);
+    char *name = malloc((size_t)sb_string_utf8_length(text) + 1);
     if (!name) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    for (int i = 0; i < string_utf8_length(text); i++) {
-        name[i] = string_utf8(text)[i] == '.' ? '/' : (char)string_utf8(text)[i];
+    for (int i = 0; i < sb_string_utf8_length(text); i++) {
+        name[i] = sb_string_utf8(text)[i] == '.' ? '/' : (char)sb_string_utf8(text)[i];
     }
-    name[string_utf8_length(text)] = '\0';
+    name[sb_string_utf8_length(text)] = '\0';
     return name;
 }
 
@@ -7238,7 +7228,7 @@ void *spacebound_module_to_string(void *module) {
     char text[128];
     int n = name ? snprintf(text, sizeof(text), "module %s", name)
                  : snprintf(text, sizeof(text), "unnamed module @%x", (unsigned)spacebound_identity_hash_code(module));
-    return new_text(text, n);
+    return sb_new_text(text, n);
 }
 
 // The modules of JDK 21, and whether the JVM puts them in the boot layer of a
@@ -7444,15 +7434,15 @@ void *spacebound_module_of_layer(void *name) {
     const string_t *wanted = name;
     for (size_t i = 0; i < sizeof(jdk_modules) / sizeof(jdk_modules[0]); i++) {
         const char *known = jdk_modules[i].name;
-        if (!jdk_modules[i].in_boot_layer || string_utf8_length(wanted) != (int)strlen(known)
-            || memcmp(string_utf8(wanted), known, strlen(known)) != 0)
+        if (!jdk_modules[i].in_boot_layer || sb_string_utf8_length(wanted) != (int)strlen(known)
+            || memcmp(sb_string_utf8(wanted), known, strlen(known)) != 0)
         {
             continue;
         }
         // Its packages say which loader it has.
-        for (int p = 0; p < jdk_pkg_count; p++) {
-            if (jdk_pkgs[p].module && strcmp(jdk_pkgs[p].module, known) == 0) {
-                return named_module(jdk_pkgs[p].module, jdk_pkgs[p].loader);
+        for (int p = 0; p < sb_jdk_pkg_count; p++) {
+            if (sb_jdk_pkgs[p].module && strcmp(sb_jdk_pkgs[p].module, known) == 0) {
+                return named_module(sb_jdk_pkgs[p].module, sb_jdk_pkgs[p].loader);
             }
         }
         return named_module(known, 1);
@@ -7504,7 +7494,7 @@ void *spacebound_module_layer_to_string(void *obj) {
             length += name;
         }
     }
-    return new_text(text, (int)length);
+    return sb_new_text(text, (int)length);
 }
 
 void *spacebound_module_descriptor(void *reference) {
@@ -7569,15 +7559,15 @@ void *spacebound_module_packages(void *moduleObj) {
     int count = 0;
     int capacity = 0;
     if (module->name) {
-        for (int i = 0; i < jdk_pkg_count; i++) {
-            if (strcmp(jdk_pkgs[i].module, module->name) != 0) {
+        for (int i = 0; i < sb_jdk_pkg_count; i++) {
+            if (strcmp(sb_jdk_pkgs[i].module, module->name) != 0) {
                 continue;
             }
             if (count == capacity) {
                 capacity = capacity ? capacity * 2 : 64;
                 names = realloc(names, sizeof(char *) * (size_t)capacity);
             }
-            const char *pkg = jdk_pkgs[i].pkg;
+            const char *pkg = sb_jdk_pkgs[i].pkg;
             size_t length = strlen(pkg);
             char *dotted = malloc(length + 1);
             for (size_t j = 0; j < length; j++) {
@@ -7733,8 +7723,8 @@ static int module_shares(module_t *module, void *package, module_t *other, int o
     char name[256];
     string_t *text = package;
     int n = 0;
-    for (; n < string_utf8_length(text) && n < (int)sizeof(name) - 1; n++) {
-        name[n] = string_utf8(text)[n] == '.' ? '/' : (char)string_utf8(text)[n];
+    for (; n < sb_string_utf8_length(text) && n < (int)sizeof(name) - 1; n++) {
+        name[n] = sb_string_utf8(text)[n] == '.' ? '/' : (char)sb_string_utf8(text)[n];
     }
     name[n] = '\0';
     if (other == module) {
@@ -7853,11 +7843,11 @@ void *spacebound_package_member(int loader, void *package) {
     for (int b = 0; b < CLASS_BUCKETS; b++) {
         for (reg_t *each = SB_LAZY_TABLE(registry, CLASS_BUCKETS)[b]; each; each = each->next) {
             long length = package_length(each->cls, loader);
-            if (length != string_utf8_length(wanted)) {
+            if (length != sb_string_utf8_length(wanted)) {
                 continue;
             }
             long same = 0;
-            while (same < length && string_utf8(wanted)[same] == (each->cls->name[same] == '/' ? '.' : each->cls->name[same])) {
+            while (same < length && sb_string_utf8(wanted)[same] == (each->cls->name[same] == '/' ? '.' : each->cls->name[same])) {
                 same++;
             }
             if (same == length) {
@@ -7899,23 +7889,23 @@ void *spacebound_package_names(int loader) {
 // loaders knows: the application loader knows all of them, the platform
 // loader and the JVM itself those of the JDK.
 static void *find_loaded(string_t *name, int loader) {
-    if (string_is_empty(name) || string_utf8(name)[0] == '[') {
+    if (string_is_empty(name) || sb_string_utf8(name)[0] == '[') {
         return NULL;
     }
-    for (int i = 0; i < string_utf8_length(name); i++) {
-        if (string_utf8(name)[i] == '/') {
+    for (int i = 0; i < sb_string_utf8_length(name); i++) {
+        if (sb_string_utf8(name)[i] == '/') {
             return NULL;
         }
     }
-    char *buf = malloc((size_t)string_utf8_length(name) + 1);
+    char *buf = malloc((size_t)sb_string_utf8_length(name) + 1);
     if (!buf) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    for (int i = 0; i < string_utf8_length(name); i++) {
-        buf[i] = string_utf8(name)[i] == '.' ? '/' : (char)string_utf8(name)[i];
+    for (int i = 0; i < sb_string_utf8_length(name); i++) {
+        buf[i] = sb_string_utf8(name)[i] == '.' ? '/' : (char)sb_string_utf8(name)[i];
     }
-    buf[string_utf8_length(name)] = '\0';
+    buf[sb_string_utf8_length(name)] = '\0';
     spacebound_class_t *found = primitive_class_name(buf) ? NULL : lookup(buf);
     free(buf);
     return found && origin_of_binary(found->name).loader <= loader ? found : NULL;
@@ -7935,7 +7925,7 @@ void *spacebound_loader_find_bootstrap(void *name) {
 // `Class.forName` with a loader.
 void *spacebound_class_for_name_with(void *name, int initialize, void *loader) {
     string_t *text = name;
-    if (!text || (string_utf8_length(text) > 0 && string_utf8(text)[0] == '[') || loader == &spacebound_app_class_loader) {
+    if (!text || (sb_string_utf8_length(text) > 0 && sb_string_utf8(text)[0] == '[') || loader == &spacebound_app_class_loader) {
         return initialize ? spacebound_class_for_name_initialized(name) : spacebound_class_for_name(name);
     }
     void *found = NULL;
@@ -7961,387 +7951,6 @@ void *spacebound_class_for_name_with(void *name, int initialize, void *loader) {
         initialize_class(found);
     }
     return spacebound_pending ? NULL : found;
-}
-
-// Files of the inputs. A program sees them as read-only files below
-// IMAGE_HOME, in a directory for each input.
-#define IMAGE_HOME "/spacebound-image"
-
-static const spacebound_resource_t *resources;
-static const unsigned char *resource_data;
-static char **resource_paths;
-static int resource_count;
-
-void spacebound_register_resources(const spacebound_resource_t *entries, int count, const unsigned char *data) {
-    resource_paths = malloc(sizeof(char *) * (size_t)count);
-    for (int i = 0; i < count; i++) {
-        size_t size = sizeof(IMAGE_HOME) + strlen(entries[i].root) + strlen(entries[i].name) + 2;
-        char *path = resource_paths ? malloc(size) : NULL;
-        if (!path) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
-        const char *separator = *entries[i].name ? "/" : "";
-        snprintf(path, size, IMAGE_HOME "/%s%s%s", entries[i].root, separator, entries[i].name);
-        resource_paths[i] = path;
-    }
-    resources = entries;
-    resource_data = data;
-    resource_count = count;
-}
-
-// Whether a path is a file or directory, or something in that directory.
-static int is_below(const char *path, const char *name, size_t length) {
-    return strncmp(path, name, length) == 0 && (path[length] == '\0' || path[length] == '/');
-}
-
-static size_t without_slashes(const char *path) {
-    size_t length = strlen(path);
-    while (length > 0 && path[length - 1] == '/') {
-        length--;
-    }
-    return length;
-}
-
-static void check_resource_data(int index) {
-    if (resources[index].size == -2) {
-        char what[600];
-        snprintf(what, sizeof(what), "java/lang/ClassLoader.getResource(\"%s\") for a class that is not in the program",
-            resources[index].name);
-        spacebound_trap_unimplemented_jdk(what);
-    }
-}
-
-// The JVM would find the files and classes of the JDK, so they end the
-// program instead.
-static void check_no_jdk_resource(const char *name, size_t length) {
-    int is_class = length > 6 && strncmp(name + length - 6, ".class", 6) == 0;
-    int exists = 0;
-    for (int i = 0; i < jdk_pkg_count && !exists; i++) {
-        size_t package = strlen(jdk_pkgs[i].pkg);
-        exists = is_below(jdk_pkgs[i].pkg, name, length)
-            || (is_class && strncmp(name, jdk_pkgs[i].pkg, package) == 0 && name[package] == '/'
-                && !memchr(name + package + 1, '/', length - package - 1));
-    }
-    if (exists) {
-        char what[600];
-        snprintf(what, sizeof(what), "java/lang/ClassLoader.getResource(\"%s\")", name);
-        spacebound_trap_unimplemented_jdk(what);
-    }
-}
-
-// The path of the file or directory with this name in the input that comes
-// at `position` among those that have one. NULL if there are not as many.
-static const char *find_resource(const char *name, int position) {
-    size_t length = without_slashes(name);
-    for (int i = 0; i < resource_count; i++) {
-        const char *other = resources[i].name;
-        if (strncmp(other, name, length) != 0 || other[length] || (name[length] && resources[i].size != -1)) {
-            continue;
-        }
-        if (position-- == 0) {
-            check_resource_data(i);
-            return resource_paths[i];
-        }
-    }
-    if (length > 0) {
-        check_no_jdk_resource(name, length);
-    }
-    return NULL;
-}
-
-// The name of a resource as a class gives it. Without a leading slash it is
-// relative to the package of the class. The caller frees it.
-static char *resource_name(spacebound_class_t *cls, const char *name) {
-    if (name[0] == '/') {
-        return strdup(name + 1);
-    }
-    const char *binary = cls->name;
-    while (*binary == '[') {
-        binary++;
-    }
-    if (*binary == 'L' && binary != cls->name) {
-        binary++;
-    }
-    const char *slash = strrchr(binary, '/');
-    int package = slash ? (int)(slash - binary) + 1 : 0;
-    size_t size = (size_t)package + strlen(name) + 1;
-    char *path = malloc(size);
-    if (path) {
-        snprintf(path, size, "%.*s%s", package, binary, name);
-    }
-    return path;
-}
-
-// As sun.net.www.ParseUtil.encodePath. A name that ends with a slash keeps it.
-static void *resource_url(const char *path, const char *name) {
-    static const char digits[] = "0123456789ABCDEF";
-    static const char scheme[] = "file:";
-    char *text = malloc(sizeof(scheme) + strlen(path) * 3 + 1);
-    if (!text) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    strcpy(text, scheme);
-    char *out = text + sizeof(scheme) - 1;
-    for (const unsigned char *c = (const unsigned char *)path; *c; c++) {
-        if ((*c < 0x80 && isalnum(*c)) || strchr("/-_.!~*'():@&=+$,", *c)) {
-            *out++ = (char)*c;
-        } else {
-            *out++ = '%';
-            *out++ = digits[*c >> 4];
-            *out++ = digits[*c & 15];
-        }
-    }
-    size_t length = strlen(name);
-    if (length == 0 || name[length - 1] == '/') {
-        *out++ = '/';
-    }
-    void *url = new_text(text, (int)(out - text));
-    free(text);
-    return url;
-}
-
-void *spacebound_loader_resource_url(void *name, int position) {
-    if (!name) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    const char *text = string_utf8((string_t *)name);
-    const char *path = find_resource(text, position);
-    return path ? resource_url(path, text) : NULL;
-}
-
-#define JDK_HOME "/spacebound-jdk"
-static long long jdk_file_size(const char *path);
-
-// The path of a file that is next to the classes of the JDK, or NULL. Only its
-// own classes find one. The caller frees it.
-static char *jdk_class_file(spacebound_class_t *cls, const char *name) {
-    static const char *const packages[] = {"java/", "jdk/", "sun/", "javax/", "com/sun/"};
-    static const char home[] = JDK_HOME "/classes/";
-    int asks = 0;
-    for (size_t i = 0; i < sizeof packages / sizeof *packages; i++) {
-        asks |= strncmp(cls->name, packages[i], strlen(packages[i])) == 0;
-    }
-    if (!asks) {
-        return NULL;
-    }
-    size_t size = sizeof(home) + strlen(name);
-    char *path = malloc(size);
-    if (!path) {
-        return NULL;
-    }
-    snprintf(path, size, "%s%s", home, name);
-    if (jdk_file_size(path + sizeof(JDK_HOME)) < 0) {
-        free(path);
-        return NULL;
-    }
-    return path;
-}
-
-static void *class_resource(void *cls, void *name, int as_url) {
-    if (!name) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    char *text = resource_name(cls, string_utf8((string_t *)name));
-    if (!text) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    char *own = jdk_class_file(cls, text);
-    const char *path = own ? own : find_resource(text, 0);
-    void *result = !path ? NULL : as_url ? resource_url(path, text) : spacebound_new_string(path, (int)strlen(path));
-    free(own);
-    free(text);
-    return result;
-}
-
-void *spacebound_class_resource_url(void *cls, void *name) {
-    return class_resource(cls, name, 1);
-}
-
-void *spacebound_class_resource_path(void *cls, void *name) {
-    return class_resource(cls, name, 0);
-}
-
-static int is_image_path(const char *path) {
-    return is_below(path, IMAGE_HOME, sizeof(IMAGE_HOME) - 1);
-}
-
-// The index of a file or directory below IMAGE_HOME, -1 for a directory that
-// only its contents name, and -2 if there is nothing.
-static int image_entry(const char *path) {
-    size_t length = without_slashes(path);
-    int found = -2;
-    for (int i = 0; i < resource_count; i++) {
-        if (is_below(resource_paths[i], path, length)) {
-            if (!resource_paths[i][length]) {
-                return i;
-            }
-            found = -1;
-        }
-    }
-    return found;
-}
-
-// When the file of the program was made. Its files in the image count as
-// changed then, as those of a jar do with the jar.
-static struct timespec program_time;
-
-static void find_program_time(void) {
-    struct stat st;
-#ifdef __APPLE__
-    char path[4096];
-    uint32_t size = sizeof(path);
-    if (_NSGetExecutablePath(path, &size) == 0 && stat(path, &st) == 0) {
-        program_time = st.st_mtimespec;
-    }
-#else
-    if (stat("/proc/self/exe", &st) == 0) {
-        program_time = st.st_mtim;
-    }
-#endif
-}
-
-static void set_program_time(struct stat *st) {
-    static pthread_once_t once = PTHREAD_ONCE_INIT;
-    pthread_once(&once, find_program_time);
-#ifdef __APPLE__
-    st->st_atimespec = st->st_mtimespec = st->st_ctimespec = st->st_birthtimespec = program_time;
-#else
-    st->st_atim = st->st_mtim = st->st_ctim = program_time;
-#endif
-}
-
-// stat and access, for the files of the image too.
-static int file_stat(const char *path, struct stat *st) {
-    if (is_below(path, JDK_HOME, sizeof(JDK_HOME) - 1) && path[sizeof(JDK_HOME) - 1] == '/') {
-        long long size = jdk_file_size(path + sizeof(JDK_HOME));
-        if (size < 0) {
-            errno = ENOENT;
-            return -1;
-        }
-        memset(st, 0, sizeof(*st));
-        st->st_mode = S_IFREG | 0444;
-        st->st_nlink = 1;
-        st->st_size = (off_t)size;
-        set_program_time(st);
-        return 0;
-    }
-    if (!is_image_path(path)) {
-        return stat(path, st);
-    }
-    int entry = image_entry(path);
-    if (entry == -2) {
-        errno = ENOENT;
-        return -1;
-    }
-    int is_directory = entry == -1 || resources[entry].size == -1;
-    memset(st, 0, sizeof(*st));
-    st->st_mode = is_directory ? S_IFDIR | 0555 : S_IFREG | 0444;
-    st->st_nlink = 1;
-    st->st_ino = (ino_t)(entry + 2);
-    st->st_size = is_directory || resources[entry].size < 0 ? 0 : (off_t)resources[entry].size;
-    set_program_time(st);
-    return 0;
-}
-
-static int file_access(const char *path, int mode) {
-    if (!is_image_path(path) && !is_below(path, JDK_HOME, sizeof(JDK_HOME) - 1)) {
-        return access(path, mode);
-    }
-    struct stat st;
-    if (file_stat(path, &st) != 0) {
-        return -1;
-    }
-    if ((mode & W_OK) || ((mode & X_OK) && !S_ISDIR(st.st_mode))) {
-        errno = mode & W_OK ? EROFS : EACCES;
-        return -1;
-    }
-    return 0;
-}
-
-static int compare_names(const void *a, const void *b) {
-    return strcmp(*(char *const *)a, *(char *const *)b);
-}
-
-typedef struct {
-    int count;
-    int next;
-    char **names;
-} listing_t;
-
-static void listing_add(listing_t *list, const char *name, size_t length) {
-    if ((list->count & (list->count - 1)) == 0) {
-        size_t capacity = list->count ? (size_t)list->count * 2 : 1;
-        list->names = realloc(list->names, capacity * sizeof(char *));
-    }
-    char *copy = strndup(name, length);
-    if (!list->names || !copy) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    list->names[list->count++] = copy;
-}
-
-static void listing_free(listing_t *list) {
-    for (int i = 0; i < list->count; i++) {
-        free(list->names[i]);
-    }
-    free(list->names);
-    free(list);
-}
-
-// The names in a directory, without "." and "..". NULL and errno if there is
-// no such directory.
-static listing_t *list_directory(const char *path) {
-    struct stat st;
-    DIR *dir = NULL;
-    if (is_image_path(path)) {
-        if (file_stat(path, &st) != 0) {
-            return NULL;
-        }
-        if (!S_ISDIR(st.st_mode)) {
-            errno = ENOTDIR;
-            return NULL;
-        }
-    } else if (!(dir = opendir(path))) {
-        return NULL;
-    }
-    listing_t *list = calloc(1, sizeof(listing_t));
-    if (!list) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    if (dir) {
-        for (struct dirent *entry; (entry = readdir(dir));) {
-            if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
-                listing_add(list, entry->d_name, strlen(entry->d_name));
-            }
-        }
-        closedir(dir);
-        return list;
-    }
-    size_t length = without_slashes(path);
-    for (int i = 0; i < resource_count; i++) {
-        const char *entry = resource_paths[i];
-        if (is_below(entry, path, length) && entry[length] && entry[length + 1]) {
-            listing_add(list, entry + length + 1, strcspn(entry + length + 1, "/"));
-        }
-    }
-    qsort(list->names, (size_t)list->count, sizeof(char *), compare_names);
-    int kept = 0;
-    for (int i = 0; i < list->count; i++) {
-        if (kept > 0 && strcmp(list->names[kept - 1], list->names[i]) == 0) {
-            free(list->names[i]);
-        } else {
-            list->names[kept++] = list->names[i];
-        }
-    }
-    list->count = kept;
-    return list;
 }
 
 static spacebound_class_t *lookup_class_by_name(const char *binary);
@@ -9517,7 +9126,7 @@ void spacebound_println_string(int stream, void *s) {
         fprintf(out, "null\n");
     } else {
         string_t *x = s;
-        write_line(out, string_utf8(x), string_utf8_length(x));
+        write_line(out, sb_string_utf8(x), sb_string_utf8_length(x));
     }
     fflush(out);
 }
@@ -9532,7 +9141,7 @@ void spacebound_println_object(int stream, void *o) {
     spacebound_class_t *meta = *(spacebound_class_t **)o;
     if (meta == &spacebound_String_class) {
         string_t *x = o;
-        write_line(out, string_utf8(x), string_utf8_length(x));
+        write_line(out, sb_string_utf8(x), sb_string_utf8_length(x));
     } else if (meta == &spacebound_Integer_class) {
         int32_t v = ((int32_t *)((uint8_t *)o + 8))[0];
         fprintf(out, "%d\n", (int)v);
@@ -9541,7 +9150,7 @@ void spacebound_println_object(int stream, void *o) {
         // Virtual toString goes through generated code; here use the default.
         void *s = spacebound_object_tostring(o);
         string_t *x = s;
-        write_line(out, string_utf8(x), string_utf8_length(x));
+        write_line(out, sb_string_utf8(x), sb_string_utf8_length(x));
     }
     fflush(out);
 }
@@ -9590,7 +9199,7 @@ void spacebound_print_string(int stream, void *s) {
         fputs("null", out);
     } else {
         string_t *x = s;
-        write_text(out, string_utf8(x), string_utf8_length(x), 0);
+        write_text(out, sb_string_utf8(x), sb_string_utf8_length(x), 0);
     }
     fflush(out);
 }
@@ -10068,7 +9677,7 @@ void spacebound_locale_init3(void *locale, void *language, void *country, void *
     fields[1] = spacebound_string_upper(country);
     fields[2] = variant;
     for (size_t i = 0; i < sizeof(renamed) / sizeof(renamed[0]); i++) {
-        if (strcmp(string_utf8(((string_t *)fields[0])), renamed[i][0]) == 0) {
+        if (strcmp(sb_string_utf8(((string_t *)fields[0])), renamed[i][0]) == 0) {
             fields[0] = spacebound_new_string(renamed[i][1], 2);
         }
     }
@@ -10126,7 +9735,7 @@ void *spacebound_locale_for_language_tag(void *tag) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    const char *text = string_utf8((string_t *)tag);
+    const char *text = sb_string_utf8((string_t *)tag);
     // The JDK uses this one. The variant means the same calendar.
     if (strcmp(text, "ja-JP-u-ca-japanese") == 0) {
         void *country = LITERAL("JP");
@@ -10159,16 +9768,16 @@ void *spacebound_locale_to_language_tag(void *locale) {
     string_t *language = spacebound_locale_get_language(locale);
     string_t *country = spacebound_locale_get_country(locale);
     string_t *variant = spacebound_locale_get_variant(locale);
-    if (string_utf8_length(variant)) {
-        fprintf(stderr, "spacebound: language tag of a locale with variant %s is not supported\n", string_utf8(variant));
+    if (sb_string_utf8_length(variant)) {
+        fprintf(stderr, "spacebound: language tag of a locale with variant %s is not supported\n", sb_string_utf8(variant));
         abort();
     }
-    int has_language = tag_part_is(string_utf8(language), (size_t)string_utf8_length(language), 2, 8, 0);
-    int has_country = tag_part_is(string_utf8(country), (size_t)string_utf8_length(country), 2, 2, 0)
-        || tag_part_is(string_utf8(country), (size_t)string_utf8_length(country), 3, 3, 1);
+    int has_language = tag_part_is(sb_string_utf8(language), (size_t)sb_string_utf8_length(language), 2, 8, 0);
+    int has_country = tag_part_is(sb_string_utf8(country), (size_t)sb_string_utf8_length(country), 2, 2, 0)
+        || tag_part_is(sb_string_utf8(country), (size_t)sb_string_utf8_length(country), 3, 3, 1);
     char tag[16];
-    snprintf(tag, sizeof(tag), "%s%s%s", has_language ? string_utf8(language) : "und", has_country ? "-" : "",
-        has_country ? string_utf8(country) : "");
+    snprintf(tag, sizeof(tag), "%s%s%s", has_language ? sb_string_utf8(language) : "und", has_country ? "-" : "",
+        has_country ? sb_string_utf8(country) : "");
     return spacebound_new_string(tag, (int)strlen(tag));
 }
 
@@ -10265,11 +9874,11 @@ void *spacebound_locale_to_string(void *locale) {
     string_t *variant = spacebound_locale_get_variant(locale);
     void *sb = spacebound_sb_new();
     spacebound_sb_append_string(sb, language);
-    if (string_utf8_length(country) || (string_utf8_length(language) && string_utf8_length(variant))) {
+    if (sb_string_utf8_length(country) || (sb_string_utf8_length(language) && sb_string_utf8_length(variant))) {
         sb_put(sb, "_", 1);
         spacebound_sb_append_string(sb, country);
     }
-    if (string_utf8_length(variant) && (string_utf8_length(language) || string_utf8_length(country))) {
+    if (sb_string_utf8_length(variant) && (sb_string_utf8_length(language) || sb_string_utf8_length(country))) {
         sb_put(sb, "_", 1);
         spacebound_sb_append_string(sb, variant);
     }
@@ -10903,7 +10512,7 @@ void *spacebound_enum_value_of(void *class_token, void *name) {
         return NULL;
     }
     string_t *s = name;
-    enum_binding_t *b = (s && string_utf8_length(s) >= 0) ? find_enum_binding_n(cls, string_utf8(s), string_utf8_length(s)) : NULL;
+    enum_binding_t *b = (s && sb_string_utf8_length(s) >= 0) ? find_enum_binding_n(cls, sb_string_utf8(s), sb_string_utf8_length(s)) : NULL;
     if (!b) {
         // Nested enum names use '$' in the binary name; the JVM message uses the canonical name.
         for (char *c = class_dot; *c; c++) {
@@ -10911,7 +10520,7 @@ void *spacebound_enum_value_of(void *class_token, void *name) {
                 *c = '.';
             }
         }
-        int name_len = s ? string_utf8_length(s) : 0;
+        int name_len = s ? sb_string_utf8_length(s) : 0;
         size_t need = strlen("No enum constant ") + strlen(class_dot) + 1 + (size_t)name_len + 1;
         char *message = malloc(need);
         if (!message) {
@@ -10920,7 +10529,7 @@ void *spacebound_enum_value_of(void *class_token, void *name) {
         }
         int written = snprintf(message, need, "No enum constant %s.", class_dot);
         if (s && name_len > 0) {
-            memcpy(message + written, string_utf8(s), (size_t)name_len);
+            memcpy(message + written, sb_string_utf8(s), (size_t)name_len);
         }
         message[written + name_len] = '\0';
         spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
@@ -11237,7 +10846,7 @@ void *spacebound_thread_new_empty(void) {
 // The collector frees the name with the thread object.
 static void set_thread_name(spacebound_thread_obj_t *t, void *name) {
     string_t *s = name;
-    char *copy = strndup(string_utf8(s), (size_t)(string_utf8_length(s) < 0 ? 0 : string_utf8_length(s)));
+    char *copy = strndup(sb_string_utf8(s), (size_t)(sb_string_utf8_length(s) < 0 ? 0 : sb_string_utf8_length(s)));
     if (!copy) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
@@ -12071,206 +11680,11 @@ static int fd_is_open(const int32_t *fd) {
     return 0;
 }
 
-// Files of the JDK that the image holds. Compiled code names them before the
-// JDK's classes open them. An open one has a number that no real file gets.
-#define JDK_FD 0x40000000
-
-typedef struct jdk_file {
-    struct jdk_file *next;
-    const char *path;
-    const unsigned char *data;
-    long long size;
-} jdk_file_t;
-
-typedef struct {
-    const jdk_file_t *file;
-    long long at;
-} jdk_open_t;
-
-static pthread_mutex_t jdk_files_lock = PTHREAD_MUTEX_INITIALIZER;
-static jdk_file_t *jdk_files;
-static jdk_open_t *jdk_open_files;
-static int jdk_open_count;
-
-void spacebound_jdk_file(const char *path, const void *data, long long size) {
-    pthread_mutex_lock(&jdk_files_lock);
-    jdk_file_t *file = jdk_files;
-    while (file && strcmp(file->path, path) != 0) {
-        file = file->next;
-    }
-    if (!file) {
-        file = malloc(sizeof(jdk_file_t));
-        if (!file) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
-        *file = (jdk_file_t){jdk_files, path, data, size};
-        jdk_files = file;
-    }
-    pthread_mutex_unlock(&jdk_files_lock);
-}
-
-// The bytes of a file of the JDK, or -1 if the image does not have it.
-static long long jdk_file_size(const char *path) {
-    pthread_mutex_lock(&jdk_files_lock);
-    jdk_file_t *file = jdk_files;
-    while (file && strcmp(file->path, path) != 0) {
-        file = file->next;
-    }
-    pthread_mutex_unlock(&jdk_files_lock);
-    return file ? file->size : -1;
-}
-
-// java.lang.Packages.text: a file that the build makes.
-void *spacebound_package_versions(void) {
-    pthread_mutex_lock(&jdk_files_lock);
-    jdk_file_t *file = jdk_files;
-    while (file && strcmp(file->path, "packages") != 0) {
-        file = file->next;
-    }
-    pthread_mutex_unlock(&jdk_files_lock);
-    return file ? spacebound_new_string(file->data, (int)file->size) : LITERAL("");
-}
-
-void *spacebound_jdk_home(void) {
-    return spacebound_new_string(JDK_HOME, (int)strlen(JDK_HOME));
-}
-
-void *spacebound_jdk_currency_path(void) {
-    static const char path[] = JDK_HOME "/classes/java/util/currency.data";
-    return spacebound_new_string(path, (int)sizeof(path) - 1);
-}
-
-// Whether `in` expands to `size` bytes. `out` has room for one more.
-static int expand_file(unsigned char *out, size_t size, const unsigned char *in, size_t in_size) {
-#ifdef __APPLE__
-    return compression_decode_buffer(out, size + 1, in, in_size, NULL, COMPRESSION_ZLIB) == size;
-#else
-    return inflate_all(out, size, 0, in, in_size);
-#endif
-}
-
-// Makes the bytes of a file of the inputs an open file. -1 and errno if there
-// is no such file.
-static int image_file(const char *path, jdk_file_t *file) {
-    int entry = image_entry(path);
-    if (entry == -2) {
-        errno = ENOENT;
-        return -1;
-    }
-    if (entry == -1 || resources[entry].size == -1) {
-        errno = EISDIR;
-        return -1;
-    }
-    check_resource_data(entry);
-    const spacebound_resource_t *resource = &resources[entry];
-    const unsigned char *bytes = resource_data + resource->offset;
-    // Open files retain their backing pointer for the life of the image.
-    // Publish each expanded entry once, including for concurrent first opens.
-    if (resource->compressed_size) {
-        static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-        static unsigned char **expanded;
-        pthread_mutex_lock(&lock);
-        if (!expanded) expanded = calloc((size_t)resource_count, sizeof(*expanded));
-        if (expanded && !expanded[entry]) {
-            size_t size = (size_t)resource->size;
-            unsigned char *buffer = malloc(size + 1);
-            if (buffer && !expand_file(buffer, size, bytes, (size_t)resource->compressed_size)) {
-                free(buffer);
-                pthread_mutex_unlock(&lock);
-                errno = EIO;
-                return -1;
-            }
-            expanded[entry] = buffer;
-        }
-        bytes = expanded ? expanded[entry] : NULL;
-        pthread_mutex_unlock(&lock);
-        if (!bytes) {
-            errno = ENOMEM;
-            return -1;
-        }
-    }
-    *file = (jdk_file_t){NULL, resource_paths[entry], bytes, resource->size};
-    return 0;
-}
-
-// The number for an open file of the image, or -1 if there is no such file.
-static int jdk_file_open(const char *path) {
-    size_t home = strlen(JDK_HOME);
-    if (is_image_path(path)) {
-        jdk_file_t file;
-        if (image_file(path, &file) != 0) {
-            return -1;
-        }
-        spacebound_jdk_file(file.path, file.data, file.size);
-        path = file.path;
-        home = 0;
-    } else if (strncmp(path, JDK_HOME "/", home + 1) != 0) {
-        return -1;
-    } else {
-        home++;
-    }
-    int fd = -1;
-    pthread_mutex_lock(&jdk_files_lock);
-    for (jdk_file_t *file = jdk_files; file && fd < 0; file = file->next) {
-        if (strcmp(file->path, path + home) != 0) {
-            continue;
-        }
-        int slot = 0;
-        while (slot < jdk_open_count && jdk_open_files[slot].file) {
-            slot++;
-        }
-        if (slot == jdk_open_count) {
-            jdk_open_t *grown = realloc(jdk_open_files, sizeof(jdk_open_t) * (size_t)(slot + 1));
-            if (!grown) {
-                fprintf(stderr, "spacebound: out of memory\n");
-                exit(1);
-            }
-            jdk_open_files = grown;
-            jdk_open_count++;
-        }
-        jdk_open_files[slot] = (jdk_open_t){file, 0};
-        fd = JDK_FD + slot;
-    }
-    pthread_mutex_unlock(&jdk_files_lock);
-    return fd;
-}
-
-// Moves the position of an open file of the image by up to `count` bytes,
-// copies them if `out` is not NULL, and returns how many there were.
-static long long jdk_file_take(int fd, unsigned char *out, long long count) {
-    pthread_mutex_lock(&jdk_files_lock);
-    jdk_open_t *open_file = &jdk_open_files[fd - JDK_FD];
-    long long left = open_file->file->size - open_file->at;
-    if (count > left) {
-        count = left > 0 ? left : 0;
-    }
-    if (out) {
-        memcpy(out, open_file->file->data + open_file->at, (size_t)count);
-    }
-    open_file->at += count;
-    pthread_mutex_unlock(&jdk_files_lock);
-    return count;
-}
-
-static jdk_open_t jdk_file_state(int fd) {
-    pthread_mutex_lock(&jdk_files_lock);
-    jdk_open_t state = jdk_open_files[fd - JDK_FD];
-    pthread_mutex_unlock(&jdk_files_lock);
-    return state;
-}
-
-static void jdk_file_close(int fd) {
-    pthread_mutex_lock(&jdk_files_lock);
-    jdk_open_files[fd - JDK_FD].file = NULL;
-    pthread_mutex_unlock(&jdk_files_lock);
-}
-
 static void fd_open(int32_t *fd, void *path, int flags) {
     string_t *p = path;
     // Made here: a thread in the safe region must not allocate.
-    const char *name = string_utf8(p);
-    int in_image = flags == O_RDONLY ? jdk_file_open(name) : -1;
+    const char *name = sb_string_utf8(p);
+    int in_image = flags == O_RDONLY ? sb_jdk_file_open(name) : -1;
     if (in_image >= 0) {
         *fd = in_image;
         return;
@@ -12318,7 +11732,7 @@ void spacebound_fd_close(int32_t *fd) {
     }
     *fd = -1;
     if (open_fd >= JDK_FD) {
-        jdk_file_close(open_fd);
+        sb_jdk_file_close(open_fd);
         return;
     }
     if (open_fd <= 2) {
@@ -12398,7 +11812,7 @@ int spacebound_fd_read(int32_t *fd, void *bytes, int from, int count) {
     ssize_t got;
     int failure = 0;
     if (open_fd >= JDK_FD) {
-        got = (ssize_t)jdk_file_take(open_fd, buffer, count);
+        got = (ssize_t)sb_jdk_file_take(open_fd, buffer, count);
     } else {
         sb_gc_enter_safe();
         do {
@@ -12422,7 +11836,7 @@ int spacebound_fd_read_byte(int32_t *fd) {
     int open_fd = *fd;
     unsigned char byte = 0;
     if (open_fd >= JDK_FD) {
-        return jdk_file_take(open_fd, &byte, 1) ? byte : -1;
+        return sb_jdk_file_take(open_fd, &byte, 1) ? byte : -1;
     }
     ssize_t got;
     sb_gc_enter_safe();
@@ -12481,7 +11895,7 @@ long long spacebound_fd_length(int32_t *fd) {
         return 0;
     }
     if (*fd >= JDK_FD) {
-        return jdk_file_state(*fd).file->size;
+        return sb_jdk_file_state(*fd).file->size;
     }
     if (fstat(*fd, &st) < 0) {
         throw_errno();
@@ -12504,14 +11918,14 @@ static long long fd_seek(int32_t *fd, long long by, int whence) {
 
 long long spacebound_fd_position(int32_t *fd) {
     if (*fd >= JDK_FD) {
-        return jdk_file_state(*fd).at;
+        return sb_jdk_file_state(*fd).at;
     }
     return fd_seek(fd, 0, SEEK_CUR);
 }
 
 long long spacebound_fd_skip(int32_t *fd, long long count) {
     if (*fd >= JDK_FD) {
-        return count > 0 ? jdk_file_take(*fd, NULL, count) : 0;
+        return count > 0 ? sb_jdk_file_take(*fd, NULL, count) : 0;
     }
     long long before = fd_seek(fd, 0, SEEK_CUR);
     if (spacebound_pending) {
@@ -12523,9 +11937,9 @@ long long spacebound_fd_skip(int32_t *fd, long long count) {
 
 void spacebound_fd_seek(int32_t *fd, long long to) {
     if (*fd >= JDK_FD) {
-        pthread_mutex_lock(&jdk_files_lock);
-        jdk_open_files[*fd - JDK_FD].at = to;
-        pthread_mutex_unlock(&jdk_files_lock);
+        pthread_mutex_lock(&sb_jdk_files_lock);
+        sb_jdk_open_files[*fd - JDK_FD].at = to;
+        pthread_mutex_unlock(&sb_jdk_files_lock);
         return;
     }
     fd_seek(fd, to, SEEK_SET);
@@ -12564,7 +11978,7 @@ int spacebound_fd_available(int32_t *fd) {
         return 0;
     }
     if (*fd >= JDK_FD) {
-        jdk_open_t state = jdk_file_state(*fd);
+        jdk_open_t state = sb_jdk_file_state(*fd);
         return (int)(state.file->size - state.at);
     }
     struct stat st;
@@ -13008,7 +12422,7 @@ static int nameless_file(const void *data, size_t size) {
 #define IMAGE_DIRECTORY "\0directory of the image\0"
 
 static int is_jdk_path(const char *path) {
-    return is_below(path, JDK_HOME, sizeof(JDK_HOME) - 1) && path[sizeof(JDK_HOME) - 1] == '/';
+    return sb_is_below(path, JDK_HOME, sizeof(JDK_HOME) - 1) && path[sizeof(JDK_HOME) - 1] == '/';
 }
 
 // A channel needs a file of the system, so it gets a copy without a name. The
@@ -13021,16 +12435,16 @@ static int image_copy_open(const char *path, int flags) {
     }
     // A file of the JDK. From 23 on, `Security` reads `java.security` this way.
     if (is_jdk_path(path)) {
-        int open_file = jdk_file_open(path);
+        int open_file = sb_jdk_file_open(path);
         if (open_file < 0) {
             nio_errno = ENOENT;
             return -1;
         }
-        const jdk_file_t *held = jdk_file_state(open_file).file;
-        jdk_file_close(open_file);
+        const jdk_file_t *held = sb_jdk_file_state(open_file).file;
+        sb_jdk_file_close(open_file);
         return nameless_file(held->data, (size_t)held->size);
     }
-    if (image_file(path, &file) == 0) {
+    if (sb_image_file(path, &file) == 0) {
         return nameless_file(file.data, (size_t)file.size);
     }
     char text[sizeof(IMAGE_DIRECTORY) + PATH_MAX];
@@ -13060,7 +12474,7 @@ static int image_directory(int fd, const char *name, char path[2 * PATH_MAX]) {
 
 int spacebound_nio_open(long long path, int flags, int mode) {
     int fd;
-    if (is_image_path(PATH(path)) || is_jdk_path(PATH(path))) {
+    if (sb_is_image_path(PATH(path)) || is_jdk_path(PATH(path))) {
         return image_copy_open(PATH(path), flags);
     }
     NIO_CALL(fd, open(PATH(path), flags | O_CLOEXEC, (mode_t)mode));
@@ -13081,19 +12495,19 @@ int spacebound_nio_write(int fd, long long buffer, int length) {
 
 // 0 or the errno; not an exception.
 int spacebound_nio_access(long long path, int mode) {
-    return file_access(PATH(path), mode) == 0 ? 0 : errno;
+    return sb_file_access(PATH(path), mode) == 0 ? 0 : errno;
 }
 
 // The `access0` of JDK builds that throw instead of returning the errno
 // (Oracle's 21.0.11).
 void spacebound_nio_check_access(long long path, int mode) {
-    nio_errno = file_access(PATH(path), mode) == 0 ? 0 : errno;
+    nio_errno = sb_file_access(PATH(path), mode) == 0 ? 0 : errno;
 }
 
 // `UnixNativeDispatcher.exists0`, which some JDK 21 builds have: whether
 // anything is at the path. Not an exception.
 int spacebound_nio_exists(long long path) {
-    return file_access(PATH(path), F_OK) == 0;
+    return sb_file_access(PATH(path), F_OK) == 0;
 }
 
 void *spacebound_nio_getcwd(void) {
@@ -13117,9 +12531,9 @@ void *spacebound_nio_readlink(long long path) {
 
 void *spacebound_nio_realpath(long long path) {
     char resolved[PATH_MAX + 1];
-    if ((is_image_path(PATH(path)) && image_entry(PATH(path)) != -2)
-        || (is_jdk_path(PATH(path)) && jdk_file_size(PATH(path) + sizeof(JDK_HOME)) >= 0)) {
-        return bytes_of(PATH(path), without_slashes(PATH(path)));
+    if ((sb_is_image_path(PATH(path)) && sb_image_entry(PATH(path)) != -2)
+        || (is_jdk_path(PATH(path)) && sb_jdk_file_size(PATH(path) + sizeof(JDK_HOME)) >= 0)) {
+        return bytes_of(PATH(path), sb_without_slashes(PATH(path)));
     }
     if (!realpath(PATH(path), resolved)) {
         nio_errno = errno;
@@ -13139,7 +12553,7 @@ void *spacebound_nio_strerror(int error) {
 }
 
 long long spacebound_nio_opendir(long long path) {
-    listing_t *list = list_directory(PATH(path));
+    listing_t *list = sb_list_directory(PATH(path));
     if (!list) {
         nio_errno = errno;
     }
@@ -13147,7 +12561,7 @@ long long spacebound_nio_opendir(long long path) {
 }
 
 void spacebound_nio_closedir(long long dir) {
-    listing_free((listing_t *)(intptr_t)dir);
+    sb_listing_free((listing_t *)(intptr_t)dir);
 }
 
 void *spacebound_nio_readdir(long long dir) {
@@ -13206,12 +12620,12 @@ void spacebound_nio_statvfs(long long path, long long *fields) {
 
 int spacebound_nio_stat(long long path) {
     struct stat st;
-    return nio_attributes_of(file_stat(PATH(path), &st) != 0, &st);
+    return nio_attributes_of(sb_file_stat(PATH(path), &st) != 0, &st);
 }
 
 void spacebound_nio_lstat(long long path) {
     struct stat st;
-    nio_errno = nio_attributes_of((is_image_path(PATH(path)) || is_jdk_path(PATH(path)) ? file_stat(PATH(path), &st) : lstat(PATH(path), &st)) != 0, &st);
+    nio_errno = nio_attributes_of((sb_is_image_path(PATH(path)) || is_jdk_path(PATH(path)) ? sb_file_stat(PATH(path), &st) : lstat(PATH(path), &st)) != 0, &st);
 }
 
 void spacebound_nio_fstat(int fd) {
@@ -13256,7 +12670,7 @@ void spacebound_nio_fstatat(int dirfd, long long path, int flags, void *attribut
     char inside[2 * PATH_MAX];
     int failed = fstatat(dirfd, PATH(path), &st, flags) != 0;
     if (failed && errno == ENOTDIR && image_directory(dirfd, PATH(path), inside)) {
-        failed = file_stat(inside, &st) != 0;
+        failed = sb_file_stat(inside, &st) != 0;
     }
     nio_errno = nio_attributes_of(failed, &st);
 }
@@ -13279,7 +12693,7 @@ long long spacebound_nio_fdopendir(int fd) {
     char inside[2 * PATH_MAX];
     DIR *dir = fdopendir(fd);
     if (!dir) {
-        listing_t *list = errno == ENOTDIR && image_directory(fd, "", inside) ? list_directory(inside) : NULL;
+        listing_t *list = errno == ENOTDIR && image_directory(fd, "", inside) ? sb_list_directory(inside) : NULL;
         if (list) {
             close(fd);
         } else {
@@ -13295,7 +12709,7 @@ long long spacebound_nio_fdopendir(int fd) {
     }
     for (struct dirent *entry; (entry = readdir(dir));) {
         if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
-            listing_add(list, entry->d_name, strlen(entry->d_name));
+            sb_listing_add(list, entry->d_name, strlen(entry->d_name));
         }
     }
     closedir(dir);
@@ -13709,8 +13123,8 @@ int spacebound_net_ipv6(void) {
     int answer = __atomic_load_n(&known, __ATOMIC_RELAXED);
     if (answer < 0) {
         void *only = spacebound_system_get_property0(LITERAL("java.net.preferIPv4Stack"));
-        answer = net_supports(AF_INET6) && !(only && string_utf8_length((string_t *)only) == 4
-            && strncasecmp(string_utf8((string_t *)only), "true", 4) == 0);
+        answer = net_supports(AF_INET6) && !(only && sb_string_utf8_length((string_t *)only) == 4
+            && strncasecmp(sb_string_utf8((string_t *)only), "true", 4) == 0);
 #ifdef __linux__
         // No interface has an IPv6 address when the file is empty.
         FILE *interfaces = fopen("/proc/net/if_inet6", "r");
@@ -14316,7 +13730,7 @@ static void net_handle_wake(void) {
 }
 
 static const char *path_text(void *path) {
-    return string_utf8((string_t *)path);
+    return sb_string_utf8((string_t *)path);
 }
 
 #include "sb_channels.h"
@@ -14438,7 +13852,7 @@ void *spacebound_net_lookup(void *resolver, void *host, int wanted) {
     hints.ai_flags = AI_CANONNAME;
     hints.ai_family = !(wanted & LOOKUP_IPV6) ? AF_INET : !(wanted & LOOKUP_IPV4) ? AF_INET6 : AF_UNSPEC;
     struct addrinfo *found = NULL;
-    char *name = strndup(string_utf8(text), (size_t)string_utf8_length(text));
+    char *name = strndup(sb_string_utf8(text), (size_t)sb_string_utf8_length(text));
     sb_gc_enter_safe();
     int failed = getaddrinfo(name, NULL, &hints, &found);
     int error = errno;
@@ -14578,7 +13992,7 @@ int spacebound_page_size(void) {
 int spacebound_ufs_attributes(void *system, void *path) {
     (void)system;
     struct stat st;
-    if (file_stat(path_text(path), &st) != 0) {
+    if (sb_file_stat(path_text(path), &st) != 0) {
         return 0;
     }
     return 1 | (S_ISREG(st.st_mode) ? 2 : 0) | (S_ISDIR(st.st_mode) ? 4 : 0);
@@ -14587,13 +14001,13 @@ int spacebound_ufs_attributes(void *system, void *path) {
 int spacebound_ufs_check_access(void *system, void *path, int access_mode) {
     (void)system;
     int mode = (access_mode & 4 ? R_OK : 0) | (access_mode & 2 ? W_OK : 0) | (access_mode & 1 ? X_OK : 0);
-    return file_access(path_text(path), mode) == 0;
+    return sb_file_access(path_text(path), mode) == 0;
 }
 
 long long spacebound_ufs_last_modified(void *system, void *path) {
     (void)system;
     struct stat st;
-    if (file_stat(path_text(path), &st) != 0) {
+    if (sb_file_stat(path_text(path), &st) != 0) {
         return 0;
     }
 #ifdef __APPLE__
@@ -14607,7 +14021,7 @@ long long spacebound_ufs_last_modified(void *system, void *path) {
 long long spacebound_ufs_length(void *system, void *path) {
     (void)system;
     struct stat st;
-    return file_stat(path_text(path), &st) == 0 ? (long long)st.st_size : 0;
+    return sb_file_stat(path_text(path), &st) == 0 ? (long long)st.st_size : 0;
 }
 
 int spacebound_ufs_set_permission(void *system, void *path, int access_mode, int enable, int owner_only) {
@@ -14615,7 +14029,7 @@ int spacebound_ufs_set_permission(void *system, void *path, int access_mode, int
     int bits = access_mode & 7;
     mode_t change = (mode_t)(owner_only ? bits << 6 : bits << 6 | bits << 3 | bits);
     struct stat st;
-    if (file_stat(path_text(path), &st) != 0) {
+    if (sb_file_stat(path_text(path), &st) != 0) {
         return 0;
     }
     mode_t mode = (mode_t)(st.st_mode & 07777);
@@ -14645,7 +14059,7 @@ int spacebound_ufs_delete(void *system, void *path) {
 
 void *spacebound_ufs_list(void *system, void *path) {
     (void)system;
-    listing_t *list = list_directory(path_text(path));
+    listing_t *list = sb_list_directory(path_text(path));
     if (!list) {
         return NULL;
     }
@@ -14653,7 +14067,7 @@ void *spacebound_ufs_list(void *system, void *path) {
     for (int i = 0; i < list->count; i++) {
         ((void **)ARRAY_DATA(array))[i] = string_of(list->names[i]);
     }
-    listing_free(list);
+    sb_listing_free(list);
     return array;
 }
 
@@ -14670,7 +14084,7 @@ int spacebound_ufs_rename(void *system, void *from, void *to) {
 int spacebound_ufs_set_last_modified(void *system, void *path, long long millis) {
     (void)system;
     struct stat st;
-    if (file_stat(path_text(path), &st) != 0) {
+    if (sb_file_stat(path_text(path), &st) != 0) {
         return 0;
     }
     struct timeval times[2] = {{.tv_sec = st.st_atime, .tv_usec = 0}, micros_to_timeval(millis * 1000)};
@@ -14891,7 +14305,7 @@ void *spacebound_formatted_timestamp(void) {
     char text[128];
     snprintf(text, sizeof(text), "%s %s %02d %02d:%02d:%02d %s %d", days[at.tm_wday], months[at.tm_mon],
         at.tm_mday, at.tm_hour, at.tm_min, at.tm_sec, zone, at.tm_year + 1900);
-    return new_text(text, (int)strlen(text));
+    return sb_new_text(text, (int)strlen(text));
 }
 
 void *spacebound_property_of(void *properties, void *key) {
@@ -14962,8 +14376,8 @@ void *spacebound_zone_offset_id(void) {
 }
 
 static int has_word(const char *words, const string_t *word) {
-    size_t length = (size_t)string_utf8_length(word);
-    for (const char *at = words; (at = strstr(at, string_utf8(word))); at++) {
+    size_t length = (size_t)sb_string_utf8_length(word);
+    for (const char *at = words; (at = strstr(at, sb_string_utf8(word))); at++) {
         if ((at == words || at[-1] == ' ') && at[length] == ' ') {
             return 1;
         }
@@ -14981,13 +14395,13 @@ long long spacebound_time_since(long long second) {
 // Names of dates and time zones are in runtime/java/sun/util/resources.
 void spacebound_no_locale_texts(void *locale) {
     string_t *name = spacebound_locale_to_string(locale);
-    fprintf(stderr, "spacebound: texts of locale %.*s are not supported\n", (int)string_utf8_length(name), (const char *)string_utf8(name));
+    fprintf(stderr, "spacebound: texts of locale %.*s are not supported\n", (int)sb_string_utf8_length(name), (const char *)sb_string_utf8(name));
     abort();
 }
 
 static int week_data(void *locale, int minimal) {
     string_t *country = spacebound_locale_get_country(locale);
-    if (!string_utf8_length(country)) {
+    if (!sb_string_utf8_length(country)) {
         return 1;
     }
     for (size_t i = 0; i < sizeof(sb_week_data) / sizeof(sb_week_data[0]); i++) {
@@ -15039,13 +14453,13 @@ void *spacebound_no_service_loader(void *service, void *loader) {
 }
 
 static void throw_parse_range(string_t *text, int at) {
-    size_t size = (size_t)string_utf8_length(text) + 48;
+    size_t size = (size_t)sb_string_utf8_length(text) + 48;
     char *message = malloc(size);
     if (!message) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    snprintf(message, size, "Error at index %d in: \"%s\"", at, string_utf8(text));
+    snprintf(message, size, "Error at index %d in: \"%s\"", at, sb_string_utf8(text));
     spacebound_throw_builtin("java/lang/NumberFormatException", message);
     free(message);
 }
@@ -15104,7 +14518,7 @@ void *spacebound_uuid_text(void *access, long long low, long long high) {
     unsigned long long l = (unsigned long long)low;
     snprintf(text, sizeof(text), "%08llx-%04llx-%04llx-%04llx-%012llx", h >> 32, h >> 16 & 0xffff, h & 0xffff,
         l >> 48, l & 0xffffffffffffull);
-    return new_text(text, 36);
+    return sb_new_text(text, 36);
 }
 
 void *spacebound_no_digest(void *algorithm) {
@@ -15354,14 +14768,14 @@ void *spacebound_content_type(void *map, void *name) {
         return NULL;
     }
     string_t *s = name;
-    size_t length = (size_t)string_utf8_length(s);
+    size_t length = (size_t)sb_string_utf8_length(s);
     size_t anchor = length;
-    while (anchor > 0 && string_utf8(s)[anchor - 1] != '#') {
+    while (anchor > 0 && sb_string_utf8(s)[anchor - 1] != '#') {
         anchor--;
     }
-    const char *type = anchor > 1 ? content_type_of(string_utf8(s), anchor - 1) : NULL;
+    const char *type = anchor > 1 ? content_type_of(sb_string_utf8(s), anchor - 1) : NULL;
     if (!type) {
-        type = content_type_of(string_utf8(s), length);
+        type = content_type_of(sb_string_utf8(s), length);
     }
     return type ? string_of(type) : NULL;
 }
@@ -15411,7 +14825,7 @@ void *spacebound_header_date_format(void *format, void *date) {
     char text[64];
     snprintf(text, sizeof(text), "%s, %02d %s %04d %02d:%02d:%02d GMT", days[at.tm_wday], at.tm_mday,
         months[at.tm_mon], at.tm_year + 1900, at.tm_hour, at.tm_min, at.tm_sec);
-    return new_text(text, (int)strlen(text));
+    return sb_new_text(text, (int)strlen(text));
 }
 
 void spacebound_store_fence(void *access) {
@@ -15766,12 +15180,12 @@ typedef struct {
 void spacebound_inet_socket_address_init(void *addr, void *host, int port) {
     spacebound_inet_addr_t *a = addr;
     string_t *h = host;
-    size_t n = h ? (size_t)(string_utf8_length(h) < 0 ? 0 : string_utf8_length(h)) : 0;
+    size_t n = h ? (size_t)(sb_string_utf8_length(h) < 0 ? 0 : sb_string_utf8_length(h)) : 0;
     if (n > sizeof(a->host) - 1) {
         n = sizeof(a->host) - 1;
     }
     if (n > 0) {
-        memcpy(a->host, string_utf8(h), n);
+        memcpy(a->host, sb_string_utf8(h), n);
     }
     a->host[n] = '\0';
     a->port = port;
@@ -15832,12 +15246,12 @@ void spacebound_socket_init_host(void *sock, void *host, int port) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "port out of range");
         return;
     }
-    size_t n = (size_t)(string_utf8_length(h) < 0 ? 0 : string_utf8_length(h));
+    size_t n = (size_t)(sb_string_utf8_length(h) < 0 ? 0 : sb_string_utf8_length(h));
     char name[256];
     if (n > sizeof(name) - 1) {
         n = sizeof(name) - 1;
     }
-    memcpy(name, string_utf8(h), n);
+    memcpy(name, sb_string_utf8(h), n);
     name[n] = '\0';
     spacebound_socket_connect_fd(s, name, port);
 }
@@ -17115,7 +16529,7 @@ void *spacebound_class_as_subclass(void *token, void *bound) {
         return NULL;
     }
     string_t *s = ts;
-    spacebound_throw_builtin_len("java/lang/ClassCastException", string_utf8(s), string_utf8_length(s));
+    spacebound_throw_builtin_len("java/lang/ClassCastException", sb_string_utf8(s), sb_string_utf8_length(s));
     return NULL;
 }
 
@@ -17635,14 +17049,14 @@ void *spacebound_class_get_interfaces(void *token) {
 void *spacebound_class_for_generic_type(void *name, int initialize, void *loader) {
     (void)initialize;
     (void)loader;
-    char *binary = strdup(string_utf8((string_t *)name));
+    char *binary = strdup(sb_string_utf8((string_t *)name));
     for (char *c = binary; *c; c++) {
         *c = *c == '.' ? '/' : *c;
     }
     spacebound_class_t *cls = lookup(binary);
     if (!cls && !origin_of_binary(binary).module) {
         // The inputs do not have it.
-        spacebound_throw_builtin("java/lang/ClassNotFoundException", string_utf8((string_t *)name));
+        spacebound_throw_builtin("java/lang/ClassNotFoundException", sb_string_utf8((string_t *)name));
     } else if (!cls) {
         char what[600];
         snprintf(what, sizeof(what), "the generic type %s, which is not in the program", binary);
@@ -18173,10 +17587,10 @@ static int name_equals(void *name, const char *expect) {
         return 0;
     }
     string_t *s = name;
-    if ((size_t)string_utf8_length(s) != strlen(expect)) {
+    if ((size_t)sb_string_utf8_length(s) != strlen(expect)) {
         return 0;
     }
-    return memcmp(string_utf8(s), expect, (size_t)string_utf8_length(s)) == 0;
+    return memcmp(sb_string_utf8(s), expect, (size_t)sb_string_utf8_length(s)) == 0;
 }
 
 // Without a name, for a constructor.
@@ -18190,12 +17604,12 @@ static void throw_no_such_method(void *cls, void *name, void *types, int count) 
     }
     string_t *owner = spacebound_class_get_name(cls);
     string_t *method = name;
-    fprintf(out, "%.*s.", string_utf8_length(owner), string_utf8(owner));
-    fprintf(out, "%.*s(", method ? string_utf8_length(method) : 6, method ? string_utf8(method) : "<init>");
+    fprintf(out, "%.*s.", sb_string_utf8_length(owner), sb_string_utf8(owner));
+    fprintf(out, "%.*s(", method ? sb_string_utf8_length(method) : 6, method ? sb_string_utf8(method) : "<init>");
     for (int i = 0; i < count; i++) {
         void *type = objarray_get(types, i);
         string_t *type_name = type ? spacebound_class_get_name(type) : NULL;
-        fprintf(out, "%s%.*s", i ? "," : "", type_name ? string_utf8_length(type_name) : 4, type_name ? string_utf8(type_name) : "null");
+        fprintf(out, "%s%.*s", i ? "," : "", type_name ? sb_string_utf8_length(type_name) : 4, type_name ? sb_string_utf8(type_name) : "null");
     }
     fprintf(out, ")");
     fclose(out);
@@ -19559,7 +18973,7 @@ static void anno_str_text(anno_str_t *out, const char *text) {
 
 static void anno_str_string(anno_str_t *out, void *string) {
     string_t *s = string;
-    anno_str_append(out, string_utf8(s), (size_t)string_utf8_length(s));
+    anno_str_append(out, sb_string_utf8(s), (size_t)sb_string_utf8_length(s));
 }
 
 static void anno_str_quoted_char(anno_str_t *out, int c) {
@@ -19699,7 +19113,7 @@ static void *annotation_to_string(spacebound_annotation_t *a) {
         }
     }
     anno_str_text(&out, ")");
-    void *result = spacebound_pending ? NULL : new_text(out.data, (int)out.len);
+    void *result = spacebound_pending ? NULL : sb_new_text(out.data, (int)out.len);
     free(out.data);
     return result;
 }
@@ -20691,7 +20105,7 @@ void *spacebound_class_new_instance(void *cls) {
         void *missing = pending_obj;
         spacebound_clear_pending();
         string_t *name = spacebound_class_get_name(cls);
-        spacebound_throw_builtin_len("java/lang/InstantiationException", string_utf8(name), string_utf8_length(name));
+        spacebound_throw_builtin_len("java/lang/InstantiationException", sb_string_utf8(name), sb_string_utf8_length(name));
         spacebound_exception_set_cause(pending_obj, missing);
         return NULL;
     }
@@ -20926,7 +20340,7 @@ static char *reflect_string_copy(void *s) {
     if (!str || str->cls != &spacebound_String_class) {
         return NULL;
     }
-    return name_copy_n((const char *)string_utf8(str), (size_t)string_utf8_length(str));
+    return name_copy_n((const char *)sb_string_utf8(str), (size_t)sb_string_utf8_length(str));
 }
 
 // The public field of a name in a class, its interfaces or its superclass, in
@@ -21443,7 +20857,7 @@ void *spacebound_unsafe_define_class(
     (void)domain;
     char text[512];
     if (name) {
-        const char *utf = name ? string_utf8((string_t *)name) : NULL;
+        const char *utf = name ? sb_string_utf8((string_t *)name) : NULL;
         snprintf(text, sizeof(text), "Spacebound compiles classes ahead of time and cannot define %s", utf ? utf : "a class");
     } else {
         snprintf(text, sizeof(text), "Spacebound compiles classes ahead of time and cannot define a class");
@@ -21879,7 +21293,7 @@ static void *executable_to_string(void *executable) {
     free(type);
     void *made = NULL;
     if (valid) {
-        made = new_text(text, (int)length);
+        made = sb_new_text(text, (int)length);
     } else {
         spacebound_throw_builtin("java/lang/InternalError", "bad method descriptor");
     }
@@ -22240,9 +21654,9 @@ void *spacebound_exception_init_cause(void *exc, void *cause) {
         if (cause) {
             void *rendered = spacebound_default_tostring(cause);
             string_t *s = rendered;
-            int n = s && string_utf8_length(s) < (int)sizeof(owned) - 1 ? string_utf8_length(s) : (int)sizeof(owned) - 1;
+            int n = s && sb_string_utf8_length(s) < (int)sizeof(owned) - 1 ? sb_string_utf8_length(s) : (int)sizeof(owned) - 1;
             if (s) {
-                memcpy(owned, string_utf8(s), (size_t)n);
+                memcpy(owned, sb_string_utf8(s), (size_t)n);
                 owned[n] = '\0';
                 text = owned;
             }
@@ -22293,7 +21707,7 @@ void *spacebound_exception_stack_text(void *exc) {
     }
     print_throwable(out, exc);
     fclose(out);
-    void *result = new_text(text, size > 0 ? (int)size - 1 : 0);
+    void *result = sb_new_text(text, size > 0 ? (int)size - 1 : 0);
     free(text);
     return result;
 }
@@ -23026,10 +22440,10 @@ void *spacebound_string_case_locale(void *v, void *locale, int upper) {
     }
     string_t *language = spacebound_locale_get_language(locale);
     int rules = 0;
-    if (language && string_utf8_length(language) == 2) {
-        if (memcmp(string_utf8(language), "tr", 2) == 0 || memcmp(string_utf8(language), "az", 2) == 0) {
+    if (language && sb_string_utf8_length(language) == 2) {
+        if (memcmp(sb_string_utf8(language), "tr", 2) == 0 || memcmp(sb_string_utf8(language), "az", 2) == 0) {
             rules = CASE_TURKIC;
-        } else if (memcmp(string_utf8(language), "lt", 2) == 0) {
+        } else if (memcmp(sb_string_utf8(language), "lt", 2) == 0) {
             rules = CASE_LITHUANIAN;
         }
     }
@@ -23358,8 +22772,8 @@ long long spacebound_math_pow(unsigned long long ab, unsigned long long bb) {
 }
 
 static void throw_for_input(string_t *s, int radix) {
-    int n = s ? string_utf8_length(s) : 0;
-    const char *data = s ? string_utf8(s) : "";
+    int n = s ? sb_string_utf8_length(s) : 0;
+    const char *data = s ? sb_string_utf8(s) : "";
     size_t cap = (size_t)n + 64;
     char *buf = malloc(cap);
     if (!buf) {
@@ -23447,7 +22861,7 @@ void *spacebound_integer_tostring(int v) {
 void *spacebound_integer_tohex(int v) {
     char buf[16];
     snprintf(buf, sizeof(buf), "%x", (unsigned)v);
-    return new_text(buf, (int)strlen(buf));
+    return sb_new_text(buf, (int)strlen(buf));
 }
 
 int spacebound_boolean_parse(void *v) {
@@ -23455,12 +22869,12 @@ int spacebound_boolean_parse(void *v) {
         return 0;
     }
     string_t *s = v;
-    if (s->cls != &spacebound_String_class || string_utf8_length(s) != 4) {
+    if (s->cls != &spacebound_String_class || sb_string_utf8_length(s) != 4) {
         return 0;
     }
     const char *t = "true";
     for (int i = 0; i < 4; i++) {
-        char c = string_utf8(s)[i];
+        char c = sb_string_utf8(s)[i];
         if (c >= 'A' && c <= 'Z') {
             c = (char)(c - 'A' + 'a');
         }
@@ -23520,13 +22934,13 @@ void *spacebound_object_require_nonnull_msg(void *obj, void *msg) {
     if (!obj) {
         if (msg) {
             string_t *s = msg;
-            char *buf = malloc((size_t)string_utf8_length(s) + 1);
+            char *buf = malloc((size_t)sb_string_utf8_length(s) + 1);
             if (!buf) {
                 fprintf(stderr, "spacebound: out of memory\n");
                 exit(1);
             }
-            memcpy(buf, string_utf8(s), (size_t)string_utf8_length(s));
-            buf[string_utf8_length(s)] = '\0';
+            memcpy(buf, sb_string_utf8(s), (size_t)sb_string_utf8_length(s));
+            buf[sb_string_utf8_length(s)] = '\0';
             spacebound_throw_builtin("java/lang/NullPointerException", buf);
             free(buf);
         } else {
@@ -23932,7 +23346,7 @@ void *spacebound_arrays_tostring(void *array) {
         } else if (name[0] == '[' && name[1] == 'L') {
             void *elt = ((void **)ARRAY_DATA(array))[i];
             string_t *text = elt ? spacebound_default_tostring(elt) : spacebound_string_null();
-            append_bytes(&buf, &len, &cap, string_utf8(text), string_utf8_length(text));
+            append_bytes(&buf, &len, &cap, sb_string_utf8(text), sb_string_utf8_length(text));
             continue;
         } else {
             tn = snprintf(tmp, sizeof(tmp), "?");
@@ -23940,7 +23354,7 @@ void *spacebound_arrays_tostring(void *array) {
         append_bytes(&buf, &len, &cap, tmp, tn);
     }
     append_bytes(&buf, &len, &cap, "]", 1);
-    void *out = new_text(buf, len);
+    void *out = sb_new_text(buf, len);
     free(buf);
     return out;
 }
@@ -24250,14 +23664,14 @@ static int parse_fp(void *sv, double *out_d, float *out_f, int as_float) {
     }
     string_t *s = sv;
     int begin = 0;
-    int end = string_utf8_length(s);
-    while (begin < end && (unsigned char)string_utf8(s)[begin] <= 0x20) {
+    int end = sb_string_utf8_length(s);
+    while (begin < end && (unsigned char)sb_string_utf8(s)[begin] <= 0x20) {
         begin++;
     }
-    while (end > begin && (unsigned char)string_utf8(s)[end - 1] <= 0x20) {
+    while (end > begin && (unsigned char)sb_string_utf8(s)[end - 1] <= 0x20) {
         end--;
     }
-    const char *p = string_utf8(s) + begin;
+    const char *p = sb_string_utf8(s) + begin;
     int n = end - begin;
     if (n == 0) {
         spacebound_throw_builtin("java/lang/NumberFormatException", "empty String");
@@ -24876,8 +24290,8 @@ void *spacebound_var_handle_of_byte_view(void *array_class, void *order, int sha
         return NULL;
     }
     string_t *text = name_text;
-    int little = string_utf8_length(text) == 13 && memcmp(string_utf8(text), "LITTLE_ENDIAN", 13) == 0;
-    if (!little && !(string_utf8_length(text) == 10 && memcmp(string_utf8(text), "BIG_ENDIAN", 10) == 0)) {
+    int little = sb_string_utf8_length(text) == 13 && memcmp(sb_string_utf8(text), "LITTLE_ENDIAN", 13) == 0;
+    if (!little && !(sb_string_utf8_length(text) == 10 && memcmp(sb_string_utf8(text), "BIG_ENDIAN", 10) == 0)) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "unknown ByteOrder");
         return NULL;
     }
@@ -25444,13 +24858,13 @@ void *spacebound_string_valueof_chars(void *chars) {
 // NumberFormatException.forCharSequence.
 static void throw_for_range(void *text, int index) {
     string_t *s = text;
-    size_t cap = (size_t)string_utf8_length(s) + 64;
+    size_t cap = (size_t)sb_string_utf8_length(s) + 64;
     char *buf = malloc(cap);
     if (!buf) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    snprintf(buf, cap, "Error at index %d in: \"%.*s\"", index, string_utf8_length(s), string_utf8(s));
+    snprintf(buf, cap, "Error at index %d in: \"%.*s\"", index, sb_string_utf8_length(s), sb_string_utf8(s));
     spacebound_throw_builtin("java/lang/NumberFormatException", buf);
     free(buf);
 }
@@ -25517,9 +24931,9 @@ void *spacebound_uri_quote(void *text, long long low, long long high) {
     }
     string_t *s = text;
     void *sb = spacebound_sb_new();
-    for (int i = 0; i < string_utf8_length(s);) {
-        int k = seq_len_at(string_utf8(s) + i, string_utf8_length(s) - i);
-        uint32_t cp = decode_seq(string_utf8(s) + i, k);
+    for (int i = 0; i < sb_string_utf8_length(s);) {
+        int k = seq_len_at(sb_string_utf8(s) + i, sb_string_utf8_length(s) - i);
+        uint32_t cp = decode_seq(sb_string_utf8(s) + i, k);
         int plain;
         if (cp < 0x80) {
             unsigned long long mask = (unsigned long long)(cp < 64 ? low : high);
@@ -25530,9 +24944,9 @@ void *spacebound_uri_quote(void *text, long long low, long long high) {
                 || !(spacebound_character_is_space_char((int)cp) || spacebound_character_is_iso_control((int)cp));
         }
         if (plain) {
-            sb_put(sb, string_utf8(s) + i, k);
+            sb_put(sb, sb_string_utf8(s) + i, k);
         } else {
-            sb_put_escaped(sb, string_utf8(s) + i, k);
+            sb_put_escaped(sb, sb_string_utf8(s) + i, k);
         }
         i += k;
     }
@@ -25599,34 +25013,34 @@ void *spacebound_uri_decode(void *text, int keep_in_brackets) {
         return NULL;
     }
     string_t *s = text;
-    if (!memchr(string_utf8(s), '%', (size_t)string_utf8_length(s))) {
+    if (!memchr(sb_string_utf8(s), '%', (size_t)sb_string_utf8_length(s))) {
         return s;
     }
     void *sb = spacebound_sb_new();
-    unsigned char *run = malloc((size_t)string_utf8_length(s));
+    unsigned char *run = malloc((size_t)sb_string_utf8_length(s));
     if (!run) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
     int in_brackets = 0;
-    for (int i = 0; i < string_utf8_length(s);) {
+    for (int i = 0; i < sb_string_utf8_length(s);) {
         // Text that stays goes in whole runs, as a character has several bytes.
         int from = i;
-        for (; i < string_utf8_length(s); i++) {
-            char c = string_utf8(s)[i];
+        for (; i < sb_string_utf8_length(s); i++) {
+            char c = sb_string_utf8(s)[i];
             in_brackets = c == '[' || (in_brackets && c != ']');
             if (c == '%' && !(in_brackets && keep_in_brackets)) {
                 break;
             }
         }
-        sb_put(sb, string_utf8(s) + from, i - from);
-        if (i >= string_utf8_length(s)) {
+        sb_put(sb, sb_string_utf8(s) + from, i - from);
+        if (i >= sb_string_utf8_length(s)) {
             break;
         }
         int n = 0;
-        for (; i + 2 < string_utf8_length(s) && string_utf8(s)[i] == '%'; i += 3) {
-            run[n++] = (unsigned char)(spacebound_character_digit((unsigned char)string_utf8(s)[i + 1], 16) << 4
-                | spacebound_character_digit((unsigned char)string_utf8(s)[i + 2], 16));
+        for (; i + 2 < sb_string_utf8_length(s) && sb_string_utf8(s)[i] == '%'; i += 3) {
+            run[n++] = (unsigned char)(spacebound_character_digit((unsigned char)sb_string_utf8(s)[i + 1], 16) << 4
+                | spacebound_character_digit((unsigned char)sb_string_utf8(s)[i + 2], 16));
         }
         sb_put_decoded(sb, run, n);
         if (n == 0) {
@@ -25700,7 +25114,7 @@ int spacebound_url_protocol(void *protocol, int handlers) {
     static const char *const known[] = {"http", "https", "mailto", "jmod", "ftp"};
     string_t *s = protocol;
     for (int i = 0; i < 5; i++) {
-        if ((size_t)string_utf8_length(s) == strlen(known[i]) && memcmp(string_utf8(s), known[i], (size_t)string_utf8_length(s)) == 0) {
+        if ((size_t)sb_string_utf8_length(s) == strlen(known[i]) && memcmp(sb_string_utf8(s), known[i], (size_t)sb_string_utf8_length(s)) == 0) {
             if (i < handlers) {
                 return i + 1;
             }
@@ -25732,7 +25146,7 @@ int spacebound_uses_made_classes(void) {
 }
 
 void *spacebound_property_of_image(void *key) {
-    if (key && strcmp(string_utf8((string_t *)key), "org.graalvm.nativeimage.imagecode") == 0) {
+    if (key && strcmp(sb_string_utf8((string_t *)key), "org.graalvm.nativeimage.imagecode") == 0) {
         return LITERAL("runtime");
     }
     return spacebound_system_get_property0(key);
@@ -25811,7 +25225,7 @@ int spacebound_integer_parse_radix(void *sv, int radix) {
 
 // Integer.getInteger: null if the property is not set or has no number.
 void *spacebound_integer_property(void *name) {
-    void *text = name && string_utf8_length((string_t *)name) > 0 ? spacebound_system_get_property0(name) : NULL;
+    void *text = name && sb_string_utf8_length((string_t *)name) > 0 ? spacebound_system_get_property0(name) : NULL;
     if (!text) {
         return NULL;
     }
@@ -25902,7 +25316,7 @@ void *spacebound_integer_to_radix(int v, int radix) {
     for (int i = 0; i < n; i++) {
         buf[i] = tmp[n - 1 - i];
     }
-    return new_text(buf, n);
+    return sb_new_text(buf, n);
 }
 
 int spacebound_integer_highest_one(int v) {
@@ -26399,7 +25813,7 @@ int spacebound_math_mul_exact_i(int a, int b) {
 void *spacebound_long_to_hex(long long v) {
     char buf[20];
     int n = snprintf(buf, sizeof(buf), "%llx", (unsigned long long)v);
-    return new_text(buf, n);
+    return sb_new_text(buf, n);
 }
 
 void *spacebound_boolean_valueof_str(void *s) {
@@ -26461,13 +25875,13 @@ int spacebound_integer_parse_unsigned(void *sv) {
     uint16_t *units = string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
-        size_t cap = (size_t)string_utf8_length(s) + 64;
+        size_t cap = (size_t)sb_string_utf8_length(s) + 64;
         char *buf = malloc(cap);
         if (!buf) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", string_utf8_length(s), string_utf8(s));
+        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", sb_string_utf8_length(s), sb_string_utf8(s));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         free(buf);
         return 0;
@@ -26488,13 +25902,13 @@ int spacebound_integer_parse_unsigned(void *sv) {
         }
         if (acc > (4294967295ull - (unsigned)digit) / 10ull) {
             free(units);
-            size_t cap = (size_t)string_utf8_length(s) + 80;
+            size_t cap = (size_t)sb_string_utf8_length(s) + 80;
             char *buf = malloc(cap);
             if (!buf) {
                 fprintf(stderr, "spacebound: out of memory\n");
                 exit(1);
             }
-            snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", string_utf8_length(s), string_utf8(s));
+            snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", sb_string_utf8_length(s), sb_string_utf8(s));
             spacebound_throw_builtin("java/lang/NumberFormatException", buf);
             free(buf);
             return 0;
@@ -26833,7 +26247,7 @@ static void *unsigned_text(unsigned long long v, int radix, int bits) {
     for (int i = 0; i < n; i++) {
         buf[i] = tmp[n - 1 - i];
     }
-    return new_text(buf, n);
+    return sb_new_text(buf, n);
 }
 
 void *spacebound_integer_to_unsigned(int v, int radix) {
@@ -27015,13 +26429,13 @@ int spacebound_integer_parse_unsigned_radix(void *sv, int radix) {
     uint16_t *units = string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
-        size_t cap = (size_t)string_utf8_length(s) + 64;
+        size_t cap = (size_t)sb_string_utf8_length(s) + 64;
         char *buf = malloc(cap);
         if (!buf) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", string_utf8_length(s), string_utf8(s));
+        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", sb_string_utf8_length(s), sb_string_utf8(s));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         free(buf);
         return 0;
@@ -27042,16 +26456,16 @@ int spacebound_integer_parse_unsigned_radix(void *sv, int radix) {
         }
         if (acc > (4294967295ull - (unsigned)digit) / (unsigned)radix) {
             free(units);
-            size_t cap = (size_t)string_utf8_length(s) + 96;
+            size_t cap = (size_t)sb_string_utf8_length(s) + 96;
             char *buf = malloc(cap);
             if (!buf) {
                 fprintf(stderr, "spacebound: out of memory\n");
                 exit(1);
             }
             if (radix == 10) {
-                snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", string_utf8_length(s), string_utf8(s));
+                snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", sb_string_utf8_length(s), sb_string_utf8(s));
             } else {
-                snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", string_utf8_length(s), string_utf8(s));
+                snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", sb_string_utf8_length(s), sb_string_utf8(s));
             }
             spacebound_throw_builtin("java/lang/NumberFormatException", buf);
             free(buf);
@@ -27077,13 +26491,13 @@ long long spacebound_long_parse_unsigned(void *sv) {
     uint16_t *units = string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
-        size_t cap = (size_t)string_utf8_length(s) + 64;
+        size_t cap = (size_t)sb_string_utf8_length(s) + 64;
         char *buf = malloc(cap);
         if (!buf) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", string_utf8_length(s), string_utf8(s));
+        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", sb_string_utf8_length(s), sb_string_utf8(s));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         free(buf);
         return 0;
@@ -27104,13 +26518,13 @@ long long spacebound_long_parse_unsigned(void *sv) {
         }
         if (acc > (ULLONG_MAX - (unsigned)digit) / 10ull) {
             free(units);
-            size_t cap = (size_t)string_utf8_length(s) + 96;
+            size_t cap = (size_t)sb_string_utf8_length(s) + 96;
             char *buf = malloc(cap);
             if (!buf) {
                 fprintf(stderr, "spacebound: out of memory\n");
                 exit(1);
             }
-            snprintf(buf, cap, "String value %.*s exceeds range of unsigned long.", string_utf8_length(s), string_utf8(s));
+            snprintf(buf, cap, "String value %.*s exceeds range of unsigned long.", sb_string_utf8_length(s), sb_string_utf8(s));
             spacebound_throw_builtin("java/lang/NumberFormatException", buf);
             free(buf);
             return 0;
@@ -27315,7 +26729,7 @@ void *spacebound_system_getenv(void *key) {
         return NULL;
     }
     string_t *s = key;
-    const char *value = getenv(string_utf8(s));
+    const char *value = getenv(sb_string_utf8(s));
     if (!value) {
         return NULL;
     }
@@ -28052,7 +27466,7 @@ void *spacebound_string_get_bytes_charset(void *sv, void *charset) {
         if (encode_with) {
             return encode_with(sv, charset);
         }
-        spacebound_throw_builtin("java/io/UnsupportedEncodingException", string_utf8(cs));
+        spacebound_throw_builtin("java/io/UnsupportedEncodingException", sb_string_utf8(cs));
         return NULL;
     }
     string_t *s = sv;
@@ -28335,7 +27749,7 @@ void *spacebound_string_from_latin1(void *bytes, int high, int from, int count) 
         uint32_t unit = ((uint32_t)(high & 0xff) << 8) | slots[i];
         n += encode_code_point(unit, buf + n);
     }
-    void *result = new_text(buf, n);
+    void *result = sb_new_text(buf, n);
     free(buf);
     return result;
 }
@@ -28425,7 +27839,7 @@ void *spacebound_string_decode_range_named(void *bytes, int from, int count, voi
         if (decode_with && bytes) {
             return decode_with(bytes, from, count, name);
         }
-        spacebound_throw_builtin("java/io/UnsupportedEncodingException", string_utf8((string_t *)name));
+        spacebound_throw_builtin("java/io/UnsupportedEncodingException", sb_string_utf8((string_t *)name));
         return NULL;
     }
     return decode_bytes(bytes, from, count, kind);
@@ -28668,7 +28082,7 @@ int spacebound_arrays_deep_hash(void *a) {
 
 static void deep_append_string(char **buf, int *len, int *cap, void *text) {
     string_t *s = text ? text : spacebound_string_null();
-    append_bytes(buf, len, cap, string_utf8(s), string_utf8_length(s));
+    append_bytes(buf, len, cap, sb_string_utf8(s), sb_string_utf8_length(s));
 }
 
 static void arrays_deep_tostring_rec(void *a, char **buf, int *len, int *cap, void **seen, int *seen_n, int seen_cap);
@@ -28690,7 +28104,7 @@ void *spacebound_arrays_deep_tostring(void *a) {
         free(buf);
         return NULL;
     }
-    void *out = new_text(buf ? buf : "", len);
+    void *out = sb_new_text(buf ? buf : "", len);
     free(buf);
     return out;
 }
@@ -30272,7 +29686,7 @@ void *spacebound_long_to_radix(long long v, int radix) {
     for (int i = 0; i < n; i++) {
         buf[i] = tmp[n - 1 - i];
     }
-    return new_text(buf, n);
+    return sb_new_text(buf, n);
 }
 
 long long spacebound_long_parse_unsigned_radix(void *sv, int radix) {
@@ -30295,9 +29709,9 @@ long long spacebound_long_parse_unsigned_radix(void *sv, int radix) {
     uint16_t *units = string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
-        size_t cap = (size_t)string_utf8_length(s) + 64;
+        size_t cap = (size_t)sb_string_utf8_length(s) + 64;
         char *buf = malloc(cap);
-        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", string_utf8_length(s), string_utf8(s));
+        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", sb_string_utf8_length(s), sb_string_utf8(s));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         free(buf);
         return 0;
@@ -30493,13 +29907,13 @@ static int decode_narrow(void *text, int least, int most) {
     int value = spacebound_integer_decode(text);
     if (!spacebound_pending && (value < least || value > most)) {
         string_t *s = text;
-        size_t size = (size_t)string_utf8_length(s) + 64;
+        size_t size = (size_t)sb_string_utf8_length(s) + 64;
         char *message = malloc(size);
         if (!message) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        snprintf(message, size, "Value %d out of range from input %s", value, string_utf8(s));
+        snprintf(message, size, "Value %d out of range from input %s", value, sb_string_utf8(s));
         spacebound_throw_builtin("java/lang/NumberFormatException", message);
         free(message);
     }
@@ -30512,7 +29926,7 @@ int spacebound_small_int_value(void *box) {
 
 void *spacebound_small_int_text(int value) {
     char text[12];
-    return new_text(text, snprintf(text, sizeof(text), "%d", value));
+    return sb_new_text(text, snprintf(text, sizeof(text), "%d", value));
 }
 
 // `toString` of a number object.
@@ -30551,7 +29965,7 @@ int spacebound_byte_parse(void *s) {
     if (v < -128 || v > 127) {
         string_t *text = s;
         char buf[96];
-        snprintf(buf, sizeof(buf), "Value out of range. Value:\"%.*s\" Radix:10", string_utf8_length(text), string_utf8(text));
+        snprintf(buf, sizeof(buf), "Value out of range. Value:\"%.*s\" Radix:10", sb_string_utf8_length(text), sb_string_utf8(text));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         return 0;
     }
@@ -30566,7 +29980,7 @@ int spacebound_short_parse(void *s) {
     if (v < -32768 || v > 32767) {
         string_t *text = s;
         char buf[96];
-        snprintf(buf, sizeof(buf), "Value out of range. Value:\"%.*s\" Radix:10", string_utf8_length(text), string_utf8(text));
+        snprintf(buf, sizeof(buf), "Value out of range. Value:\"%.*s\" Radix:10", sb_string_utf8_length(text), sb_string_utf8(text));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         return 0;
     }
@@ -30945,12 +30359,12 @@ void *spacebound_optional_tostring(void *opt) {
         return LITERAL("Optional.empty");
     }
     string_t *text = spacebound_default_tostring(o->value);
-    int n = 9 + string_utf8_length(text) + 1;
+    int n = 9 + sb_string_utf8_length(text) + 1;
     char *buf = malloc((size_t)n);
     memcpy(buf, "Optional[", 9);
-    memcpy(buf + 9, string_utf8(text), (size_t)string_utf8_length(text));
-    buf[9 + string_utf8_length(text)] = ']';
-    void *out = new_text(buf, n);
+    memcpy(buf + 9, sb_string_utf8(text), (size_t)sb_string_utf8_length(text));
+    buf[9 + sb_string_utf8_length(text)] = ']';
+    void *out = sb_new_text(buf, n);
     free(buf);
     return out;
 }
@@ -31006,9 +30420,9 @@ void *spacebound_objects_require_msg_sup(void *obj, void *supplier, int slot) {
     }
     if (msg) {
         string_t *s = msg;
-        char *buf = malloc((size_t)string_utf8_length(s) + 1);
-        memcpy(buf, string_utf8(s), (size_t)string_utf8_length(s));
-        buf[string_utf8_length(s)] = 0;
+        char *buf = malloc((size_t)sb_string_utf8_length(s) + 1);
+        memcpy(buf, sb_string_utf8(s), (size_t)sb_string_utf8_length(s));
+        buf[sb_string_utf8_length(s)] = 0;
         spacebound_throw_builtin("java/lang/NullPointerException", buf);
         free(buf);
     } else {
@@ -31733,7 +31147,7 @@ void *spacebound_double_to_hex(int64_t bits) {
         snprintf(text, sizeof(text), "%s0x%d.%sp%d", sign, exponent != 0, digits,
             exponent == 0 ? -1022 : exponent - 1023);
     }
-    return new_text(text, (int)strlen(text));
+    return sb_new_text(text, (int)strlen(text));
 }
 
 int spacebound_character_is_code_point(int c) {
@@ -32173,7 +31587,7 @@ static void *field_to_string(spacebound_field_obj_t *f) {
             }
             fprintf(out, "%s %s.%s", type, owner, f->name);
             fclose(out);
-            made = new_text(text, (int)length);
+            made = sb_new_text(text, (int)length);
         }
     }
     free(text);

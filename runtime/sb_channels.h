@@ -637,7 +637,7 @@ void spacebound_inherited_dup2(int from, int to) {
 
 int spacebound_inherited_open(void *path, int flags) {
     int how = flags == 0 ? O_RDONLY : flags == 1 ? O_WRONLY : O_RDWR;
-    int made = open(string_utf8((string_t *)path), how);
+    int made = open(sb_string_utf8((string_t *)path), how);
     if (made < 0) {
         throw_errno();
     }

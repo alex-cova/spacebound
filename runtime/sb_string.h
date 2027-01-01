@@ -14,18 +14,7 @@
 //
 // Compiled code reads `length_` and `coder_` and the units at fixed offsets
 // (Codegen.swift, StringLayout); keep them where they are.
-enum { STRING_LATIN1 = 0, STRING_UTF16 = 1 };
-enum { STRING_ASCII_NO = 0, STRING_ASCII_YES = 1, STRING_ASCII_UNKNOWN = 2 };
-
-typedef struct {
-    spacebound_class_t *cls;
-    int32_t length_; // UTF-16 units
-    uint8_t coder_; // STRING_LATIN1 or STRING_UTF16
-    uint8_t ascii_; // Latin-1 with every unit below 0x80 (STRING_ASCII_*)
-    uint16_t spare_;
-    _Atomic(int32_t) hash_; // Java's hash code, or 0 until first computed, as in the JVM
-    char value_[];
-} string_t;
+#include "internal/strings.h"
 
 _Static_assert(offsetof(string_t, length_) == 8, "compiled code reads the length here");
 _Static_assert(offsetof(string_t, coder_) == 12, "compiled code reads the coder here");
@@ -195,7 +184,7 @@ static uint16_t *string_copy_units(const string_t *s, int *count) {
 
 // Bytes of the generalized UTF-8 of units: a pair is one 4-byte sequence and
 // a lone surrogate a 3-byte one.
-static int string_utf8_length(const string_t *s) {
+int sb_string_utf8_length(const string_t *s) {
     int n = s->length_;
     if (s->coder_ == STRING_LATIN1) {
         if (s->ascii_ == STRING_ASCII_YES) {
@@ -253,7 +242,7 @@ static void free_text_indexes(void) {
 // heap, so the call can collect. The pointer is valid while the caller's
 // frame holds it (stacks are scanned conservatively, interior pointers
 // included); don't store it where the collector doesn't look.
-static const char *string_utf8(const string_t *s) {
+const char *sb_string_utf8(const string_t *s) {
     if (string_is_ascii(s)) {
         return s->value_;
     }
@@ -263,7 +252,7 @@ static const char *string_utf8(const string_t *s) {
             return v->text;
         }
     }
-    int len = string_utf8_length(s);
+    int len = sb_string_utf8_length(s);
     char *text = alloc_atomic((int64_t)len + 1);
     string_encode_utf8(s, text);
     text[len] = '\0';
@@ -273,8 +262,8 @@ static const char *string_utf8(const string_t *s) {
 }
 
 static const char *string_bytes(void *string, int *length) {
-    *length = string_utf8_length(string);
-    return string_utf8(string);
+    *length = sb_string_utf8_length(string);
+    return sb_string_utf8(string);
 }
 
 // Units and the widest unit of `n` bytes of generalized UTF-8, decoded as
