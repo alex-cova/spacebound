@@ -713,16 +713,19 @@ private func buildExecutable(
     toolchainSeconds: Double, fingerprintSeconds: Double
 ) throws -> BuildOutcome {
     try ClassSource.$release.withValue(request.jdkHome.map { featureRelease(javaHome: $0) } ?? 21) {
-        try compileExecutable(
+        // Apart, so that the classes and analyses of the program are free before
+        // the linker, which needs as much memory again, starts.
+        let link = try compileExecutable(
             request, toolchain: report, started: started, toolchainSeconds: toolchainSeconds,
             fingerprintSeconds: fingerprintSeconds)
+        return try link.run()
     }
 }
 
 private func compileExecutable(
     _ request: BuildRequest, toolchain report: ToolchainReport, started: Date,
     toolchainSeconds: Double, fingerprintSeconds: Double, springSeconds: Double = 0
-) throws -> BuildOutcome {
+) throws -> LinkStage {
     var springSeconds = springSeconds
     if request.springClasses {
         let generationStarted = Date()
@@ -1291,7 +1294,7 @@ private func compileExecutable(
         } catch {
             throw BuildError.io("cannot write pack probe report: \(error)")
         }
-        return BuildOutcome(stats: Data("{}".utf8), warnings: [])
+        return LinkStage(outcome: BuildOutcome(stats: Data("{}".utf8), warnings: []))
     }
 
     let makesPrintStreams = reachability.methods.contains(printStreamMethods[2])
@@ -1479,8 +1482,7 @@ private func compileExecutable(
         codegenSeconds: Double, clangSeconds: Double, linkSeconds: Double,
         linkSkipped: Bool = false, jdkClasses: [String] = [],
         modulesAttempted: Int? = nil, stoppedEarly: Bool? = nil
-    ) throws -> Data {
-        let reachabilityDelta = reachSnapshot?.finishedMetrics() ?? ReachabilityDeltaMetrics()
+    ) -> [String: Any] {
         var outputSize = 0
         if linked, request.swiftLibrary == nil,
             let attributes = try? FileManager.default.attributesOfItem(atPath: request.output),
@@ -1549,25 +1551,6 @@ private func compileExecutable(
             "reachability_summary_scan_calls": reachCache?.store?.scanCount ?? 0,
             "reachability_summary_drain_seconds": reachCache?.store?.drainSeconds ?? 0,
             "reachability_class_load_seconds": classLoads.seconds,
-            "reachability_delta_calls_reused": reachabilityDelta.callsReused,
-            "reachability_delta_methods_reused": reachabilityDelta.methodsReused,
-            "reachability_delta_methods_reanalyzed": reachabilityDelta.methodsReanalyzed,
-            "reachability_delta_edges_compared": reachabilityDelta.edgesCompared,
-            "reachability_delta_changed_classes": reachabilityDelta.changedClasses,
-            "reachability_delta_effects_changed": reachabilityDelta.effectsChanged,
-            "reachability_delta_added_actions": reachabilityDelta.addedActions,
-            "reachability_delta_summaries_decoded": reachabilityDelta.summariesDecoded,
-            "reachability_delta_newly_reachable_classes": reachabilityDelta.newlyReachableClasses,
-            "reachability_delta_newly_reachable": reachabilityDelta.newlyReachable,
-            "reachability_delta_newly_unreachable": reachabilityDelta.newlyUnreachable,
-            "reachability_delta_seconds": reachabilityDelta.seconds,
-            "reachability_delta_save_seconds": reachabilityDelta.saveSeconds,
-            "reachability_delta_bytes_read": reachabilityDelta.bytesRead,
-            "reachability_delta_bytes_written": reachabilityDelta.bytesWritten,
-            "reachability_delta_fallbacks": reachabilityDelta.fallbacks.values.reduce(0, +),
-            "reachability_delta_fallback_reasons": Dictionary(
-                uniqueKeysWithValues: reachabilityDelta.fallbacks.map { ($0.key.rawValue, $0.value) }),
-            "reachability_delta_fallback_detail": reachabilityDelta.detail,
             "reachability_format_seconds": reachCache?.store?.formatSeconds ?? 0,
             "reachability_pass_seconds": reachabilityPassSeconds,
             "module_index_read_seconds": moduleIndexMetrics.readSeconds,
@@ -1669,11 +1652,7 @@ private func compileExecutable(
                 "total": Date().timeIntervalSince(started),
             ],
         ]
-        do {
-            return try JSONSerialization.data(withJSONObject: stats, options: [.prettyPrinted, .sortedKeys])
-        } catch {
-            throw BuildError.io("cannot write stats JSON: \(error)")
-        }
+        return stats
     }
 
     try throwInputLoadFailures(resourceCatalog)
@@ -1684,9 +1663,9 @@ private func compileExecutable(
     if !diagnostics.isEmpty {
         if let path = request.statsJson {
             try? writeStatsFile(
-                makeStats(
+                statsData(makeStats(
                     linked: false, diagnosticCount: diagnostics.count, classCount: 0, clangInvocations: 0,
-                    codegenSeconds: 0, clangSeconds: 0, linkSeconds: 0),
+                    codegenSeconds: 0, clangSeconds: 0, linkSeconds: 0), reachability: reachSnapshot),
                 path: path)
         }
         if request.verbose { printPaths(to: diagnostics, foundIn: reachability.foundIn) }
@@ -1888,20 +1867,9 @@ private func compileExecutable(
     }
     var codegenContext = context
 
-    let tempDir = FileManager.default.temporaryDirectory
-        .appendingPathComponent("spacebound-build-\(UUID().uuidString)")
-    do {
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-    } catch {
-        throw BuildError.io("cannot create temp dir: \(error)")
-    }
-    defer {
-        if BuildTrace.keepsTemporaries {
-            writeStandardError("spacebound: trace kept \(tempDir.path)\n")
-        } else {
-            try? FileManager.default.removeItem(at: tempDir)
-        }
-    }
+    let scratch = try ScratchDirectory()
+    defer { withExtendedLifetime(scratch) {} }
+    let tempDir = scratch.url
     func failKeepingTemp(_ error: Error) throws -> Never {
         throw error
     }
@@ -2132,9 +2100,10 @@ private func compileExecutable(
         backend.abort()
         if let path = request.statsJson {
             try? writeStatsFile(
-                makeStats(
+                statsData(makeStats(
                     linked: false, diagnosticCount: codegenDiagnostics.count, classCount: byClass.count,
                     clangInvocations: 0, codegenSeconds: codegenSeconds, clangSeconds: 0, linkSeconds: 0),
+                    reachability: reachSnapshot),
                 path: path)
         }
         if request.verbose { printPaths(to: codegenDiagnostics, foundIn: reachability.foundIn) }
@@ -2292,7 +2261,7 @@ private func compileExecutable(
     let cacheMisses = clangJobs.count + modules.filter { !$0.cached }.count
     let supportJobs = runtime.units.count + 1
     let cacheHits = modules.count + supportJobs - cacheMisses
-    var clangInvocations = cacheMisses
+    let clangInvocations = cacheMisses
     // Per-layer cache accounting. A module whose object was found by the
     // module index counts as a module-index hit; one whose IR was regenerated
     // but whose identical object was already in the object store is an object hit.
@@ -2352,132 +2321,251 @@ private func compileExecutable(
     if cacheMisses > 0 || summaryBytes > 0 { objectCache?.prune() }
     let clangSeconds = backendSpanSeconds
 
-    // Link to a temp path, then rename over the output. Library archives
-    // link whole: static archives only pull referenced members, which would
-    // leave class registrations (module constructors) behind.
-    // A repeated build to the same `-o` with an unchanged stamp skips the
-    // link (Apple ld stamps LC_UUID, so the binary itself is not comparable).
-    // A different `-o` is a different stamp and still links.
-    BuildTrace.shared?.phase("link-stamp")
-    let linkStarted = Date()
-    if let library = request.swiftLibrary {
-        try SwiftPackageLayout(library, target: report.targetTriple).write(exports)
-    }
-    let outputPath = canonicalOutputPath(request.output)
-    let archiveDigests: [(String, String)] = universe.archives.map { path in
-        let bytes = (try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe)) ?? Data()
-        return (path, bytes.withUnsafeBytes { SHA256.hex($0) })
-    }
-    // Apple's linker stamps the oldest macOS of the machine on a program that
-    // names no target.
-    let linkFlags = request.swiftLibrary != nil ? ["library"] : unusedCodeFlags(targetTriple: report.targetTriple)
-        + (report.targetTriple.contains("apple") ? ["-lcompression", "--target=\(report.targetTriple)"] : [])
-    let stamp = renderLinkStamp(
-        target: report.targetTriple, abi: Toolchain.runtimeABIVersion,
-        version: Toolchain.version, clang: clang.path, optimization: request.optimization,
-        output: outputPath, linkerFlags: linkFlags,
-        modules: modules.map(\.digest),
-        runtime: runtime.units.map { "\($0.source) \($0.digest)" }.joined(separator: "\n"),
-        launcher: launcherSource + runtime.headerDigest + resourceDigest,
-        archives: archiveDigests, profile: request.profile)
-    let stampURL = request.cacheDir.map { dir in
-        URL(fileURLWithPath: dir, isDirectory: true)
-            .appendingPathComponent("links", isDirectory: true)
-            .appendingPathComponent(SHA256.hex(outputPath) + ".stamp")
-    }
-    var linkSkipped = false
-    if let stampURL,
-        let identity = fileIdentity(outputPath),
-        let existing = try? String(contentsOf: stampURL, encoding: .utf8),
-        existing == stamp + "file \(identity)\n"
-    {
-        linkSkipped = true
-        if request.verbose {
-            print("spacebound: link up to date, skipped")
-        }
-    } else {
-        BuildTrace.shared?.phase("link")
-        let outputURL = URL(fileURLWithPath: outputPath)
-        let outputParent = outputURL.deletingLastPathComponent()
-        let linkTempDir = outputParent.appendingPathComponent(
-            ".spacebound-link-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)")
-        do {
-            try FileManager.default.createDirectory(at: linkTempDir, withIntermediateDirectories: true)
-        } catch {
-            throw BuildError.io("cannot create link temp directory: \(error)")
-        }
-        defer { try? FileManager.default.removeItem(at: linkTempDir) }
-        // Keep the final basename so ld's LC_UUID/code-signature inputs do not
-        // depend on the temporary path.
-        let tmpOut = linkTempDir.appendingPathComponent(outputURL.lastPathComponent).path
-        let archiveArgs: [String]
-        if universe.archives.isEmpty {
-            archiveArgs = []
-        } else if report.targetTriple.contains("apple") {
-            archiveArgs = ["-Wl,-all_load"] + universe.archives
-        } else {
-            archiveArgs = ["-Wl,--whole-archive"] + universe.archives + ["-Wl,--no-whole-archive"]
-        }
-        do {
-            let objects = objectFiles + runtimeObjects.map(\.path) + [launcherO.path]
-            if let library = request.swiftLibrary {
-                try linkLibrary(
-                    objects, archives: universe.archives,
-                    exports: cFunctionNames(exports, module: "C" + library.name), clang: clang.path,
-                    target: report.targetTriple, directory: tempDir, output: tmpOut)
-            } else {
-                try runClang(
-                    clang.path, args: objects + archiveArgs + linkFlags + ["-o", tmpOut],
-                    commandSummary: "clang \(objects.count) objects ... -o \(request.output)")
-            }
-            clangInvocations += 1
-        } catch {
-            if let path = request.statsJson {
-                try? writeStatsFile(
-                    makeStats(
-                        linked: false, diagnosticCount: 0, classCount: byClass.count,
-                        clangInvocations: clangInvocations, codegenSeconds: codegenSeconds,
-                        clangSeconds: 0, linkSeconds: Date().timeIntervalSince(linkStarted)),
-                    path: path)
-            }
-            try failKeepingTemp(error)
-        }
-        // Publish atomically: rename replaces any previous executable only
-        // once the new link is complete. A failed build never truncates or
-        // removes the last successful output.
-        if rename(tmpOut, request.output) != 0 {
-            let reason = String(cString: strerror(errno))
-            try? FileManager.default.removeItem(atPath: tmpOut)
-            try failKeepingTemp(BuildError.io("cannot publish \(request.output): \(reason)"))
-        }
-        if let stampURL {
-            do {
-                try FileManager.default.createDirectory(
-                    at: stampURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                // With the identity of the file, because something else may
-                // write to the same path before the next build.
-                try (stamp + "file \(fileIdentity(outputPath) ?? "")\n").write(to: stampURL, atomically: true, encoding: .utf8)
-            } catch {
-                writeStandardError("spacebound: could not record link stamp: \(error)\n")
-            }
-        }
-    }
-    BuildTrace.shared?.phase("stats")
-    let linkSeconds = Date().timeIntervalSince(linkStarted)
     let jdkClasses = modules.map(\.className).filter { name in
         allClasses[name] != nil && (name.hasPrefix("java/") || name.hasPrefix("jdk/"))
     }.sorted()
-    if request.verbose {
-        print("spacebound: linked \(request.output) (\(reachability.methods.count) methods, \(byClass.count) classes)")
+    return LinkStage(PendingLink(
+        request: request, report: report, scratch: scratch, archives: universe.archives, exports: exports,
+        modules: modules.map(\.digest), objects: objectFiles + runtimeObjects.map(\.path) + [launcherO.path],
+        runtime: runtime.units.map { "\($0.source) \($0.digest)" }.joined(separator: "\n"),
+        launcher: launcherSource + runtime.headerDigest + resourceDigest,
+        methodCount: reachability.methods.count, classCount: byClass.count,
+        clangInvocations: clangInvocations, codegenSeconds: codegenSeconds, warnings: warnings,
+        reachSnapshot: reachSnapshot, started: started,
+        stats: makeStats(
+            linked: true, diagnosticCount: 0, classCount: byClass.count, clangInvocations: clangInvocations,
+            cacheHits: cacheHits, cacheMisses: cacheMisses,
+            codegenSeconds: codegenSeconds, clangSeconds: clangSeconds, linkSeconds: 0, jdkClasses: jdkClasses),
+        unlinkedStats: makeStats(
+            linked: false, diagnosticCount: 0, classCount: byClass.count, clangInvocations: clangInvocations,
+            codegenSeconds: codegenSeconds, clangSeconds: 0, linkSeconds: 0)))
+}
+
+/// The statistics as a file has them, with those of the reachability snapshot,
+/// once it is written.
+private func statsData(_ stats: [String: Any], reachability: ReachabilitySnapshot?) throws -> Data {
+    let reachabilityDelta = reachability?.finishedMetrics() ?? ReachabilityDeltaMetrics()
+    let delta: [String: Any] = [
+        "reachability_delta_calls_reused": reachabilityDelta.callsReused,
+        "reachability_delta_methods_reused": reachabilityDelta.methodsReused,
+        "reachability_delta_methods_reanalyzed": reachabilityDelta.methodsReanalyzed,
+        "reachability_delta_edges_compared": reachabilityDelta.edgesCompared,
+        "reachability_delta_changed_classes": reachabilityDelta.changedClasses,
+        "reachability_delta_effects_changed": reachabilityDelta.effectsChanged,
+        "reachability_delta_added_actions": reachabilityDelta.addedActions,
+        "reachability_delta_summaries_decoded": reachabilityDelta.summariesDecoded,
+        "reachability_delta_newly_reachable_classes": reachabilityDelta.newlyReachableClasses,
+        "reachability_delta_newly_reachable": reachabilityDelta.newlyReachable,
+        "reachability_delta_newly_unreachable": reachabilityDelta.newlyUnreachable,
+        "reachability_delta_seconds": reachabilityDelta.seconds,
+        "reachability_delta_save_seconds": reachabilityDelta.saveSeconds,
+        "reachability_delta_bytes_read": reachabilityDelta.bytesRead,
+        "reachability_delta_bytes_written": reachabilityDelta.bytesWritten,
+        "reachability_delta_fallbacks": reachabilityDelta.fallbacks.values.reduce(0, +),
+        "reachability_delta_fallback_reasons": Dictionary(
+            uniqueKeysWithValues: reachabilityDelta.fallbacks.map { ($0.key.rawValue, $0.value) }),
+        "reachability_delta_fallback_detail": reachabilityDelta.detail,
+    ]
+    do {
+        return try JSONSerialization.data(
+            withJSONObject: stats.merging(delta) { _, new in new }, options: [.prettyPrinted, .sortedKeys])
+    } catch {
+        throw BuildError.io("cannot write stats JSON: \(error)")
+    }
+}
+
+/// A directory of objects, removed with its last owner.
+private final class ScratchDirectory {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("spacebound-build-\(UUID().uuidString)")
+
+    init() throws {
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        } catch {
+            throw BuildError.io("cannot create temp dir: \(error)")
+        }
     }
 
-    let stats = try makeStats(
-        linked: true, diagnosticCount: 0, classCount: byClass.count, clangInvocations: clangInvocations,
-        cacheHits: cacheHits, cacheMisses: cacheMisses,
-        codegenSeconds: codegenSeconds, clangSeconds: clangSeconds, linkSeconds: linkSeconds,
-        linkSkipped: linkSkipped, jdkClasses: jdkClasses)
-    if let path = request.statsJson { try writeStatsFile(stats, path: path) }
-    return BuildOutcome(stats: stats, warnings: warnings)
+    deinit {
+        if BuildTrace.keepsTemporaries {
+            writeStandardError("spacebound: trace kept \(url.path)\n")
+        } else {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+}
+
+/// What a build still has to do once its objects are made.
+private struct LinkStage {
+    let run: () throws -> BuildOutcome
+
+    init(outcome: BuildOutcome) { run = { outcome } }
+    init(_ link: PendingLink) { run = link.run }
+}
+
+/// Everything the link needs, and nothing of the program's classes.
+private struct PendingLink {
+    let request: BuildRequest
+    let report: ToolchainReport
+    let scratch: ScratchDirectory
+    let archives: [String]
+    let exports: ExportedAPI
+    /// The digest of each module, then the objects to link.
+    let modules: [String]
+    let objects: [String]
+    let runtime: String
+    let launcher: String
+    let methodCount: Int
+    let classCount: Int
+    let clangInvocations: Int
+    let codegenSeconds: Double
+    let warnings: [String]
+    let reachSnapshot: ReachabilitySnapshot?
+    let started: Date
+    /// Of a build that links, and of one whose link fails.
+    let stats: [String: Any]
+    let unlinkedStats: [String: Any]
+
+    func run() throws -> BuildOutcome {
+        let clang = report.clang
+        var clangInvocations = clangInvocations
+        // Link to a temp path, then rename over the output. Library archives
+        // link whole: static archives only pull referenced members, which would
+        // leave class registrations (module constructors) behind.
+        // A repeated build to the same `-o` with an unchanged stamp skips the
+        // link (Apple ld stamps LC_UUID, so the binary itself is not comparable).
+        // A different `-o` is a different stamp and still links.
+        BuildTrace.shared?.phase("link-stamp")
+        let linkStarted = Date()
+        if let library = request.swiftLibrary {
+            try SwiftPackageLayout(library, target: report.targetTriple).write(exports)
+        }
+        let outputPath = canonicalOutputPath(request.output)
+        let archiveDigests: [(String, String)] = archives.map { path in
+            let bytes = (try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe)) ?? Data()
+            return (path, bytes.withUnsafeBytes { SHA256.hex($0) })
+        }
+        // Apple's linker stamps the oldest macOS of the machine on a program that
+        // names no target.
+        let linkFlags = request.swiftLibrary != nil ? ["library"] : unusedCodeFlags(targetTriple: report.targetTriple)
+            + (report.targetTriple.contains("apple") ? ["-lcompression", "--target=\(report.targetTriple)"] : [])
+        let stamp = renderLinkStamp(
+            target: report.targetTriple, abi: Toolchain.runtimeABIVersion,
+            version: Toolchain.version, clang: clang.path, optimization: request.optimization,
+            output: outputPath, linkerFlags: linkFlags,
+            modules: modules,
+            runtime: runtime,
+            launcher: launcher,
+            archives: archiveDigests, profile: request.profile)
+        let stampURL = request.cacheDir.map { dir in
+            URL(fileURLWithPath: dir, isDirectory: true)
+                .appendingPathComponent("links", isDirectory: true)
+                .appendingPathComponent(SHA256.hex(outputPath) + ".stamp")
+        }
+        var linkSkipped = false
+        if let stampURL,
+            let identity = fileIdentity(outputPath),
+            let existing = try? String(contentsOf: stampURL, encoding: .utf8),
+            existing == stamp + "file \(identity)\n"
+        {
+            linkSkipped = true
+            if request.verbose {
+                print("spacebound: link up to date, skipped")
+            }
+        } else {
+            BuildTrace.shared?.phase("link")
+            let outputURL = URL(fileURLWithPath: outputPath)
+            let outputParent = outputURL.deletingLastPathComponent()
+            let linkTempDir = outputParent.appendingPathComponent(
+                ".spacebound-link-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)")
+            do {
+                try FileManager.default.createDirectory(at: linkTempDir, withIntermediateDirectories: true)
+            } catch {
+                throw BuildError.io("cannot create link temp directory: \(error)")
+            }
+            defer { try? FileManager.default.removeItem(at: linkTempDir) }
+            // Keep the final basename so ld's LC_UUID/code-signature inputs do not
+            // depend on the temporary path.
+            let tmpOut = linkTempDir.appendingPathComponent(outputURL.lastPathComponent).path
+            let archiveArgs: [String]
+            if archives.isEmpty {
+                archiveArgs = []
+            } else if report.targetTriple.contains("apple") {
+                archiveArgs = ["-Wl,-all_load"] + archives
+            } else {
+                archiveArgs = ["-Wl,--whole-archive"] + archives + ["-Wl,--no-whole-archive"]
+            }
+            do {
+                if let library = request.swiftLibrary {
+                    try linkLibrary(
+                        objects, archives: archives,
+                        exports: cFunctionNames(exports, module: "C" + library.name), clang: clang.path,
+                        target: report.targetTriple, directory: scratch.url, output: tmpOut)
+                } else {
+                    try runClang(
+                        clang.path, args: objects + archiveArgs + linkFlags + ["-o", tmpOut],
+                        commandSummary: "clang \(objects.count) objects ... -o \(request.output)")
+                }
+                clangInvocations += 1
+            } catch {
+                if let path = request.statsJson {
+                    var failed = unlinkedStats
+                    var times = failed["seconds"] as? [String: Any] ?? [:]
+                    times["link"] = Date().timeIntervalSince(linkStarted)
+                    times["total"] = Date().timeIntervalSince(started)
+                    failed["seconds"] = times
+                    try? writeStatsFile(statsData(failed, reachability: reachSnapshot), path: path)
+                }
+                throw error
+            }
+            // Publish atomically: rename replaces any previous executable only
+            // once the new link is complete. A failed build never truncates or
+            // removes the last successful output.
+            if rename(tmpOut, request.output) != 0 {
+                let reason = String(cString: strerror(errno))
+                try? FileManager.default.removeItem(atPath: tmpOut)
+                throw BuildError.io("cannot publish \(request.output): \(reason)")
+            }
+            if let stampURL {
+                do {
+                    try FileManager.default.createDirectory(
+                        at: stampURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    // With the identity of the file, because something else may
+                    // write to the same path before the next build.
+                    try (stamp + "file \(fileIdentity(outputPath) ?? "")\n").write(to: stampURL, atomically: true, encoding: .utf8)
+                } catch {
+                    writeStandardError("spacebound: could not record link stamp: \(error)\n")
+                }
+            }
+        }
+        BuildTrace.shared?.phase("stats")
+        let linkSeconds = Date().timeIntervalSince(linkStarted)
+        if request.verbose {
+            print("spacebound: linked \(request.output) (\(methodCount) methods, \(classCount) classes)")
+        }
+
+        var linked = stats
+        linked["clang_invocations"] = clangInvocations
+        linked["link_skipped"] = linkSkipped
+        if request.swiftLibrary == nil,
+            let attributes = try? FileManager.default.attributesOfItem(atPath: request.output),
+            let size = attributes[.size] as? NSNumber
+        {
+            linked["output_bytes"] = size.intValue
+        }
+        var layers = linked["cache_layers"] as? [String: Any] ?? [:]
+        layers["link"] = ["skipped": linkSkipped]
+        linked["cache_layers"] = layers
+        linked["peak_rss_bytes"] = peakResidentSetBytes()
+        var times = linked["seconds"] as? [String: Any] ?? [:]
+        times["link"] = linkSeconds
+        times["total"] = Date().timeIntervalSince(started)
+        linked["seconds"] = times
+        let data = try statsData(linked, reachability: reachSnapshot)
+        if let path = request.statsJson { try writeStatsFile(data, path: path) }
+        return BuildOutcome(stats: data, warnings: warnings)
+    }
 }
 
 /// What every object of a build depends on.

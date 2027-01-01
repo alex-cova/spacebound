@@ -55,11 +55,16 @@ SCENARIOS = [
 LIBPROC = ctypes.CDLL(None)
 
 
-def resident(pid):
-    """Resident bytes of a process now, or 0 if it has ended."""
+def memory_of(pid):
+    """Resident bytes and physical footprint of a process now, or zeros if it has ended.
+
+    Pages that a process freed stay resident until the system wants them; the
+    footprint does not count them."""
     usage = (ctypes.c_uint64 * 64)()
     # RUSAGE_INFO_V4: a UUID of two words, then times, wakeups, pageins, wired and resident size.
-    return usage[8] if LIBPROC.proc_pid_rusage(pid, 4, ctypes.byref(usage)) == 0 else 0
+    if LIBPROC.proc_pid_rusage(pid, 4, ctypes.byref(usage)) != 0:
+        return 0, 0
+    return usage[8], usage[9]
 
 
 def descendants(pid):
@@ -72,12 +77,15 @@ def descendants(pid):
 def sample_memory(pid, done, peaks):
     """Keep the highest of the compiler, of what it started, and of both at once."""
     while not done.is_set():
-        own = resident(pid)
-        others = sum(resident(child) for child in descendants(pid))
-        for key, value in (("compiler_mb", own), ("children_mb", others), ("combined_mb", own + others)):
-            peaks[key] = max(peaks.get(key, 0), value / 1e6)
-        if others:
-            peaks["compiler_while_children_mb"] = max(peaks.get("compiler_while_children_mb", 0), own / 1e6)
+        own = memory_of(pid)
+        others = [memory_of(child) for child in descendants(pid)]
+        for place, suffix in ((0, "mb"), (1, "footprint_mb")):
+            mine, theirs = own[place], sum(other[place] for other in others)
+            for key, value in (("compiler", mine), ("children", theirs), ("combined", mine + theirs)):
+                peaks[f"{key}_{suffix}"] = max(peaks.get(f"{key}_{suffix}", 0), value / 1e6)
+            if theirs:
+                key = f"compiler_while_children_{suffix}"
+                peaks[key] = max(peaks.get(key, 0), mine / 1e6)
         time.sleep(0.005)
 
 

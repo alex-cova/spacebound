@@ -81,3 +81,31 @@ need approval:
 2. Store the resource image in chunks apart from the launcher object. This also
    needs the image itself not to change with one class.
 3. A link stamp and layout shapes that can be updated in place or by a delta.
+
+## Batch 5: memory held while the linker runs
+
+Two things kept the program's classes. The build was one function, so the
+classes, analyses and codegen contexts lived through the link. And every
+reachability session held itself through the rules it owns, so it and what it
+loaded were never freed.
+
+At the link of a body edit, the compiler's footprint was 1.2 GB before
+(4.4 million heap objects, 15,000 parsed classes) and 313 MB after.
+
+`link-memory-before.json` and `link-memory-after.json`, by `measure.py memory`
+(3 rounds), which now records the physical footprint too. Resident size also
+counts pages a process freed that the system has not taken back.
+
+| Peak footprint of compiler and linker together, MB | Before | After |
+|---|---|---|
+| Cold build | 4,737 | 4,403 |
+| Body edit | 2,697 | 1,721 |
+| Added call already made | 2,790 | 1,735 |
+| Newly reachable call | 2,991 | 1,848 |
+| Added method | 2,984 | 1,866 |
+| Removed method | 2,893 | 1,805 |
+
+The sessions alone, without the split, took the body edit only to 2,667 MB and
+the cold build to 4,250, which differs from 4,403 by how one cold peak does from
+the next. Wall times did not change. The compiler's own peak, which comes before
+the link, did not either, but for the cold build.

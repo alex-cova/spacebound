@@ -52,7 +52,8 @@ final class ReachabilitySnapshot: @unchecked Sendable {
     private let contextKey: String
     private let identities: [String: String]
     private let application: Set<String>
-    private let classBytes: (String) -> Data?
+    /// Nil once written, to let go of the class catalog.
+    private var classBytes: ((String) -> Data?)?
     private let earlier: ReachabilitySnapshotContents?
     private var calls: [ReachabilitySnapshotContents.Call] = []
     /// The results of `calls` that have no bytes yet, by their place in it.
@@ -213,7 +214,7 @@ final class ReachabilitySnapshot: @unchecked Sendable {
         }
         var changed: [String: (old: ClassFile, new: ClassFile)] = [:]
         for name in identities.keys.sorted() where identities[name] != earlier.identities[name] {
-            guard application.contains(name), let before = earlier.classes[name], let after = classBytes(name)
+            guard application.contains(name), let before = earlier.classes[name], let after = classBytes?(name)
             else { return .failure(Reason(.dependencyChanged, name)) }
             guard let old = try? withoutDeadBranches(ClassFile.parse(before, source: name)),
                 let new = try? withoutDeadBranches(ClassFile.parse(after, source: name))
@@ -242,8 +243,17 @@ final class ReachabilitySnapshot: @unchecked Sendable {
 
     /// Write what `reuse` and `record` kept, beside the rest of the build.
     /// `finishedMetrics` waits for it.
+    /// No search runs after this. What they needed holds every parsed class, so
+    /// it goes now, and the rest once it is written.
     func save() {
-        DispatchQueue.global(qos: .userInitiated).async(group: saving) { self.write() }
+        prepare = nil
+        comparison = nil
+        DispatchQueue.global(qos: .userInitiated).async(group: saving) {
+            self.write()
+            self.classBytes = nil
+            self.calls = []
+            self.unencoded = [:]
+        }
     }
 
     func finishedMetrics() -> ReachabilityDeltaMetrics {
@@ -269,7 +279,7 @@ final class ReachabilitySnapshot: @unchecked Sendable {
         for name in application where identities[name] != nil {
             if identities[name] == earlier?.identities[name], let data = earlier?.classes[name] {
                 contents.classes[name] = data
-            } else if let data = classBytes(name) {
+            } else if let data = classBytes?(name) {
                 contents.classes[name] = data
             }
         }

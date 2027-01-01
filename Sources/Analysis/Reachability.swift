@@ -753,9 +753,13 @@ public final class ReachabilitySession {
     }
 
     private func makeRules() {
+        // The session owns the rules: a method given as it is would hold the
+        // session strongly, and every class it loaded, for good.
         rules = FrameworkRules(
-            ensureLoaded: ensureLoaded, noteClass: noteClass, noteCall: noteCall,
-            noteMemberTypes: noteMemberTypes,
+            ensureLoaded: { [unowned self] in self.ensureLoaded($0) },
+            noteClass: { [unowned self] in self.noteClass($0) },
+            noteCall: { [unowned self] in self.noteCall($0) },
+            noteMemberTypes: { [unowned self] in self.noteMemberTypes(of: $0) },
             insertNamedClass: { [unowned self] in self.insertNamedClass($0) },
             insertNamedPlatformInterface: { [unowned self] in self.insertNamedPlatformInterface($0) },
             insertSetterClass: { [unowned self] in self.insertSetterClass($0) },
