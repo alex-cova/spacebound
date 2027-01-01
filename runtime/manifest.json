@@ -23,6 +23,7 @@
     { "source": "io/nio.c" },
     { "source": "net/sockets.c" },
     { "source": "io/channels.c" },
-    { "source": "system/keychain.c" }
+    { "source": "system/keychain.c" },
+    { "source": "lang/math.c" }
   ]
 }

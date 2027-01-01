@@ -45,6 +45,16 @@ void sb_set_private_ref(spacebound_class_t *cls, void *object, const char *name,
 void sb_set_private_long(spacebound_class_t *cls, void *object, const char *name, long long value);
 spacebound_class_t *sb_lookup_class(const char *name);
 
+double sb_bits_d(unsigned long long bits);
+
+int sb_double_compare_bits(unsigned long long ab, unsigned long long bb);
+
+unsigned long long sb_double_to_long_bits(unsigned long long bits);
+
+int sb_float_compare_bits(unsigned ab, unsigned bb);
+
+void sb_format_fp(char *buf, size_t buflen, double value, int is_float);
+
 #pragma GCC visibility pop
 
 #endif
