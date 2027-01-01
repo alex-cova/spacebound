@@ -20,6 +20,18 @@ public func responseFile(_ args: [String]) -> String {
 public func runClang(
     _ clang: String, args: [String], directory: URL? = nil, commandSummary: String? = nil
 ) throws {
+    if let trace = BuildTrace.shared {
+        try trace.span("process", clang, args) {
+            try runClangProcess(clang, args: args, directory: directory, commandSummary: commandSummary)
+        }
+    } else {
+        try runClangProcess(clang, args: args, directory: directory, commandSummary: commandSummary)
+    }
+}
+
+private func runClangProcess(
+    _ clang: String, args: [String], directory: URL?, commandSummary: String?
+) throws {
     try BuildCancellation.shared.check()
     let process = Process()
     process.executableURL = URL(fileURLWithPath: clang)

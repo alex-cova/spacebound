@@ -191,6 +191,17 @@ public func captureOutput(
     _ path: String, _ args: [String], environment: [String: String]? = nil,
     timeout: TimeInterval? = nil
 ) throws -> String {
+    guard let trace = BuildTrace.shared else {
+        return try capturedOutput(path, args, environment: environment, timeout: timeout)
+    }
+    return try trace.span("process", path, args) {
+        try capturedOutput(path, args, environment: environment, timeout: timeout)
+    }
+}
+
+private func capturedOutput(
+    _ path: String, _ args: [String], environment: [String: String]?, timeout: TimeInterval?
+) throws -> String {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: path)
     process.arguments = args

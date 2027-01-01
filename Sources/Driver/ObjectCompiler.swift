@@ -105,8 +105,16 @@ struct ObjectCompiler: Sendable {
     /// a temporary directory. The linker can read the cache file directly
     /// after its stored digest has been verified.
     func cachedObjectURL(digest: String) -> URL? {
-        guard let cache, let url = cache.verifiedObject(key: digest) else { return nil }
-        cache.touch(url)
+        guard let cache else { return nil }
+        guard let trace = BuildTrace.shared else {
+            guard let url = cache.verifiedObject(key: digest) else { return nil }
+            cache.touch(url)
+            return url
+        }
+        guard let url = trace.time("object_verify", { cache.verifiedObject(key: digest) }) else { return nil }
+        trace.time("object_touch") { cache.touch(url) }
+        var info = stat()
+        if stat(url.path, &info) == 0 { trace.add("object_verify.bytes", Double(info.st_size)) }
         return url
     }
 

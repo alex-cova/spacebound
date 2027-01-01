@@ -371,6 +371,8 @@ public func runBuild(_ request: BuildRequest) throws {
                 }
             }
         }
+        BuildTrace.shared?.phase("toolchain")
+        defer { BuildTrace.shared?.finish() }
         var toolchain = try probeBuildToolchain(explicitClangPath: request.clang, cacheDir: request.cacheDir)
         if let target = request.targetTriple { toolchain.targetTriple = target }
         if let library = request.swiftLibrary {
@@ -397,6 +399,7 @@ public func runBuild(_ request: BuildRequest) throws {
             return
         }
         try BuildCancellation.shared.check()
+        BuildTrace.shared?.phase("fingerprint")
         let fingerprintStarted = Date()
         let digests = DigestCache(
             cacheDir: request.cacheDir,
@@ -437,6 +440,7 @@ public func runBuild(_ request: BuildRequest) throws {
             request, toolchain: toolchain, started: started,
             toolchainSeconds: toolchainSeconds, fingerprintSeconds: fingerprintSeconds)
         // An input that changed during the build may or may not be in it.
+        BuildTrace.shared?.phase("record")
         let recheckStarted = Date()
         let output = outputIdentity(request, toolchain: toolchain)
         let after = fingerprint(of: request, toolchain: toolchain, digests: digests)
@@ -735,6 +739,7 @@ private func compileExecutable(
         }
         springSeconds += Date().timeIntervalSince(generationStarted)
     }
+    BuildTrace.shared?.phase("load")
     let loadStarted = Date()
     let jobs = max(1, request.jobs ?? ProcessInfo.processInfo.activeProcessorCount)
     let jobsEffective = jobs
@@ -873,6 +878,7 @@ private func compileExecutable(
         cacheDir: request.cacheDir, request: request, toolchain: report,
         workingClasses: workingClasses, lazyCatalog: universe.lazyCatalog,
         jdkRelease: jdkRelease, hasHostResolverProvider: hasHostResolverProvider)
+    BuildTrace.shared?.phase("reachability")
     let reachStarted = Date()
     let skipReflectBody = { (ref: MethodRef, _: MethodInfo) -> Bool in
         // A program that supplies an InetAddressResolverProvider runs the
@@ -1353,6 +1359,7 @@ private func compileExecutable(
     var analyses: [MethodRef: MethodAnalysis] = [:]
     var diagnostics: [UnsupportedDiagnostic] = []
     var unsupported = Set<MethodRef>()
+    BuildTrace.shared?.phase("analyze")
     let analyzeStarted = Date()
     let sortedMethods = reachability.methods.sorted(by: methodRefLess)
     let attempts = try parallelMap(items: sortedMethods, width: jobs) {
@@ -1698,6 +1705,7 @@ private func compileExecutable(
     // Codegen: one LLVM module per class with reachable methods. Sorted
     // refs keep module bytes deterministic across runs (cache keys depend
     // on it).
+    BuildTrace.shared?.phase("group-by-class")
     let codegenStarted = Date()
     var byClass: [String: [(method: MethodInfo, analysis: MethodAnalysis)]] = [:]
     var methodsByClass: [String: [MethodRef]] = [:]
@@ -1809,6 +1817,7 @@ private func compileExecutable(
             warnings.append(warning)
         }
     }
+    BuildTrace.shared?.phase("layout")
     let layoutStarted = Date()
     var layoutParts: [String] = [
         Toolchain.version, String(Toolchain.runtimeABIVersion), report.targetTriple,
@@ -1914,7 +1923,13 @@ private func compileExecutable(
     } catch {
         throw BuildError.io("cannot create temp dir: \(error)")
     }
-    defer { try? FileManager.default.removeItem(at: tempDir) }
+    defer {
+        if BuildTrace.keepsTemporaries {
+            writeStandardError("spacebound: trace kept \(tempDir.path)\n")
+        } else {
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+    }
     func failKeepingTemp(_ error: Error) throws -> Never {
         throw error
     }
@@ -1964,6 +1979,7 @@ private func compileExecutable(
             context: codegenContext)
     }
     let inliningContext = codegenContext
+    BuildTrace.shared?.phase("module-index")
     let moduleIndexStarted = Date()
     let libraryDigests = request.libs.map { contentDigest(of: $0, digests: request.digests) ?? "" }
     let moduleIndex: ModuleObjectIndex? = (request.inventory == .full && request.generatedInput == nil)
@@ -2103,6 +2119,7 @@ private func compileExecutable(
         return result
     }
     var modules: [GeneratedModule] = []
+    BuildTrace.shared?.phase("module-generation")
     let moduleGenerationStarted = Date()
     do {
         if request.inventory == .failFast {
@@ -2121,6 +2138,7 @@ private func compileExecutable(
         try failKeepingTemp(error)
     }
     let moduleGenerationEnded = Date()
+    BuildTrace.shared?.phase("after-generation")
     moduleGenerationSeconds = moduleGenerationEnded.timeIntervalSince(moduleGenerationStarted)
     codegenModulesAttempted = modules.count
     metadataModules = modules.filter { $0.methodCount == 0 }.count
@@ -2153,6 +2171,7 @@ private func compileExecutable(
     }
 
     // Runtime + launcher go through the same cache.
+    BuildTrace.shared?.phase("runtime-and-resources")
     let resourcesStarted = Date()
     let runtimeURL = URL(fileURLWithPath: request.runtimeDir)
     let runtime = try RuntimeSources.load(directory: runtimeURL, targetTriple: report.targetTriple)
@@ -2186,6 +2205,7 @@ private func compileExecutable(
             moduleNames.map { "sb_registration_\(mangleComponent($0))" }
             + universe.libNames.map { "sb_registration_\(mangleComponent($0))" }
         )).sorted())
+    BuildTrace.shared?.phase("resource-hash-and-support-digests")
     var resourceHash = SHA256.Digest()
     resources.data.withUnsafeBytes { resourceHash.update($0) }
     let resourceDigest = resourceHash.finalize()
@@ -2245,6 +2265,7 @@ private func compileExecutable(
         }
         supportObjectMisses = clangJobs.count
         objectsCompiled = modules.filter { !$0.cached }.count + clangJobs.count
+        BuildTrace.shared?.phase("backend-wait")
         backend.finishProducing()
         backendStats = try backend.wait()
         for (index, unit) in runtime.units.enumerated() {
@@ -2271,6 +2292,7 @@ private func compileExecutable(
             let overlapEnd = min(irEnd, moduleGenerationEnded)
             pipelineOverlapSeconds = max(0, overlapEnd.timeIntervalSince(overlapStart))
         }
+        BuildTrace.shared?.phase("module-index-store")
         if irCacheHits < modules.count {
             var updates: [String: (digest: String, facts: Set<Fact>)] = [:]
             for module in modules where !module.skippedIR {
@@ -2293,6 +2315,7 @@ private func compileExecutable(
             }
         }
     }
+    BuildTrace.shared?.phase("cache-accounting-and-prune")
     let objectFiles = modules.map(\.oURL.path)
     let cacheMisses = clangJobs.count + modules.filter { !$0.cached }.count
     let supportJobs = runtime.units.count + 1
@@ -2361,6 +2384,7 @@ private func compileExecutable(
     // A repeated build to the same `-o` with an unchanged stamp skips the
     // link (Apple ld stamps LC_UUID, so the binary itself is not comparable).
     // A different `-o` is a different stamp and still links.
+    BuildTrace.shared?.phase("link-stamp")
     let linkStarted = Date()
     if let library = request.swiftLibrary {
         try SwiftPackageLayout(library, target: report.targetTriple).write(exports)
@@ -2400,6 +2424,7 @@ private func compileExecutable(
             print("spacebound: link up to date, skipped")
         }
     } else {
+        BuildTrace.shared?.phase("link")
         let outputURL = URL(fileURLWithPath: outputPath)
         let outputParent = outputURL.deletingLastPathComponent()
         let linkTempDir = outputParent.appendingPathComponent(
@@ -2465,6 +2490,7 @@ private func compileExecutable(
             }
         }
     }
+    BuildTrace.shared?.phase("stats")
     let linkSeconds = Date().timeIntervalSince(linkStarted)
     let jdkClasses = modules.map(\.className).filter { name in
         allClasses[name] != nil && (name.hasPrefix("java/") || name.hasPrefix("jdk/"))

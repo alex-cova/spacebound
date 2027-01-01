@@ -240,9 +240,16 @@ final class BackendExecutor: @unchecked Sendable {
                 recordStartLocked(started, ir: false)
                 condition.unlock()
                 do {
-                    try compiler.build(
-                        language: job.language, digest: job.digest,
-                        args: job.args, output: job.output)
+                    let build = { [compiler] in
+                        try compiler.build(
+                            language: job.language, digest: job.digest,
+                            args: job.args, output: job.output)
+                    }
+                    if let trace = BuildTrace.shared {
+                        try trace.span("clang-job", job.output.lastPathComponent) { try build() }
+                    } else {
+                        try build()
+                    }
                 } catch {
                     recordFailure(sequence: job.sequence, error)
                 }
@@ -263,7 +270,13 @@ final class BackendExecutor: @unchecked Sendable {
                 func compile() {
                     do {
                         try BuildCancellation.shared.check()
-                        result = try compiler.compileIR(queued.job, llvm: &llvm)
+                        if let trace = BuildTrace.shared {
+                            result = try trace.span("ir-job", queued.job.name, [String(queued.job.ir.count)]) {
+                                try compiler.compileIR(queued.job, llvm: &llvm)
+                            }
+                        } else {
+                            result = try compiler.compileIR(queued.job, llvm: &llvm)
+                        }
                     } catch {
                         recordFailure(sequence: queued.sequence, error)
                     }
