@@ -56,6 +56,10 @@ app.mkdir()
 (app / "spring.properties").write_text("spring.aot.enabled=true\n")
 base = variant("base", SOURCE)
 body = variant("body", replaced('"at most "', '"no more than "'))
+# More code that does what it did: the call sites after it move.
+shifted = variant("shifted", replaced("items.size() > shop.limit()", "items.size() * 3 + 1 > shop.limit() * 3 + 1"))
+# One more call, which changes what the method does to reachability.
+called = variant("called", replaced("items.size() > shop.limit()", "customer.isBlank() || items.size() > shop.limit()"))
 added = variant("added", replaced("    Collection<Order> all() {", "    int count() {\n        return orders.size();\n    }\n\n    Collection<Order> all() {"))
 
 
@@ -98,6 +102,8 @@ for round_ in range(runs):
     measured = {
         "cold": build(base, cache, where / "program"),
         "body edit": build(body, cache, where / "program"),
+        "moved code": build(shifted, cache, where / "program"),
+        "added call": build(called, cache, where / "program"),
         "added method": build(added, cache, where / "program"),
         "another project after it": build(body, cache, where / "other/program"),
     }

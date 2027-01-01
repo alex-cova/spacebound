@@ -1014,7 +1014,8 @@ func computeProgramReachability(
     findClasses: @escaping (_ prefix: String) -> [String] = { _ in [] },
     summaryStore: ReachabilitySummaryStore? = nil,
     verifyIncremental: Bool = false,
-    continuation: ReachabilityContinuation? = nil
+    continuation: ReachabilityContinuation? = nil,
+    snapshot: ReachabilitySnapshot? = nil
 ) -> ReachabilityResult {
     guard verifyIncremental, let summaryStore, classes.count > 0 else {
         return computeProgramReachabilityCore(
@@ -1025,7 +1026,8 @@ func computeProgramReachability(
             namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
             hints: hints, requirements: requirements, inferReflection: inferReflection,
             inferenceClasses: inferenceClasses, findServiceProviders: findServiceProviders,
-            findClasses: findClasses, summaryStore: summaryStore, continuation: continuation)
+            findClasses: findClasses, summaryStore: summaryStore, continuation: continuation,
+            snapshot: snapshot)
     }
     let original = classes
     let result = computeProgramReachabilityCore(
@@ -1036,7 +1038,8 @@ func computeProgramReachability(
         namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
         hints: hints, requirements: requirements, inferReflection: inferReflection,
         inferenceClasses: inferenceClasses, findServiceProviders: findServiceProviders,
-        findClasses: findClasses, summaryStore: summaryStore, continuation: continuation)
+        findClasses: findClasses, summaryStore: summaryStore, continuation: continuation,
+            snapshot: snapshot)
     var freshClasses = original
     let fresh = computeProgramReachabilityCore(
         entries: entries, classes: &freshClasses, includeObjectToString: includeObjectToString,
@@ -1118,6 +1121,8 @@ private func reachabilityDifference(
     check("makesProxies", fresh.makesProxies, incremental.makesProxies)
     check("proxiedPlatformInterfaces", fresh.proxiedPlatformInterfaces, incremental.proxiedPlatformInterfaces)
     check("readsGenerics", fresh.readsGenerics, incremental.readsGenerics)
+    checkSet("platformTargets", Set(fresh.platformTargets.map { "\($0.className).\($0.name)\($0.descriptor)" }),
+        Set(incremental.platformTargets.map { "\($0.className).\($0.name)\($0.descriptor)" }))
     check("reflectedExternalMethods", fresh.reflectedExternalMethods, incremental.reflectedExternalMethods)
     check("reflection", fresh.reflection, incremental.reflection)
     check("unresolvedReflection", fresh.unresolvedReflection, incremental.unresolvedReflection)
@@ -1142,7 +1147,78 @@ private func computeProgramReachabilityCore(
     findServiceProviders: @escaping () -> [String: [String]] = { [:] },
     findClasses: @escaping (_ prefix: String) -> [String] = { _ in [] },
     summaryStore: ReachabilitySummaryStore? = nil,
-    continuation: ReachabilityContinuation? = nil
+    continuation: ReachabilityContinuation? = nil,
+    snapshot: ReachabilitySnapshot? = nil
+) -> ReachabilityResult {
+    // Only a search that a later pass of the build can continue keeps its
+    // result. One that infers reflection, or that looks for a call of
+    // `toString`, reads code that no comparison of two classes covers.
+    let snapshot = summaryStore != nil && continuation != nil && !inferReflection && includeObjectToString
+        ? snapshot : nil
+    let search = { (classes: inout [String: ClassFile]) -> ReachabilityResult in
+        computeProgramReachabilitySearch(
+            entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
+            skipBody: skipBody, loadClass: loadClass, loadShell: loadShell,
+            externalOwnerSites: externalOwnerSites, openTexts: openTexts,
+            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
+            sameArchive: sameArchive, expressions: expressions, hints: hints, requirements: requirements,
+            inferReflection: inferReflection, inferenceClasses: inferenceClasses,
+            findServiceProviders: findServiceProviders, findClasses: findClasses,
+            summaryStore: summaryStore, continuation: continuation)
+    }
+    guard let snapshot else { return search(&classes) }
+    let providers = findServiceProviders()
+    var given = [
+        String(includeObjectToString), String(externalOwnerSites), String(openTexts.rawValue),
+        String(keepsNamedConstructors), String(describing: namedTextClasses?.sorted()),
+        String(sameArchive != nil), String(describing: inferenceClasses?.sorted()),
+    ]
+    given += ["entries"] + entries.map { "\($0.className) \($0.name) \($0.descriptor)" }
+    given += ["expressions"] + expressions.methods.sorted() + ["fields"] + expressions.fields.sorted()
+        + ["types"] + expressions.types.sorted()
+    given += ["hints"] + hints.map { String(describing: $0) }
+    given += ["requirements"] + requirements.map { "\($0.key) \($0.value.map { "\($0)" }.sorted())" }.sorted()
+    given += ["providers"] + providers.keys.sorted().flatMap { [$0] + providers[$0]! }
+    // The classes that the build made have no identity among the inputs.
+    given += ["classes"] + classes.keys.sorted().map { name in
+        CallClass.contains(name) ? "\(name) \(classes[name]?.sourceDigest ?? "-")" : name
+    }
+    let key = cacheKey(parts: given)
+    let reused = snapshot.reuse(key: key, classes: &classes, loadClass: loadClass, loadShell: loadShell) { all, dead in
+        ReachabilitySession(
+            entries: entries, classes: all, includeObjectToString: includeObjectToString,
+            skipBody: skipBody, deadInvokes: dead, loadClass: loadClass, loadShell: loadShell,
+            externalOwnerSites: externalOwnerSites,
+            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
+            sameArchive: sameArchive, expressions: expressions, hints: hints, requirements: requirements,
+            inferReflection: inferReflection, inferenceClasses: inferenceClasses,
+            stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
+            findServiceProviders: findServiceProviders, findClasses: findClasses)
+    }
+    if let reused {
+        // A later search starts over: there is no session of this one.
+        continuation?.session = nil
+        return reused
+    }
+    let before = Set(classes.keys)
+    let result = search(&classes)
+    snapshot.record(
+        key: key, result: result, added: classes.keys.filter { !before.contains($0) },
+        searched: continuation?.session?.searchedArgumentKeys ?? [])
+    return result
+}
+
+private func computeProgramReachabilitySearch(
+    entries: [MethodRef], classes: inout [String: ClassFile], includeObjectToString: Bool,
+    skipBody: ((MethodRef, MethodInfo) -> Bool)?,
+    loadClass: ClassLoadHook?, loadShell: ClassLoadHook?,
+    externalOwnerSites: Bool, openTexts: OpenTexts, keepsNamedConstructors: Bool,
+    namedTextClasses: Set<String>?, sameArchive: ((String, String) -> Bool)?,
+    expressions: ExpressionNames, hints: [ReachabilityHint], requirements: ReflectionRequirements,
+    inferReflection: Bool, inferenceClasses: Set<String>?,
+    findServiceProviders: @escaping () -> [String: [String]],
+    findClasses: @escaping (_ prefix: String) -> [String],
+    summaryStore: ReachabilitySummaryStore?, continuation: ReachabilityContinuation?
 ) -> ReachabilityResult {
     // The formatter loads on demand. Its body tells which calls can go, before
     // the first pass loads what they need.

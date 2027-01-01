@@ -718,9 +718,7 @@ public final class ReachabilitySession {
         }
     }
 
-    func start() {
-        let started = Date()
-        defer { summaryStore?.startSeconds += Date().timeIntervalSince(started) }
+    private func makeRules() {
         rules = FrameworkRules(
             ensureLoaded: ensureLoaded, noteClass: noteClass, noteCall: noteCall,
             noteMemberTypes: noteMemberTypes,
@@ -732,6 +730,12 @@ public final class ReachabilitySession {
             orderedInterfaces: { [unowned self] in self.orderedInterfaces(of: $0) },
             superclassChain: { [unowned self] in self.superChain(of: $0) },
             keepsNamedConstructors: keepsNamedConstructors, sameArchive: sameArchive)
+    }
+
+    func start() {
+        let started = Date()
+        defer { summaryStore?.startSeconds += Date().timeIntervalSince(started) }
+        makeRules()
         if includeObjectToString { installObjectSites() }
         for entry in entries {
             noteInitialized(entry.className)
@@ -2125,16 +2129,7 @@ public final class ReachabilitySession {
     /// names of its own methods.
     func noteTexts(of name: String) {
         guard let pool = hierarchy.classes[name]?.pool else { return }
-        var types: [String] = []
-        var names = Set<String>()
-        for index in 1 ..< pool.count {
-            guard case .utf8(let text)? = try? pool.entry(at: index, source: name) else { continue }
-            if text.hasPrefix("java."), isQualifiedName(text) {
-                types.append(text.replacingOccurrences(of: ".", with: "/"))
-            } else if text.utf8.allSatisfy({ $0 >= 0x80 || $0 == 0x5F || $0 >= 0x30 && $0 < 0x3A || $0 | 0x20 >= 0x61 && $0 | 0x20 <= 0x7A }) {
-                names.insert(text)
-            }
-        }
+        let (types, names) = textsOfNames(in: pool, of: name)
         let makesObjects = names.contains { $0.hasSuffix("newInstance") || $0.hasSuffix("Constructor") }
         for type in types {
             ensureLoaded(type)
@@ -2505,6 +2500,33 @@ public final class ReachabilitySession {
         scanLive(ref: ref, classFile: classFile, method: method, code: code)
     }
 
+    /// The actions of each of `refs` as a scan records them, in a session that
+    /// has not run. Nil for a method without code.
+    func recordedActions(of refs: [MethodRef], usesThreadPool pool: Bool) -> [[ScanAction]?] {
+        precondition(!started)
+        makeRules()
+        usesThreadPool = pool
+        return refs.map { ref in
+            guard let classFile = hierarchy.classes[ref.className],
+                let method = classFile.methods.first(where: {
+                    $0.name == ref.name && $0.descriptor == ref.descriptor
+                }), let code = method.code
+            else { return nil }
+            scanned = ref
+            usesThreadPool = pool
+            rules.forgetMemos()
+            summaryRecording = []
+            summaryDepth = 0
+            scanLive(ref: ref, classFile: classFile, method: method, code: code)
+            defer { summaryRecording = nil }
+            return summaryRecording
+        }
+    }
+
+    /// The names and types of the methods whose callers give the name of a
+    /// method that they look for.
+    public var searchedArgumentKeys: Set<String> { Set(nameArguments.keys) }
+
     /// Scan one caller again with its current hierarchy. Used when a class it
     /// named while missing has since been loaded.
     private func scanForced(_ ref: MethodRef) {
@@ -2527,6 +2549,8 @@ public final class ReachabilitySession {
         scanLive(ref: ref, classFile: classFile, method: method, code: code)
     }
 
+    // A read of a class that is not part of a scan's actions has to be added to
+    // `ReachabilityEffects`, or a build takes an earlier result that is wrong.
     private func scanLive(
         ref: MethodRef, classFile: ClassFile, method: MethodInfo, code: CodeAttribute
     ) {
@@ -3546,4 +3570,20 @@ struct TextCall {
     let owner: String
     let caller: MethodRef
     let offset: Int
+}
+
+/// The texts of a class that `noteTexts` goes by: the names of types of the
+/// JDK, and what can be the name of a method.
+func textsOfNames(in pool: ConstantPool, of name: String) -> (types: [String], names: Set<String>) {
+    var types: [String] = []
+    var names = Set<String>()
+    for index in 1 ..< pool.count {
+        guard case .utf8(let text)? = try? pool.entry(at: index, source: name) else { continue }
+        if text.hasPrefix("java."), isQualifiedName(text) {
+            types.append(text.replacingOccurrences(of: ".", with: "/"))
+        } else if text.utf8.allSatisfy({ $0 >= 0x80 || $0 == 0x5F || $0 >= 0x30 && $0 < 0x3A || $0 | 0x20 >= 0x61 && $0 | 0x20 <= 0x7A }) {
+            names.insert(text)
+        }
+    }
+    return (types, names)
 }

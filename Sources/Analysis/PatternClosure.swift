@@ -15,7 +15,7 @@ private let compileWithFlags = MethodRef(className: pattern, name: "compile", de
 /// The methods that split a text without a `Pattern` if they can, by their name.
 private let splitting: Set<String> = ["split", "splitWithDelimiters"]
 
-private let patternCalls = TextCalls(
+let patternCalls = TextCalls(
     specs: [
         FormatSpec(owner: pattern, name: "compile", descriptor: "(\(text))L\(pattern);", operandIndex: 0),
         FormatSpec(owner: pattern, name: "compile", descriptor: "(\(text)I)L\(pattern);", operandIndex: 0),
@@ -228,7 +228,7 @@ private func isOfJDK(_ className: String) -> Bool {
 }
 
 /// Whether a class calls methods that it finds by their name.
-private func findsMethods(_ classFile: ClassFile) -> Bool {
+func findsMethods(_ classFile: ClassFile) -> Bool {
     let source = classFile.thisClass
     return classFile.pool.allEntries(source: source).contains { _, entry in
         guard case .methodref(let owner, let nameAndType) = entry,

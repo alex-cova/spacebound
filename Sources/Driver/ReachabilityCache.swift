@@ -4,6 +4,15 @@ import ClassFile
 import Foundation
 import BuildSupport
 
+/// An archive is named by which input it is and where in that, so that other
+/// paths give the same answer.
+private func archiveName(of location: ClassLocation, inputs: [String]) -> String {
+    let path = location.displayName.prefix(upTo: location.displayName.lastIndex(of: "!")
+        ?? location.displayName.startIndex)
+    let input = inputs.firstIndex { path == $0 || path.hasPrefix($0 + "!") }
+    return input.map { "\($0)" + path.dropFirst(inputs[$0].count) } ?? String(path)
+}
+
 private struct ManifestEntry {
     var fingerprint: String
     var token: String
@@ -50,6 +59,11 @@ private struct ShapeManifest {
 /// edit keeps every token and therefore reuses the same summary file.
 final class ReachabilityCache {
     let store: ReachabilitySummaryStore?
+    /// Of everything but the classes of the inputs that decides a search.
+    let contextKey: String
+    /// What each class of the inputs is, by name: its bytes and which archive
+    /// it is in. Nil if a class has neither.
+    let identities: [String: String]?
     private var manifest: ShapeManifest?
     private let manifestURL: URL?
     private let catalog: LazyClassCatalog?
@@ -171,6 +185,7 @@ final class ReachabilityCache {
             self.manifestInputNames = []
         }
         let contextKey = cacheKey(parts: contextParts)
+        self.contextKey = contextKey
         let summaryURL = root.appendingPathComponent("summaries", isDirectory: true)
             .appendingPathComponent(contextKey + ".bin")
         let store = ReachabilitySummaryStore(fileURL: summaryURL)
@@ -188,15 +203,16 @@ final class ReachabilityCache {
             // Calls within one archive are followed further than others.
             // An archive is named by which input it is and where in that, so
             // that other paths give the same answer.
-            let archive = locations[binary].map { location in
-                let path = location.displayName.prefix(upTo: location.displayName.lastIndex(of: "!")
-                    ?? location.displayName.startIndex)
-                let input = inputs.firstIndex { path == $0 || path.hasPrefix($0 + "!") }
-                return input.map { "\($0)" + path.dropFirst(inputs[$0].count) } ?? String(path)
-            } ?? ""
+            let archive = locations[binary].map { archiveName(of: $0, inputs: inputs) } ?? ""
             return token + " " + archive
         }
         self.store = store
+        var identities = locations.mapValues { "\($0.fingerprint) \(archiveName(of: $0, inputs: inputs))" }
+        var complete = true
+        for (name, file) in workingClasses where identities[name] == nil && !isPlatformClassName(name) {
+            if let digest = file.sourceDigest { identities[name] = digest } else { complete = false }
+        }
+        self.identities = complete ? identities : nil
     }
 
     /// Persist newly scanned summaries and remember the shapes of classes

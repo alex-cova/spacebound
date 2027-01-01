@@ -953,6 +953,20 @@ private func compileExecutable(
     lazy var hints: [ReachabilityHint] = metadataHints + springHints
         + (request.reflection == .minimal ? [] : neighborHints(request.inputs, names: inputNames, catalog: resourceCatalog))
     func classesNamed(_ prefix: String) -> [String] { inputNames.filter { $0.hasPrefix(prefix) } }
+    let inputs = request.inputs
+    let reachSnapshot = reachCache.flatMap { cache -> ReachabilitySnapshot? in
+        guard let cacheDir = request.cacheDir, let identities = cache.identities else { return nil }
+        // A class of a directory is a file; one of a jar is in the index.
+        return ReachabilitySnapshot(
+            cacheDir: cacheDir, contextKey: cache.contextKey, program: [mainBinaryName],
+            identities: identities, application: mainInputClasses
+        ) { name in
+            if let data = resourceCatalog?.bytes(of: name) { return data }
+            return inputs.lazy.compactMap {
+                try? Data(contentsOf: URL(fileURLWithPath: $0).appendingPathComponent(name + ".class"))
+            }.first
+        }
+    }
     var expressions = ExpressionNames()
     var reachabilityPasses = 0
     var openTexts: OpenTexts = []
@@ -973,7 +987,7 @@ private func compileExecutable(
                 inferReflection: applicationInference, inferenceClasses: applicationClasses,
                 findServiceProviders: { serviceProviders }, findClasses: classesNamed,
                 summaryStore: reachCache?.summaryStore, verifyIncremental: verifyReachability,
-                continuation: reachContinuation)
+                continuation: reachContinuation, snapshot: reachSnapshot)
             openTexts = OpenTexts(result)
             return result
         }
@@ -1456,6 +1470,7 @@ private func compileExecutable(
         linkSkipped: Bool = false, jdkClasses: [String] = [],
         modulesAttempted: Int? = nil, stoppedEarly: Bool? = nil
     ) throws -> Data {
+        let reachabilityDelta = reachSnapshot?.finishedMetrics() ?? ReachabilityDeltaMetrics()
         var outputSize = 0
         if linked, request.swiftLibrary == nil,
             let attributes = try? FileManager.default.attributesOfItem(atPath: request.output),
@@ -1524,6 +1539,22 @@ private func compileExecutable(
             "reachability_summary_scan_calls": reachCache?.store?.scanCount ?? 0,
             "reachability_summary_drain_seconds": reachCache?.store?.drainSeconds ?? 0,
             "reachability_class_load_seconds": classLoads.seconds,
+            "reachability_delta_calls_reused": reachabilityDelta.callsReused,
+            "reachability_delta_methods_reused": reachabilityDelta.methodsReused,
+            "reachability_delta_methods_reanalyzed": reachabilityDelta.methodsReanalyzed,
+            "reachability_delta_edges_compared": reachabilityDelta.edgesCompared,
+            "reachability_delta_changed_classes": reachabilityDelta.changedClasses,
+            "reachability_delta_effects_changed": reachabilityDelta.effectsChanged,
+            "reachability_delta_newly_reachable": reachabilityDelta.newlyReachable,
+            "reachability_delta_newly_unreachable": reachabilityDelta.newlyUnreachable,
+            "reachability_delta_seconds": reachabilityDelta.seconds,
+            "reachability_delta_save_seconds": reachabilityDelta.saveSeconds,
+            "reachability_delta_bytes_read": reachabilityDelta.bytesRead,
+            "reachability_delta_bytes_written": reachabilityDelta.bytesWritten,
+            "reachability_delta_fallbacks": reachabilityDelta.fallbacks.values.reduce(0, +),
+            "reachability_delta_fallback_reasons": Dictionary(
+                uniqueKeysWithValues: reachabilityDelta.fallbacks.map { ($0.key.rawValue, $0.value) }),
+            "reachability_delta_fallback_detail": reachabilityDelta.detail,
             "reachability_format_seconds": reachCache?.store?.formatSeconds ?? 0,
             "reachability_pass_seconds": reachabilityPassSeconds,
             "module_index_read_seconds": moduleIndexMetrics.readSeconds,
@@ -1634,6 +1665,8 @@ private func compileExecutable(
 
     try throwInputLoadFailures(resourceCatalog)
     try throwJDKLoadFailures(jdkCatalog)
+    // A later build takes the results without loading what failed here.
+    reachSnapshot?.save()
     explain(request.why, in: reachability, classes: allClasses)
     if !diagnostics.isEmpty {
         if let path = request.statsJson {

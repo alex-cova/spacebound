@@ -304,7 +304,7 @@ struct SummaryReader {
     }
 }
 
-private func encodeAction(_ action: ScanAction) -> [UInt8] {
+func encodeAction(_ action: ScanAction) -> [UInt8] {
     var writer = SummaryWriter()
     writeAction(action, to: &writer)
     return writer.bytes

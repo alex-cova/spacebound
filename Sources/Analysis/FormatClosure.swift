@@ -438,7 +438,7 @@ private let formatSpecs: [FormatSpec] = [
         operandIndex: 2),
 ]
 
-enum StackVal: Sendable {
+enum StackVal: Sendable, Equatable {
     case constant(String)
     case number(Int)
     /// A class constant, with its name.
@@ -453,14 +453,14 @@ enum FormatArg: Equatable, Sendable {
     case unknown
 }
 
-struct FormatSite {
+struct FormatSite: Equatable {
     var caller: MethodRef
     /// The name of the method that takes the text.
     var name: String
     var arg: FormatArg
 }
 
-struct RecordedCall {
+struct RecordedCall: Equatable {
     var caller: MethodRef
     var callee: MethodRef
     var operands: [StackVal]
@@ -492,7 +492,7 @@ private func handledMethods(_ insn: Instruction, _ classFile: ClassFile) -> [Met
     }
 }
 
-struct FormatCollection {
+struct FormatCollection: Equatable {
     var sites: [FormatSite]
     var calls: [RecordedCall]
     var unknown: Bool

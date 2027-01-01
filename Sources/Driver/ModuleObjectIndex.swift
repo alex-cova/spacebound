@@ -561,7 +561,11 @@ struct ModuleObjectIndex: Sendable {
         return text
     }
 
-    fileprivate static func metadataDigest(_ file: ClassFile) -> String {
+    /// `ofSearch` leaves out what reachability does not go by and what a
+    /// change of method bodies can change: `SourceFile` and
+    /// `BootstrapMethods` are digested as indices into the constant pool, and
+    /// javac lists inner classes in the order in which the code names them.
+    static func metadataDigest(_ file: ClassFile, ofSearch: Bool = false) -> String {
         // Build the exact same length-prefixed byte stream as before in one
         // array, then hash it once instead of calling the hasher for every
         // field/attribute fragment.
@@ -611,7 +615,11 @@ struct ModuleObjectIndex: Sendable {
         }
         func addAttributes(_ attributes: [AttributeInfo], method: MethodInfo? = nil) {
             for attribute in attributes {
-                guard let text = canonicalAttribute(attribute, file: file, method: method) else { continue }
+                if ofSearch, attribute.name == "SourceFile" || attribute.name == "BootstrapMethods" { continue }
+                guard var text = canonicalAttribute(attribute, file: file, method: method) else { continue }
+                if ofSearch, attribute.name == "InnerClasses" {
+                    text = text.drop { $0 != ":" }.dropFirst().split(separator: ";").sorted().joined(separator: ";")
+                }
                 add(text)
             }
         }

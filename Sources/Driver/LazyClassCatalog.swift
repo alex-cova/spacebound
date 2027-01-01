@@ -53,6 +53,12 @@ public final class LazyClassCatalog: @unchecked Sendable {
 
     func indexedLocations() -> [String: ClassLocation] { index.locations }
 
+    /// The class file of an indexed class.
+    func bytes(of name: String) -> Data? {
+        guard let location = index.locations[name] else { return nil }
+        return lock.withLock { try? reader.read(location) }
+    }
+
     func neighbors(of name: String) -> [String]? { index.neighbors(of: name) }
 
     /// Whether two classes come from the same archive (or nested jar).

@@ -315,7 +315,12 @@ struct DevelopmentProfileTests {
         let output = dir.appendingPathComponent("app")
         let statsURL = dir.appendingPathComponent("stats.json")
 
-        func build(verify: Bool = true) throws -> [String: Any] {
+        // The kept results of whole searches, which a body edit takes in place
+        // of the summaries. Most builds here go without, to use those.
+        let snapshots = cache.appendingPathComponent("reachability").appendingPathComponent("snapshots")
+
+        func build(verify: Bool = true, keepingResults: Bool = false) throws -> [String: Any] {
+            if !keepingResults { try? FileManager.default.removeItem(at: snapshots) }
             if FileManager.default.fileExists(atPath: statsURL.path) {
                 try FileManager.default.removeItem(at: statsURL)
             }
@@ -349,6 +354,30 @@ struct DevelopmentProfileTests {
         #expect((edited["reachability_summary_delta_writes"] as? Int ?? 0) > 0)
         #expect((edited["reachability_summary_full_writes"] as? Int ?? 0) == 0)
         #expect(try Self.run(output.path, []).output == "8\n")
+
+        // With the result of that build, another edit of a body needs none.
+        try Self.helperClass(returnValue: 11, extraMethod: false)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+        let reused = try build(keepingResults: true)
+        #expect((reused["reachability_delta_calls_reused"] as? Int ?? 0) > 0)
+        #expect((reused["reachability_delta_fallbacks"] as? Int ?? -1) == 0)
+        #expect((reused["reachability_summary_hits"] as? Int ?? -1) == 0)
+        #expect((reused["reachability_summary_misses"] as? Int ?? -1) == 0)
+        #expect((reused["reachability_verified_passes"] as? Int ?? 0) > 0)
+        #expect(try Self.run(output.path, []).output == "11\n")
+
+        // A damaged result is not taken, and the build replaces it.
+        for name in try FileManager.default.contentsOfDirectory(atPath: snapshots.path) {
+            try "corrupt\n".write(
+                to: snapshots.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        try Self.helperClass(returnValue: 12, extraMethod: false)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+        let damaged = try build(keepingResults: true)
+        #expect((damaged["reachability_delta_calls_reused"] as? Int ?? -1) == 0)
+        #expect(try Self.run(output.path, []).output == "12\n")
+        let replaced = try build(keepingResults: true)
+        #expect((replaced["reachability_delta_calls_reused"] as? Int ?? 0) > 0)
 
         // A structural edit changes the shape context, so every summary is a miss.
         try Self.helperClass(returnValue: 8, extraMethod: true)

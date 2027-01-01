@@ -33,3 +33,8 @@ same modules reused.
 | Total wall | 22.80 | 7.97 | 8.13 | 7.67 | 8.39 |
 | Module index | 0.08 | 0.59 | 0.59 | 0.60 | 0.59 |
 | – answering facts | 0 | 0.20 | 0.20 | 0.20 | 0.20 |
+
+## Reusing the results of reachability
+
+`run.py` has two more body edits since: code added to a method without a new call, and one added call. Before and
+after are in `delta-before.json` and `delta-after.json`; see `docs/incremental-analysis.md`.
