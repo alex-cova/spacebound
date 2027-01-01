@@ -202,6 +202,10 @@ static inline void sb_gc_touch(const void *slot) {
     }
 }
 
+void sb_gc_note_store(const void *slot) {
+    sb_gc_touch(slot);
+}
+
 static inline void sb_gc_touch_range(const void *from, size_t bytes) {
     for (size_t at = 0; at < bytes; at += SB_GC_CARD_SIZE) {
         sb_gc_touch((const char *)from + at);

@@ -500,7 +500,7 @@ void **spacebound_library_elements(void (*start)(void), void *reference, int64_t
 void *spacebound_library_new_callback(
     const char *interface_name, void *context, spacebound_native_callback_t function,
     spacebound_native_release_t release) {
-    spacebound_class_t *iface = lookup(interface_name);
+    spacebound_class_t *iface = sb_lookup_class(interface_name);
     if (!iface || !spacebound_class_is_interface(iface)) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "not an interface");
         return NULL;

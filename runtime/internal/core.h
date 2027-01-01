@@ -24,6 +24,27 @@ void *sb_new_text(const char *utf8, int len);
 extern const jdk_pkg_t *sb_jdk_pkgs;
 extern int sb_jdk_pkg_count;
 
+typedef struct {
+    const char *cls;
+    const char *method;
+    const char *file;
+    int line; // -1 if not known, -2 for a native method
+} call_place_t;
+
+// A call in a trace: the address that it returns to, or a place for Thread.run
+// and for what the program made up.
+typedef struct {
+    uintptr_t address;
+    const call_place_t *given;
+} trace_entry_t;
+
+void *sb_string_of(const char *cstr);
+int sb_lookup_exception_trace(void *obj, const trace_entry_t **trace, size_t *count);
+void sb_remember_exception_trace(void *obj, const trace_entry_t *trace, size_t count);
+void sb_set_private_ref(spacebound_class_t *cls, void *object, const char *name, void *value);
+void sb_set_private_long(spacebound_class_t *cls, void *object, const char *name, long long value);
+spacebound_class_t *sb_lookup_class(const char *name);
+
 #pragma GCC visibility pop
 
 #endif

@@ -1,6 +1,11 @@
 // The native methods of selectors, pipes, datagrams, Unix domain sockets and
-// inherited sockets, for the JDK's own channels. Included by
-// spacebound_runtime.c. A FileDescriptor arrives as the address of its number.
+// inherited sockets, for the JDK's own channels. A FileDescriptor arrives as the address of its number.
+
+#include "internal/posix.h"
+#include "internal/object.h"
+#include "internal/strings.h"
+#include "internal/io.h"
+#include "internal/net.h"
 
 #ifdef __linux__
 #include <sys/epoll.h>
@@ -27,7 +32,7 @@ static long long channels_result(ssize_t count, int error, int reads) {
     if (count == 0) {
         return reads ? IOS_EOF : 0;
     }
-    return net_failed_transfer(error);
+    return sb_net_failed_transfer(error);
 }
 
 long long spacebound_channels_readv(int32_t *fd, long long address, int length) {
@@ -273,7 +278,7 @@ int spacebound_datagram_receive(int32_t *fd, long long address, int length, long
             return IOS_INTERRUPTED;
         }
         if (error != ECONNREFUSED) {
-            return net_throw(error);
+            return sb_net_throw(error);
         }
         if (connected) {
             return datagram_unreachable();
@@ -298,21 +303,21 @@ int spacebound_datagram_send(int32_t *fd, long long address, int length, long lo
     if (error == EINTR) {
         return IOS_INTERRUPTED;
     }
-    return error == ECONNREFUSED ? datagram_unreachable() : net_throw(error);
+    return error == ECONNREFUSED ? datagram_unreachable() : sb_net_throw(error);
 }
 
 void spacebound_datagram_disconnect(int32_t *fd, int is6) {
 #ifdef __APPLE__
     (void)is6;
     if (disconnectx(*fd, SAE_ASSOCID_ANY, SAE_CONNID_ANY) < 0) {
-        net_throw(errno);
+        sb_net_throw(errno);
     }
 #else
     net_end_t end;
     memset(&end, 0, sizeof(end));
     end.any.sa_family = AF_UNSPEC;
     if (connect(*fd, &end.any, is6 ? sizeof(end.in6) : sizeof(end.in4)) < 0) {
-        net_throw(errno);
+        sb_net_throw(errno);
     }
 #endif
 }
@@ -376,7 +381,7 @@ long long spacebound_datagram_writev(int32_t *fd, long long address, int length)
 
 void spacebound_datagram_dup(int32_t *from, int32_t *to) {
     if (dup2(*from, *to) < 0) {
-        throw_errno();
+        sb_throw_errno();
     }
 }
 
@@ -396,7 +401,7 @@ int spacebound_unix_socket_supported(void) {
 int spacebound_unix_socket(void) {
     int made = socket(PF_UNIX, SOCK_STREAM, 0);
     if (made < 0) {
-        return net_throw(errno);
+        return sb_net_throw(errno);
     }
 #ifdef SO_NOSIGPIPE
     int on = 1;
@@ -424,17 +429,17 @@ static int unix_end_of(void *path, struct sockaddr_un *end) {
 static void *unix_path(const struct sockaddr_un *end, socklen_t size) {
     int length = (int)size - (int)offsetof(struct sockaddr_un, sun_path);
     if (length <= 0) {
-        return net_bytes((const unsigned char *)"", 0);
+        return sb_net_bytes((const unsigned char *)"", 0);
     }
     int text = (int)strnlen(end->sun_path, (size_t)length);
-    return net_bytes((const unsigned char *)end->sun_path, text);
+    return sb_net_bytes((const unsigned char *)end->sun_path, text);
 }
 
 void spacebound_unix_bind(int32_t *fd, void *path) {
     struct sockaddr_un end;
     int length = unix_end_of(path, &end);
     if (length >= 0 && bind(*fd, (struct sockaddr *)&end, (socklen_t)length) != 0) {
-        net_throw(errno);
+        sb_net_throw(errno);
     }
 }
 
@@ -455,7 +460,7 @@ int spacebound_unix_connect(int32_t *fd, void *path) {
     if (error == EINPROGRESS || error == EAGAIN) {
         return IOS_UNAVAILABLE;
     }
-    return error == EINTR ? IOS_INTERRUPTED : net_throw(error);
+    return error == EINTR ? IOS_INTERRUPTED : sb_net_throw(error);
 }
 
 int spacebound_unix_accept(int32_t *fd, int32_t *made, void *paths) {
@@ -475,7 +480,7 @@ int spacebound_unix_accept(int32_t *fd, int32_t *made, void *paths) {
         if (error == EAGAIN || error == EWOULDBLOCK) {
             return IOS_UNAVAILABLE;
         }
-        return error == EINTR ? IOS_INTERRUPTED : net_throw(error);
+        return error == EINTR ? IOS_INTERRUPTED : sb_net_throw(error);
     }
 #ifdef SO_NOSIGPIPE
     int on = 1;
@@ -491,7 +496,7 @@ void *spacebound_unix_local_address(int32_t *fd) {
     socklen_t length = sizeof(end);
     memset(&end, 0, sizeof(end));
     if (getsockname(*fd, (struct sockaddr *)&end, &length) < 0) {
-        net_throw(errno);
+        sb_net_throw(errno);
         return NULL;
     }
     return unix_path(&end, length);
@@ -505,7 +510,7 @@ void spacebound_net_check_connect(int fd) {
         error = errno;
     }
     if (error) {
-        net_throw(error);
+        sb_net_throw(error);
     }
 }
 
@@ -525,7 +530,7 @@ static int group_option(int fd, int level, int option, const void *value, size_t
     if (may_lack && (errno == ENOPROTOOPT || errno == EOPNOTSUPP)) {
         return IOS_UNAVAILABLE;
     }
-    return net_throw(errno);
+    return sb_net_throw(errno);
 }
 
 static struct ip_mreq_source group_of_source(int group, int interface, int source) {
@@ -597,7 +602,7 @@ int spacebound_net_get_interface(int32_t *fd) {
     struct in_addr interface = {0};
     socklen_t size = sizeof(interface);
     if (getsockopt(*fd, IPPROTO_IP, IP_MULTICAST_IF, &interface, &size) != 0) {
-        return net_throw(errno);
+        return sb_net_throw(errno);
     }
     return (int)ntohl(interface.s_addr);
 }
@@ -610,7 +615,7 @@ void spacebound_net_set_interface(int32_t *fd, int address) {
 int spacebound_net_get_interface6(int32_t *fd) {
     int index = 0;
     socklen_t size = sizeof(index);
-    return getsockopt(*fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, &index, &size) == 0 ? index : net_throw(errno);
+    return getsockopt(*fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, &index, &size) == 0 ? index : sb_net_throw(errno);
 }
 
 void spacebound_net_set_interface6(int32_t *fd, int index) {
@@ -624,14 +629,14 @@ void spacebound_net_set_interface6(int32_t *fd, int index) {
 int spacebound_inherited_dup(int fd) {
     int made = dup(fd);
     if (made < 0) {
-        throw_errno();
+        sb_throw_errno();
     }
     return made;
 }
 
 void spacebound_inherited_dup2(int from, int to) {
     if (dup2(from, to) < 0) {
-        throw_errno();
+        sb_throw_errno();
     }
 }
 
@@ -639,14 +644,14 @@ int spacebound_inherited_open(void *path, int flags) {
     int how = flags == 0 ? O_RDONLY : flags == 1 ? O_WRONLY : O_RDWR;
     int made = open(sb_string_utf8((string_t *)path), how);
     if (made < 0) {
-        throw_errno();
+        sb_throw_errno();
     }
     return made;
 }
 
 void spacebound_inherited_close(int fd) {
     if (close(fd) < 0) {
-        throw_errno();
+        sb_throw_errno();
     }
 }
 
@@ -681,7 +686,7 @@ int spacebound_inherited_family(int fd) {
 
 void *spacebound_inherited_peer(int fd) {
     net_end_t end;
-    return inherited_end(fd, 1, &end) == 0 ? net_address(&end, NULL) : NULL;
+    return inherited_end(fd, 1, &end) == 0 ? sb_net_address(&end, NULL) : NULL;
 }
 
 int spacebound_inherited_peer_port(int fd) {
@@ -788,7 +793,7 @@ static int prefix_length(const unsigned char *mask, size_t count) {
 void *spacebound_net_interfaces(void) {
     struct ifaddrs *all;
     if (getifaddrs(&all) != 0) {
-        net_throw(errno);
+        sb_net_throw(errno);
         return NULL;
     }
     char *text = NULL;
@@ -831,7 +836,7 @@ void *spacebound_net_interfaces(void) {
     freeifaddrs(all);
     if (!out || fclose(out) != 0) {
         free(text);
-        net_throw(ENOMEM);
+        sb_net_throw(ENOMEM);
         return NULL;
     }
     void *result = spacebound_new_string(text, (int)length);
@@ -842,14 +847,14 @@ void *spacebound_net_interfaces(void) {
 // Asks the system about the interface with this name.
 static int ask_interface(void *name, unsigned long question, struct ifreq *answer) {
     memset(answer, 0, sizeof(*answer));
-    snprintf(answer->ifr_name, sizeof(answer->ifr_name), "%s", path_text(name));
+    snprintf(answer->ifr_name, sizeof(answer->ifr_name), "%s", sb_path_text(name));
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
     int error = fd < 0 || ioctl(fd, question, answer) < 0 ? errno : 0;
     if (fd >= 0) {
         close(fd);
     }
     if (error) {
-        net_throw(error);
+        sb_net_throw(error);
     }
     return !error;
 }
@@ -891,7 +896,7 @@ void *spacebound_net_if_hardware(void *address, void *name, int index) {
     (void)index;
     unsigned char found[6] = {0};
 #ifdef __APPLE__
-    const char *text = path_text(name);
+    const char *text = sb_path_text(name);
     struct ifaddrs *all = NULL;
     if (getifaddrs(&all) == 0) {
         for (struct ifaddrs *each = all; each; each = each->ifa_next) {
@@ -915,5 +920,5 @@ void *spacebound_net_if_hardware(void *address, void *name, int index) {
     if (memcmp(found, none, sizeof(found)) == 0) {
         return NULL;
     }
-    return net_bytes(found, sizeof(found));
+    return sb_net_bytes(found, sizeof(found));
 }

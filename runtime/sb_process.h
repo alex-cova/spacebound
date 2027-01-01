@@ -42,7 +42,7 @@ int spacebound_trace_length(void *error) {
     const trace_entry_t *trace = NULL;
     size_t count = 0;
     fill_trace_now(error, 0);
-    lookup_exception_trace(error, &trace, &count);
+    sb_lookup_exception_trace(error, &trace, &count);
     return (int)count;
 }
 
@@ -50,7 +50,7 @@ int spacebound_trace_length(void *error) {
 static call_place_t trace_frame(void *error, int frame) {
     const trace_entry_t *trace = NULL;
     size_t count = 0;
-    lookup_exception_trace(error, &trace, &count);
+    sb_lookup_exception_trace(error, &trace, &count);
     return place_of(&trace[count - 1 - (size_t)frame]);
 }
 

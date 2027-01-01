@@ -73,7 +73,7 @@ long long spacebound_nio_setmntent(long long path, long long mode) {
         list = setmntent(PATH(path), (const char *)(intptr_t)mode);
     } while (!list && errno == EINTR);
     if (!list) {
-        nio_errno = errno;
+        sb_nio_errno = errno;
     }
     return (long long)(intptr_t)list;
 }
@@ -81,14 +81,14 @@ long long spacebound_nio_setmntent(long long path, long long mode) {
 // Fills the entry with the next file system. -1 is after the last.
 int spacebound_nio_getmntent(long long list, void *entry, long long buffer, int size) {
     struct mntent found;
-    spacebound_class_t *cls = lookup("sun/nio/fs/UnixMountEntry");
+    spacebound_class_t *cls = sb_lookup_class("sun/nio/fs/UnixMountEntry");
     if (!cls || !getmntent_r((FILE *)(intptr_t)list, &found, (char *)(intptr_t)buffer, size)) {
         return -1;
     }
-    set_private_ref(cls, entry, "name", bytes_of(found.mnt_fsname, strlen(found.mnt_fsname)));
-    set_private_ref(cls, entry, "dir", bytes_of(found.mnt_dir, strlen(found.mnt_dir)));
-    set_private_ref(cls, entry, "fstype", bytes_of(found.mnt_type, strlen(found.mnt_type)));
-    set_private_ref(cls, entry, "opts", bytes_of(found.mnt_opts, strlen(found.mnt_opts)));
+    sb_set_private_ref(cls, entry, "name", sb_bytes_of(found.mnt_fsname, strlen(found.mnt_fsname)));
+    sb_set_private_ref(cls, entry, "dir", sb_bytes_of(found.mnt_dir, strlen(found.mnt_dir)));
+    sb_set_private_ref(cls, entry, "fstype", sb_bytes_of(found.mnt_type, strlen(found.mnt_type)));
+    sb_set_private_ref(cls, entry, "opts", sb_bytes_of(found.mnt_opts, strlen(found.mnt_opts)));
     return 0;
 }
 

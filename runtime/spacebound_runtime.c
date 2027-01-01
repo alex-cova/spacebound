@@ -43,8 +43,7 @@
 #include <sys/mount.h>
 #include <sys/sysctl.h>
 #include <sys/clonefile.h>
-#include <Security/Security.h>
-#include <Security/SecureTransport.h>
+#include <CoreFoundation/CoreFoundation.h>
 #endif
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -77,6 +76,7 @@ static int spacebound_random_fill(void *data, size_t length) {
 #include "internal/core.h"
 #include "internal/inflate.h"
 #include "internal/image.h"
+#include "internal/io.h"
 #include "sb_jdk21_char.h"
 #include "sb_jdk21_case.h"
 #include "sb_jdk21_word.h"
@@ -928,7 +928,7 @@ static char *dotted_name_copy(const char *binary) {
 
 static spacebound_class_t *outlined_class(const char *name);
 
-static spacebound_class_t *lookup(const char *name) {
+spacebound_class_t *sb_lookup_class(const char *name) {
     reg_t *r = find_registered(name);
     if (!r) {
         ensure_registered(name);
@@ -1008,7 +1008,7 @@ int spacebound_is_subclass(const char *child, const char *parent) {
     if (strcmp(child, parent) == 0) {
         return 1;
     }
-    spacebound_class_t *c = lookup(child);
+    spacebound_class_t *c = sb_lookup_class(child);
     if (!c) {
         // Runtime-only classes (sockets, readers) are not registered; they
         // are still Objects. Names without a package are primitives.
@@ -1195,12 +1195,6 @@ extern const spacebound_method_t methods_start[] __asm("__start_sb_methods") __a
 extern const spacebound_method_t methods_end[] __asm("__stop_sb_methods") __attribute__((weak, visibility("hidden")));
 #endif
 
-typedef struct {
-    const char *cls;
-    const char *method;
-    const char *file;
-    int line; // -1 if not known, -2 for a native method
-} call_place_t;
 
 // All methods, by address. Linkers keep the order of the code in the table, so
 // the table itself mostly does.
@@ -1312,12 +1306,6 @@ typedef struct run_call {
 
 static _Thread_local run_call_t *run_calls = NULL;
 
-// A call in a trace: the address that it returns to, or a place for Thread.run
-// and for what the program made up.
-typedef struct {
-    uintptr_t address;
-    const call_place_t *given;
-} trace_entry_t;
 
 static const call_place_t thread_run_place = {"java.lang.Thread", "run", "Thread.java", -1};
 
@@ -1469,8 +1457,8 @@ static _Thread_local trace_entry_t *captured = NULL;
 static _Thread_local size_t captured_count = 0;
 static void *lookup_exception_message(void *obj);
 static void remember_exception_message(void *obj, void *msg);
-static void remember_exception_trace(void *obj, const trace_entry_t *trace, size_t count);
-static int lookup_exception_trace(void *obj, const trace_entry_t **trace, size_t *count);
+void sb_remember_exception_trace(void *obj, const trace_entry_t *trace, size_t count);
+int sb_lookup_exception_trace(void *obj, const trace_entry_t **trace, size_t *count);
 
 // Forward declarations (defined below).
 static int is_builtin_exception_meta(spacebound_class_t *meta);
@@ -1488,7 +1476,7 @@ __attribute__((noinline)) static void capture(const char *class_name, void *mess
     // Rethrow keeps the trace from the first throw, matching the JVM.
     const trace_entry_t *existing = NULL;
     size_t existing_count = 0;
-    if (obj && lookup_exception_trace(obj, &existing, &existing_count)) {
+    if (obj && sb_lookup_exception_trace(obj, &existing, &existing_count)) {
         if (existing_count > 0 && existing) {
             captured = malloc(existing_count * sizeof(trace_entry_t));
             if (captured) {
@@ -1500,7 +1488,7 @@ __attribute__((noinline)) static void capture(const char *class_name, void *mess
         return;
     }
     captured = list_calls(WALK_FROM_HERE(), SIZE_MAX, &captured_count);
-    remember_exception_trace(obj, captured, captured_count);
+    sb_remember_exception_trace(obj, captured, captured_count);
     spacebound_pending = 1;
 }
 
@@ -1524,7 +1512,7 @@ static void throw_builtin_message(const char *class_name, void *message_obj) {
     sb_gc_limit_bypass++;
     void *obj = NULL;
     // Allocate a real exception value so handlers can bind and rethrow it.
-    spacebound_class_t *meta = lookup(class_name);
+    spacebound_class_t *meta = sb_lookup_class(class_name);
     if (meta) {
         // Layout matches the intrinsic struct below: {meta, message object}.
         void **box = spacebound_alloc(16);
@@ -1564,7 +1552,7 @@ void spacebound_throw_arith(const char *message) {
 }
 
 void *spacebound_new_builtin_exception(const char *class_name) {
-    spacebound_class_t *meta = lookup(class_name);
+    spacebound_class_t *meta = sb_lookup_class(class_name);
     if (!meta) {
         fprintf(stderr, "spacebound: unknown exception %s\n", class_name);
         exit(1);
@@ -1702,11 +1690,11 @@ static void remember_exception_trace_mode(void *obj, const trace_entry_t *trace,
     pthread_mutex_unlock(&exception_memo_mu);
 }
 
-static void remember_exception_trace(void *obj, const trace_entry_t *trace, size_t count) {
+void sb_remember_exception_trace(void *obj, const trace_entry_t *trace, size_t count) {
     remember_exception_trace_mode(obj, trace, count, 0);
 }
 
-static int lookup_exception_trace(void *obj, const trace_entry_t **trace, size_t *count) {
+int sb_lookup_exception_trace(void *obj, const trace_entry_t **trace, size_t *count) {
     exception_record_t *n = exception_record(obj, 0);
     if (n && n->has_trace) {
         *trace = n->trace;
@@ -1747,7 +1735,7 @@ __attribute__((noinline)) static void fill_trace_now(void *obj, int replace) {
     }
     const trace_entry_t *existing = NULL;
     size_t existing_count = 0;
-    if (!replace && lookup_exception_trace(obj, &existing, &existing_count)) {
+    if (!replace && sb_lookup_exception_trace(obj, &existing, &existing_count)) {
         return;
     }
     size_t count = 0;
@@ -1771,7 +1759,7 @@ void spacebound_exception_fill_trace(void *obj) {
     void *fn = vtable_entry(obj, slot_fill_trace);
     if (fn && fn != (void *)spacebound_throwable_fill) {
         ((void *(*)(void *))fn)(obj);
-        remember_exception_trace(obj, NULL, 0);
+        sb_remember_exception_trace(obj, NULL, 0);
         return;
     }
     fill_trace_now(obj, 0);
@@ -2350,7 +2338,7 @@ static void report_enclosed(FILE *out, void *obj, const char *caption, const tra
     }
     const trace_entry_t *trace = NULL;
     size_t count = 0;
-    lookup_exception_trace(obj, &trace, &count);
+    sb_lookup_exception_trace(obj, &trace, &count);
     size_t shared = shared_frame_count(trace, count, enclosing, enclosing_count);
     report_throwable(out, obj, NULL, NULL, trace, count, shared, indent);
     report_attached(out, obj, trace, count, indent, printed);
@@ -3836,7 +3824,7 @@ __attribute__((noinline)) void *spacebound_get_caller_class(void) {
     }
     char binary[512];
     dotted_to_binary(pick.cls, binary, sizeof(binary));
-    spacebound_class_t *meta = lookup(binary);
+    spacebound_class_t *meta = sb_lookup_class(binary);
     if (meta) {
         return meta;
     }
@@ -4112,7 +4100,7 @@ void *sb_new_text(const char *utf8, int len) {
     return string_from_utf8(utf8, len);
 }
 
-static void *string_of(const char *cstr) {
+void *sb_string_of(const char *cstr) {
     return spacebound_new_string(cstr, (int)strlen(cstr));
 }
 
@@ -6708,7 +6696,7 @@ void *spacebound_class_for_name(void *nameStr) {
     for (int i = 0; i < (int)(sizeof(primitives) / sizeof(primitives[0])); i++) {
         slashed |= strcmp(buf, primitives[i]) == 0;
     }
-    spacebound_class_t *found = slashed ? NULL : lookup(buf);
+    spacebound_class_t *found = slashed ? NULL : sb_lookup_class(buf);
     if (!found && buf[0] == '[') {
         found = spacebound_array_class(buf);
     }
@@ -6750,40 +6738,6 @@ long long spacebound_classloader_find_native(void *loader, void *name) {
     (void)loader;
     (void)name;
     return 0;
-}
-
-// macOS KeychainStore: the native keychain backend is absent, so the
-// keystore sees an empty keychain.
-void *spacebound_keychain_encoded_key(void *store, long long ref, void *password) {
-    (void)store;
-    (void)ref;
-    (void)password;
-    return NULL;
-}
-
-long long spacebound_keychain_add_item(
-    void *store, void *label, int is_certificate, void *data, void *password) {
-    (void)store;
-    (void)label;
-    (void)is_certificate;
-    (void)data;
-    (void)password;
-    return -1;
-}
-
-int spacebound_keychain_remove_item(void *store, long long ref) {
-    (void)store;
-    (void)ref;
-    return -1;
-}
-
-void spacebound_keychain_release_item(void *store, long long ref) {
-    (void)store;
-    (void)ref;
-}
-
-void spacebound_keychain_scan(void *store) {
-    (void)store;
 }
 
 void spacebound_process_init(void) {
@@ -7641,7 +7595,7 @@ __attribute__((noinline)) void *spacebound_module_caller(void) {
         }
         char binary[512];
         dotted_to_binary(f->cls, binary, sizeof(binary));
-        spacebound_class_t *meta = lookup(binary);
+        spacebound_class_t *meta = sb_lookup_class(binary);
         return meta ? spacebound_class_get_module(meta) : NULL;
     }
     return NULL;
@@ -7906,7 +7860,7 @@ static void *find_loaded(string_t *name, int loader) {
         buf[i] = sb_string_utf8(name)[i] == '.' ? '/' : (char)sb_string_utf8(name)[i];
     }
     buf[sb_string_utf8_length(name)] = '\0';
-    spacebound_class_t *found = primitive_class_name(buf) ? NULL : lookup(buf);
+    spacebound_class_t *found = primitive_class_name(buf) ? NULL : sb_lookup_class(buf);
     free(buf);
     return found && origin_of_binary(found->name).loader <= loader ? found : NULL;
 }
@@ -8156,7 +8110,7 @@ spacebound_class_t *spacebound_class_component(void *cls) {
         char *buf = name_copy_n(start, (size_t)(semi - start));
         // A missing reference class (not registered) yields null, and
         // newInstance then NPEs.
-        spacebound_class_t *found = lookup(buf);
+        spacebound_class_t *found = sb_lookup_class(buf);
         free(buf);
         return found;
     }
@@ -8202,7 +8156,7 @@ static void *multianewarray_inner(const char *desc, int ndims, const int *dims) 
                 return NULL;
             }
             char *buf = name_copy_n(start, (size_t)(semi - start));
-            spacebound_class_t *elem = lookup(buf);
+            spacebound_class_t *elem = sb_lookup_class(buf);
             free(buf);
             if (!elem) {
                 elem = &spacebound_Object_class;
@@ -9212,7 +9166,7 @@ static int is_of_type(void *obj, const char *type) {
         free(normalized);
         return 1;
     }
-    spacebound_class_t *target = lookup(normalized);
+    spacebound_class_t *target = sb_lookup_class(normalized);
     int found = 0;
     for (spacebound_class_t *s = meta; s; s = s->super) {
         if (s == target) {
@@ -10282,7 +10236,7 @@ static spacebound_class_t *lookup_class_by_name(const char *binary) {
     if (!binary) {
         return NULL;
     }
-    spacebound_class_t *found = lookup(binary);
+    spacebound_class_t *found = sb_lookup_class(binary);
     return found ? found : builtin_enum_meta(binary);
 }
 
@@ -10863,7 +10817,7 @@ static const char *next_thread_name(char text[32]) {
 
 void *spacebound_thread_next_name(void) {
     char text[32];
-    return string_of(next_thread_name(text));
+    return sb_string_of(next_thread_name(text));
 }
 
 // The constructors. A thread without a name gets the next number.
@@ -11668,351 +11622,6 @@ void spacebound_monitor_notify(void *obj, int all) {
 // Native methods of FileInputStream, FileOutputStream and FileDescriptor. `fd`
 // is the number field of the FileDescriptor; -1 means closed.
 
-static void throw_errno(void) {
-    spacebound_throw_builtin("java/io/IOException", strerror(errno));
-}
-
-static int fd_is_open(const int32_t *fd) {
-    if (*fd >= 0) {
-        return 1;
-    }
-    spacebound_throw_builtin("java/io/IOException", "Stream Closed");
-    return 0;
-}
-
-static void fd_open(int32_t *fd, void *path, int flags) {
-    string_t *p = path;
-    // Made here: a thread in the safe region must not allocate.
-    const char *name = sb_string_utf8(p);
-    int in_image = flags == O_RDONLY ? sb_jdk_file_open(name) : -1;
-    if (in_image >= 0) {
-        *fd = in_image;
-        return;
-    }
-    sb_gc_enter_safe();
-    int got;
-    do {
-        got = open(name, flags | O_CLOEXEC, 0666);
-    } while (got < 0 && errno == EINTR);
-    int failure = got < 0 ? errno : 0;
-    struct stat st;
-    if (!failure && fstat(got, &st) == 0 && S_ISDIR(st.st_mode)) {
-        close(got);
-        failure = EISDIR;
-    }
-    sb_gc_leave_safe();
-    if (!failure) {
-        *fd = got;
-        return;
-    }
-    const char *reason = strerror(failure);
-    size_t size = strlen(name) + strlen(reason) + 4;
-    char *text = malloc(size);
-    if (!text) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    snprintf(text, size, "%s (%s)", name, reason);
-    spacebound_throw_builtin("java/io/FileNotFoundException", text);
-    free(text);
-}
-
-void spacebound_fd_open_read(int32_t *fd, void *path) {
-    fd_open(fd, path, O_RDONLY);
-}
-
-void spacebound_fd_open_write(int32_t *fd, void *path, int append) {
-    fd_open(fd, path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC));
-}
-
-void spacebound_fd_close(int32_t *fd) {
-    int open_fd = *fd;
-    if (open_fd < 0) {
-        return;
-    }
-    *fd = -1;
-    if (open_fd >= JDK_FD) {
-        sb_jdk_file_close(open_fd);
-        return;
-    }
-    if (open_fd <= 2) {
-        // The JDK points the standard streams at /dev/null, so that no later
-        // file gets their number.
-        int null_fd = open("/dev/null", O_WRONLY);
-        if (null_fd >= 0) {
-            dup2(null_fd, open_fd);
-            close(null_fd);
-        }
-        return;
-    }
-    sb_gc_enter_safe();
-    int failed = close(open_fd) < 0 && errno != EINTR;
-    sb_gc_leave_safe();
-    if (failed) {
-        throw_errno();
-    }
-}
-
-// Which of the standard streams are a terminal, for java.io.Console.
-int spacebound_console_status(void) { return isatty(0) | isatty(1) << 1 | isatty(2) << 2; }
-
-// Shows what someone types, or hides it for a password. Tells what it did before.
-int spacebound_console_istty(void) { return isatty(0) && isatty(1); }
-
-int spacebound_console_echo(int on) {
-    struct termios terminal;
-    if (tcgetattr(0, &terminal) != 0) {
-        spacebound_throw_builtin("java/io/IOException", "tcgetattr failed");
-        return 0;
-    }
-    int before = (terminal.c_lflag & ECHO) != 0;
-    terminal.c_lflag = on ? terminal.c_lflag | ECHO : terminal.c_lflag & ~(tcflag_t)ECHO;
-    if (tcsetattr(0, TCSANOW, &terminal) != 0) {
-        spacebound_throw_builtin("java/io/IOException", "tcsetattr failed");
-    }
-    return before;
-}
-
-// Only Windows has an encoding of its own there.
-void *spacebound_console_encoding(void) { return NULL; }
-
-// The modes of a RandomAccessFile.
-enum { RAF_READ = 1, RAF_WRITE = 2, RAF_SYNC = 4, RAF_DATA_SYNC = 8 };
-
-void spacebound_fd_open_random(int32_t *fd, void *path, int mode) {
-    int flags = O_RDONLY;
-    if (mode & RAF_WRITE) {
-        flags = O_RDWR | O_CREAT | (mode & RAF_SYNC ? O_SYNC : mode & RAF_DATA_SYNC ? O_DSYNC : 0);
-    }
-    fd_open(fd, path, flags);
-}
-
-static int fd_check_range(void *bytes, int from, int count) {
-    if (!bytes) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return 0;
-    }
-    if (from < 0 || count < 0 || from > ((array_header_t *)bytes)->length - count) {
-        spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", NULL);
-        return 0;
-    }
-    return 1;
-}
-
-int spacebound_fd_read(int32_t *fd, void *bytes, int from, int count) {
-    if (!fd_check_range(bytes, from, count) || count == 0) {
-        return 0;
-    }
-    if (!fd_is_open(fd)) {
-        return 0;
-    }
-    // Objects do not move, so the system can write into the array.
-    unsigned char *buffer = (unsigned char *)ARRAY_DATA(bytes) + from;
-    int open_fd = *fd;
-    ssize_t got;
-    int failure = 0;
-    if (open_fd >= JDK_FD) {
-        got = (ssize_t)sb_jdk_file_take(open_fd, buffer, count);
-    } else {
-        sb_gc_enter_safe();
-        do {
-            got = read(open_fd, buffer, (size_t)count);
-        } while (got < 0 && errno == EINTR);
-        failure = errno;
-        sb_gc_leave_safe();
-    }
-    if (got < 0) {
-        errno = failure;
-        throw_errno();
-        return 0;
-    }
-    return got == 0 ? -1 : (int)got;
-}
-
-int spacebound_fd_read_byte(int32_t *fd) {
-    if (!fd_is_open(fd)) {
-        return 0;
-    }
-    int open_fd = *fd;
-    unsigned char byte = 0;
-    if (open_fd >= JDK_FD) {
-        return sb_jdk_file_take(open_fd, &byte, 1) ? byte : -1;
-    }
-    ssize_t got;
-    sb_gc_enter_safe();
-    do {
-        got = read(open_fd, &byte, 1);
-    } while (got < 0 && errno == EINTR);
-    int failure = errno;
-    sb_gc_leave_safe();
-    if (got < 0) {
-        errno = failure;
-        throw_errno();
-        return 0;
-    }
-    return got == 0 ? -1 : byte;
-}
-
-static void fd_write_all(int32_t *fd, const unsigned char *buffer, int count) {
-    int open_fd = *fd;
-    int failure = 0;
-    sb_gc_enter_safe();
-    for (int done = 0; done < count && !failure;) {
-        ssize_t put = write(open_fd, buffer + done, (size_t)(count - done));
-        if (put >= 0) {
-            done += (int)put;
-        } else if (errno != EINTR) {
-            failure = errno;
-        }
-    }
-    sb_gc_leave_safe();
-    if (failure) {
-        errno = failure;
-        throw_errno();
-    }
-}
-
-// `append` needs nothing here: the file is open with O_APPEND.
-void spacebound_fd_write(int32_t *fd, void *bytes, int from, int count, int append) {
-    (void)append;
-    if (!fd_check_range(bytes, from, count) || count == 0 || !fd_is_open(fd)) {
-        return;
-    }
-    fd_write_all(fd, (const unsigned char *)ARRAY_DATA(bytes) + from, count);
-}
-
-void spacebound_fd_write_byte(int32_t *fd, int value, int append) {
-    (void)append;
-    unsigned char byte = (unsigned char)value;
-    if (fd_is_open(fd)) {
-        fd_write_all(fd, &byte, 1);
-    }
-}
-
-long long spacebound_fd_length(int32_t *fd) {
-    struct stat st;
-    if (!fd_is_open(fd)) {
-        return 0;
-    }
-    if (*fd >= JDK_FD) {
-        return sb_jdk_file_state(*fd).file->size;
-    }
-    if (fstat(*fd, &st) < 0) {
-        throw_errno();
-        return 0;
-    }
-    return st.st_size;
-}
-
-static long long fd_seek(int32_t *fd, long long by, int whence) {
-    if (!fd_is_open(fd)) {
-        return 0;
-    }
-    off_t at = lseek(*fd, (off_t)by, whence);
-    if (at < 0) {
-        throw_errno();
-        return 0;
-    }
-    return at;
-}
-
-long long spacebound_fd_position(int32_t *fd) {
-    if (*fd >= JDK_FD) {
-        return sb_jdk_file_state(*fd).at;
-    }
-    return fd_seek(fd, 0, SEEK_CUR);
-}
-
-long long spacebound_fd_skip(int32_t *fd, long long count) {
-    if (*fd >= JDK_FD) {
-        return count > 0 ? sb_jdk_file_take(*fd, NULL, count) : 0;
-    }
-    long long before = fd_seek(fd, 0, SEEK_CUR);
-    if (spacebound_pending) {
-        return 0;
-    }
-    long long after = fd_seek(fd, count, SEEK_CUR);
-    return spacebound_pending ? 0 : after - before;
-}
-
-void spacebound_fd_seek(int32_t *fd, long long to) {
-    if (*fd >= JDK_FD) {
-        pthread_mutex_lock(&sb_jdk_files_lock);
-        sb_jdk_open_files[*fd - JDK_FD].at = to;
-        pthread_mutex_unlock(&sb_jdk_files_lock);
-        return;
-    }
-    fd_seek(fd, to, SEEK_SET);
-}
-
-void spacebound_fd_set_length(int32_t *fd, long long length) {
-    long long at = fd_seek(fd, 0, SEEK_CUR);
-    if (spacebound_pending) {
-        return;
-    }
-    int result;
-    sb_gc_enter_safe();
-    do {
-        result = ftruncate(*fd, (off_t)length);
-    } while (result < 0 && errno == EINTR);
-    int failure = errno;
-    sb_gc_leave_safe();
-    if (result < 0) {
-        errno = failure;
-        throw_errno();
-        return;
-    }
-    if (at > length) {
-        fd_seek(fd, 0, SEEK_END);
-    }
-}
-
-void spacebound_fd_write_random(int32_t *fd, void *bytes, int from, int count) {
-    spacebound_fd_write(fd, bytes, from, count, 0);
-}
-
-void spacebound_fd_write_random_byte(int32_t *fd, int value) { spacebound_fd_write_byte(fd, value, 0); }
-
-int spacebound_fd_available(int32_t *fd) {
-    if (!fd_is_open(fd)) {
-        return 0;
-    }
-    if (*fd >= JDK_FD) {
-        jdk_open_t state = sb_jdk_file_state(*fd);
-        return (int)(state.file->size - state.at);
-    }
-    struct stat st;
-    long long left = 0;
-    if (fstat(*fd, &st) == 0 && S_ISREG(st.st_mode)) {
-        off_t at = lseek(*fd, 0, SEEK_CUR);
-        left = at < 0 ? 0 : (long long)st.st_size - at;
-    } else {
-        int waiting = 0;
-        if (ioctl(*fd, FIONREAD, &waiting) == 0) {
-            left = waiting;
-        }
-    }
-    return left < 0 ? 0 : left > INT32_MAX ? INT32_MAX : (int)left;
-}
-
-// `descriptor` is the object whose number is at `fd`.
-int spacebound_fd_is_regular(int32_t *fd, void *descriptor) {
-    (void)descriptor;
-    struct stat st;
-    return fstat(*fd, &st) == 0 && S_ISREG(st.st_mode);
-}
-
-void spacebound_fd_sync(int32_t *fd) {
-    sb_gc_enter_safe();
-    int failed = fsync(*fd) < 0;
-    sb_gc_leave_safe();
-    if (failed) {
-        spacebound_throw_builtin("java/io/IOException", "sync failed");
-    }
-}
-
-// JavaLangAccess, whose object is null.
-
 int spacebound_decode_ascii(void *access, void *bytes, int from, void *chars, int to, int count) {
     (void)access;
     int8_t *in = (int8_t *)ARRAY_DATA(bytes) + from;
@@ -12337,1842 +11946,7 @@ void spacebound_secure_random_fill(void *bytes) {
 }
 
 void *spacebound_static_property(const char *name) {
-    return spacebound_system_get_property0(string_of(name));
-}
-
-// A lone surrogate becomes "?"; the JVM rejects it.
-static void *bytes_of(const char *data, size_t length) {
-    void *array = spacebound_new_primitive_array('B', (int)length);
-    if (!spacebound_pending) {
-        memcpy(ARRAY_DATA(array), data, (size_t)length);
-    }
-    return array;
-}
-
-// sun.nio.fs.UnixNativeDispatcher. Paths are addresses of C strings. A failed
-// call leaves its errno for `spacebound_nio_error`, which compiled code turns
-// into a UnixException.
-
-static _Thread_local int nio_errno;
-
-int spacebound_nio_error(void) {
-    int error = nio_errno;
-    nio_errno = 0;
-    return error;
-}
-
-#define PATH(address) ((const char *)(intptr_t)(address))
-
-// Runs a system call that can block, again after each signal.
-#define NIO_CALL(result, call)                     \
-    do {                                           \
-        sb_gc_enter_safe();                        \
-        do {                                       \
-            result = (call);                       \
-        } while (result == -1 && errno == EINTR);  \
-        int nio_error_ = errno;                    \
-        sb_gc_leave_safe();                        \
-        nio_errno = result == -1 ? nio_error_ : 0; \
-    } while (0)
-
-// A read or a write of a channel, which a signal ends: the JDK then looks at
-// whether the channel was closed, and calls again if it was not.
-#define NIO_TRANSFER(result, call)                 \
-    do {                                           \
-        sb_gc_enter_safe();                        \
-        result = (call);                           \
-        int nio_error_ = errno;                    \
-        sb_gc_leave_safe();                        \
-        nio_errno = result == -1 ? nio_error_ : 0; \
-    } while (0)
-
-#define NIO_VOID(name, parameters, call) \
-    void spacebound_nio_##name parameters { \
-        long long result;                \
-        NIO_CALL(result, call);          \
-    }
-
-NIO_VOID(close, (int fd), close(fd))
-NIO_VOID(link, (long long from, long long to), link(PATH(from), PATH(to)))
-NIO_VOID(unlink, (long long path), unlink(PATH(path)))
-NIO_VOID(rename, (long long from, long long to), rename(PATH(from), PATH(to)))
-NIO_VOID(mkdir, (long long path, int mode), mkdir(PATH(path), (mode_t)mode))
-NIO_VOID(rmdir, (long long path), rmdir(PATH(path)))
-NIO_VOID(symlink, (long long target, long long link), symlink(PATH(target), PATH(link)))
-NIO_VOID(chown, (long long path, int uid, int gid), chown(PATH(path), (uid_t)uid, (gid_t)gid))
-NIO_VOID(lchown, (long long path, int uid, int gid), lchown(PATH(path), (uid_t)uid, (gid_t)gid))
-NIO_VOID(fchown, (int fd, int uid, int gid), fchown(fd, (uid_t)uid, (gid_t)gid))
-NIO_VOID(chmod, (long long path, int mode), chmod(PATH(path), (mode_t)mode))
-NIO_VOID(fchmod, (int fd, int mode), fchmod(fd, (mode_t)mode))
-
-// A file without a name that has those bytes, for reading.
-static int nameless_file(const void *data, size_t size) {
-    FILE *copy = tmpfile();
-    int fd = -1;
-    if (copy && fwrite(data, 1, size, copy) == size && fflush(copy) == 0) {
-        fd = fcntl(fileno(copy), F_DUPFD_CLOEXEC, 0);
-    }
-    nio_errno = fd < 0 || lseek(fd, 0, SEEK_SET) < 0 ? errno : 0;
-    if (copy) {
-        fclose(copy);
-    }
-    return fd;
-}
-
-#define IMAGE_DIRECTORY "\0directory of the image\0"
-
-static int is_jdk_path(const char *path) {
-    return sb_is_below(path, JDK_HOME, sizeof(JDK_HOME) - 1) && path[sizeof(JDK_HOME) - 1] == '/';
-}
-
-// A channel needs a file of the system, so it gets a copy without a name. The
-// file for a directory has its path; see `image_directory`.
-static int image_copy_open(const char *path, int flags) {
-    jdk_file_t file;
-    if ((flags & O_ACCMODE) != O_RDONLY) {
-        nio_errno = EROFS;
-        return -1;
-    }
-    // A file of the JDK. From 23 on, `Security` reads `java.security` this way.
-    if (is_jdk_path(path)) {
-        int open_file = sb_jdk_file_open(path);
-        if (open_file < 0) {
-            nio_errno = ENOENT;
-            return -1;
-        }
-        const jdk_file_t *held = sb_jdk_file_state(open_file).file;
-        sb_jdk_file_close(open_file);
-        return nameless_file(held->data, (size_t)held->size);
-    }
-    if (sb_image_file(path, &file) == 0) {
-        return nameless_file(file.data, (size_t)file.size);
-    }
-    char text[sizeof(IMAGE_DIRECTORY) + PATH_MAX];
-    size_t length = strlen(path);
-    if (errno != EISDIR || length > PATH_MAX) {
-        nio_errno = errno;
-        return -1;
-    }
-    memcpy(text, IMAGE_DIRECTORY, sizeof(IMAGE_DIRECTORY));
-    memcpy(text + sizeof(IMAGE_DIRECTORY), path, length);
-    return nameless_file(text, sizeof(IMAGE_DIRECTORY) + length);
-}
-
-// The path of the directory in the image that a descriptor stands for, and a
-// name below it. 0 if it stands for something else, with the error of a file
-// that is no directory.
-static int image_directory(int fd, const char *name, char path[2 * PATH_MAX]) {
-    char text[sizeof(IMAGE_DIRECTORY) + PATH_MAX];
-    ssize_t length = pread(fd, text, sizeof(text), 0) - (ssize_t)sizeof(IMAGE_DIRECTORY);
-    if (length <= 0 || memcmp(text, IMAGE_DIRECTORY, sizeof(IMAGE_DIRECTORY)) != 0) {
-        errno = ENOTDIR;
-        return 0;
-    }
-    snprintf(path, 2 * PATH_MAX, "%.*s%s%s", (int)length, text + sizeof(IMAGE_DIRECTORY), *name ? "/" : "", name);
-    return 1;
-}
-
-int spacebound_nio_open(long long path, int flags, int mode) {
-    int fd;
-    if (sb_is_image_path(PATH(path)) || is_jdk_path(PATH(path))) {
-        return image_copy_open(PATH(path), flags);
-    }
-    NIO_CALL(fd, open(PATH(path), flags | O_CLOEXEC, (mode_t)mode));
-    return fd;
-}
-
-int spacebound_nio_read(int fd, long long buffer, int length) {
-    int count;
-    NIO_CALL(count, (int)read(fd, (void *)(intptr_t)buffer, (size_t)length));
-    return count;
-}
-
-int spacebound_nio_write(int fd, long long buffer, int length) {
-    int count;
-    NIO_CALL(count, (int)write(fd, (void *)(intptr_t)buffer, (size_t)length));
-    return count;
-}
-
-// 0 or the errno; not an exception.
-int spacebound_nio_access(long long path, int mode) {
-    return sb_file_access(PATH(path), mode) == 0 ? 0 : errno;
-}
-
-// The `access0` of JDK builds that throw instead of returning the errno
-// (Oracle's 21.0.11).
-void spacebound_nio_check_access(long long path, int mode) {
-    nio_errno = sb_file_access(PATH(path), mode) == 0 ? 0 : errno;
-}
-
-// `UnixNativeDispatcher.exists0`, which some JDK 21 builds have: whether
-// anything is at the path. Not an exception.
-int spacebound_nio_exists(long long path) {
-    return sb_file_access(PATH(path), F_OK) == 0;
-}
-
-void *spacebound_nio_getcwd(void) {
-    char path[PATH_MAX + 1];
-    if (!getcwd(path, sizeof(path))) {
-        nio_errno = errno;
-        return NULL;
-    }
-    return bytes_of(path, strlen(path));
-}
-
-void *spacebound_nio_readlink(long long path) {
-    char target[PATH_MAX + 1];
-    ssize_t length = readlink(PATH(path), target, sizeof(target));
-    if (length < 0) {
-        nio_errno = errno;
-        return NULL;
-    }
-    return bytes_of(target, (size_t)length);
-}
-
-void *spacebound_nio_realpath(long long path) {
-    char resolved[PATH_MAX + 1];
-    if ((sb_is_image_path(PATH(path)) && sb_image_entry(PATH(path)) != -2)
-        || (is_jdk_path(PATH(path)) && sb_jdk_file_size(PATH(path) + sizeof(JDK_HOME)) >= 0)) {
-        return bytes_of(PATH(path), sb_without_slashes(PATH(path)));
-    }
-    if (!realpath(PATH(path), resolved)) {
-        nio_errno = errno;
-        return NULL;
-    }
-    return bytes_of(resolved, strlen(resolved));
-}
-
-void *spacebound_nio_strerror(int error) {
-    char text[1024];
-#ifdef __APPLE__
-    strerror_r(error, text, sizeof(text));
-#else
-    snprintf(text, sizeof(text), "%s", strerror(error));
-#endif
-    return bytes_of(text, strlen(text));
-}
-
-long long spacebound_nio_opendir(long long path) {
-    listing_t *list = sb_list_directory(PATH(path));
-    if (!list) {
-        nio_errno = errno;
-    }
-    return (long long)(intptr_t)list;
-}
-
-void spacebound_nio_closedir(long long dir) {
-    sb_listing_free((listing_t *)(intptr_t)dir);
-}
-
-void *spacebound_nio_readdir(long long dir) {
-    listing_t *list = (listing_t *)(intptr_t)dir;
-    if (list->next == list->count) {
-        nio_errno = 0;
-        return NULL;
-    }
-    const char *name = list->names[list->next++];
-    return bytes_of(name, strlen(name));
-}
-
-// The fields of UnixFileAttributes, in the order that `emitFileAttributes`
-// reads them. The last says whether the birth time is known
-// (`birthtime_available`, which JDK 27 has).
-static _Thread_local long long nio_attributes[17];
-
-long long *spacebound_nio_attributes(void) {
-    return nio_attributes;
-}
-
-static int nio_attributes_of(int failed, const struct stat *st) {
-    if (failed) {
-        return errno;
-    }
-#ifdef __APPLE__
-    struct timespec atime = st->st_atimespec, mtime = st->st_mtimespec, ctime = st->st_ctimespec;
-    // The JDK's own natives store only the seconds of the birth time on macOS.
-    struct timespec birth = {st->st_birthtimespec.tv_sec, 0};
-    long long birth_known = 1;
-#else
-    struct timespec atime = st->st_atim, mtime = st->st_mtim, ctime = st->st_ctim;
-    struct timespec birth = {0, 0};
-    long long birth_known = 0;
-#endif
-    long long fields[17] = {st->st_mode, (long long)st->st_ino, (long long)st->st_dev, (long long)st->st_rdev,
-        (long long)st->st_nlink, st->st_uid, st->st_gid, (long long)st->st_size, atime.tv_sec, atime.tv_nsec,
-        mtime.tv_sec, mtime.tv_nsec, ctime.tv_sec, ctime.tv_nsec, birth.tv_sec, birth.tv_nsec, birth_known};
-    memcpy(nio_attributes, fields, sizeof(fields));
-    return 0;
-}
-
-// `fields` is the address of the first of the four fields of a
-// sun.nio.fs.UnixFileStoreAttributes.
-void spacebound_nio_statvfs(long long path, long long *fields) {
-    struct statvfs st;
-    int result;
-    NIO_CALL(result, statvfs(PATH(path), &st));
-    if (result == 0) {
-        fields[0] = (long long)st.f_frsize;
-        fields[1] = (long long)st.f_blocks;
-        fields[2] = (long long)st.f_bfree;
-        fields[3] = (long long)st.f_bavail;
-    }
-}
-
-int spacebound_nio_stat(long long path) {
-    struct stat st;
-    return nio_attributes_of(sb_file_stat(PATH(path), &st) != 0, &st);
-}
-
-void spacebound_nio_lstat(long long path) {
-    struct stat st;
-    nio_errno = nio_attributes_of((sb_is_image_path(PATH(path)) || is_jdk_path(PATH(path)) ? sb_file_stat(PATH(path), &st) : lstat(PATH(path), &st)) != 0, &st);
-}
-
-void spacebound_nio_fstat(int fd) {
-    struct stat st;
-    nio_errno = nio_attributes_of(fstat(fd, &st) != 0, &st);
-}
-
-int spacebound_nio_dup(int fd) {
-    int copy;
-    NIO_CALL(copy, dup(fd));
-    return copy;
-}
-
-int spacebound_nio_openat(int dirfd, long long path, int flags, int mode) {
-    int fd;
-    char inside[2 * PATH_MAX];
-    NIO_CALL(fd, openat(dirfd, PATH(path), flags | O_CLOEXEC, (mode_t)mode));
-    if (fd == -1 && nio_errno == ENOTDIR && image_directory(dirfd, PATH(path), inside)) {
-        return image_copy_open(inside, flags);
-    }
-    return fd;
-}
-
-void spacebound_nio_unlinkat(int dirfd, long long path, int flags) {
-    long long result;
-    NIO_CALL(result, unlinkat(dirfd, PATH(path), flags));
-}
-
-void spacebound_nio_mknod(long long path, int mode, long long device) {
-    long long result;
-    NIO_CALL(result, mknod(PATH(path), (mode_t)mode, (dev_t)device));
-}
-
-void spacebound_nio_renameat(int olddir, long long oldpath, int newdir, long long newpath) {
-    long long result;
-    NIO_CALL(result, renameat(olddir, PATH(oldpath), newdir, PATH(newpath)));
-}
-
-void spacebound_nio_fstatat(int dirfd, long long path, int flags, void *attributes) {
-    (void)attributes;
-    struct stat st;
-    char inside[2 * PATH_MAX];
-    int failed = fstatat(dirfd, PATH(path), &st, flags) != 0;
-    if (failed && errno == ENOTDIR && image_directory(dirfd, PATH(path), inside)) {
-        failed = sb_file_stat(inside, &st) != 0;
-    }
-    nio_errno = nio_attributes_of(failed, &st);
-}
-
-// These two read the list of mounted file systems.
-void spacebound_nio_rewind(long long file) {
-    rewind((FILE *)(intptr_t)file);
-}
-
-// The length of the next line, or -1 after the last.
-int spacebound_nio_getlinelen(long long file) {
-    char *line = NULL;
-    size_t room = 0;
-    ssize_t length = getline(&line, &room, (FILE *)(intptr_t)file);
-    free(line);
-    return length > INT_MAX ? INT_MAX : (int)length;
-}
-
-long long spacebound_nio_fdopendir(int fd) {
-    char inside[2 * PATH_MAX];
-    DIR *dir = fdopendir(fd);
-    if (!dir) {
-        listing_t *list = errno == ENOTDIR && image_directory(fd, "", inside) ? sb_list_directory(inside) : NULL;
-        if (list) {
-            close(fd);
-        } else {
-            nio_errno = errno;
-        }
-        return (long long)(intptr_t)list;
-    }
-    listing_t *list = calloc(1, sizeof(listing_t));
-    if (!list) {
-        closedir(dir);
-        nio_errno = ENOMEM;
-        return 0;
-    }
-    for (struct dirent *entry; (entry = readdir(dir));) {
-        if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
-            sb_listing_add(list, entry->d_name, strlen(entry->d_name));
-        }
-    }
-    closedir(dir);
-    return (long long)(intptr_t)list;
-
-}
-
-int spacebound_nio_fgetxattr(int fd, long long name, long long value, int size) {
-    int result;
-#ifdef __APPLE__
-    NIO_CALL(result, (int)fgetxattr(fd, PATH(name), (void *)(intptr_t)value, (size_t)size, 0, 0));
-#else
-    NIO_CALL(result, (int)fgetxattr(fd, PATH(name), (void *)(intptr_t)value, (size_t)size));
-#endif
-    return result;
-}
-
-void spacebound_nio_fsetxattr(int fd, long long name, long long value, int size) {
-    long long result;
-#ifdef __APPLE__
-    NIO_CALL(result, fsetxattr(fd, PATH(name), (const void *)(intptr_t)value, (size_t)size, 0, 0));
-#else
-    NIO_CALL(result, fsetxattr(fd, PATH(name), (const void *)(intptr_t)value, (size_t)size, 0));
-#endif
-}
-
-void spacebound_nio_fremovexattr(int fd, long long name) {
-    long long result;
-#ifdef __APPLE__
-    NIO_CALL(result, fremovexattr(fd, PATH(name), 0));
-#else
-    NIO_CALL(result, fremovexattr(fd, PATH(name)));
-#endif
-}
-
-int spacebound_nio_flistxattr(int fd, long long value, int size) {
-    int result;
-#ifdef __APPLE__
-    NIO_CALL(result, (int)flistxattr(fd, (char *)(intptr_t)value, (size_t)size, 0));
-#else
-    NIO_CALL(result, (int)flistxattr(fd, (char *)(intptr_t)value, (size_t)size));
-#endif
-    return result;
-}
-
-int spacebound_channel_set_direct(void *fd_address) {
-    (void)fd_address;
-    return 0;
-}
-
-static struct timeval micros_to_timeval(long long micros) {
-    long long seconds = micros / 1000000;
-    long long rest = micros % 1000000;
-    if (rest < 0) {
-        seconds--;
-        rest += 1000000;
-    }
-    return (struct timeval){.tv_sec = seconds, .tv_usec = (int)rest};
-}
-
-static struct timespec nanos_to_timespec(long long nanos) {
-    long long seconds = nanos / 1000000000;
-    long long rest = nanos % 1000000000;
-    if (rest < 0) {
-        seconds--;
-        rest += 1000000000;
-    }
-    return (struct timespec){.tv_sec = seconds, .tv_nsec = (long)rest};
-}
-
-#define NIO_TIMES(name, parameters, call)                                                  \
-    void spacebound_nio_##name parameters {                                                \
-        struct timeval times[2] = {micros_to_timeval(accessed), micros_to_timeval(modified)}; \
-        int result;                                                                        \
-        NIO_CALL(result, call);                                                            \
-    }
-
-NIO_TIMES(utimes, (long long path, long long accessed, long long modified), utimes(PATH(path), times))
-NIO_TIMES(lutimes, (long long path, long long accessed, long long modified), lutimes(PATH(path), times))
-NIO_TIMES(futimes, (int fd, long long accessed, long long modified), futimes(fd, times))
-
-void spacebound_nio_futimens(int fd, long long accessed, long long modified) {
-    struct timespec times[2] = {nanos_to_timespec(accessed), nanos_to_timespec(modified)};
-    int result;
-    NIO_CALL(result, futimens(fd, times));
-}
-
-// From JDK 25 on, with a directory descriptor and AT_SYMLINK_NOFOLLOW. The two
-// times are in the order of futimens: access first, then modification.
-void spacebound_nio_utimensat(int dirfd, long long path, long long accessed, long long modified, int flags) {
-    struct timespec times[2] = {nanos_to_timespec(accessed), nanos_to_timespec(modified)};
-    int result;
-    NIO_CALL(result, utimensat(dirfd, PATH(path), times, flags));
-}
-
-static void *nio_name(const char *name) {
-    if (!name || !name[0]) {
-        nio_errno = errno ? errno : ENOENT;
-        return NULL;
-    }
-    return bytes_of(name, strlen(name));
-}
-
-void *spacebound_nio_getpwuid(int uid) {
-    char text[4096];
-    struct passwd entry, *found = NULL;
-    errno = getpwuid_r((uid_t)uid, &entry, text, sizeof(text), &found);
-    return nio_name(found ? found->pw_name : NULL);
-}
-
-void *spacebound_nio_getgrgid(int gid) {
-    char text[16384];
-    struct group entry, *found = NULL;
-    errno = getgrgid_r((gid_t)gid, &entry, text, sizeof(text), &found);
-    return nio_name(found ? found->gr_name : NULL);
-}
-
-// -1 when there is no such name.
-int spacebound_nio_getpwnam(long long name) {
-    char text[4096];
-    struct passwd entry, *found = NULL;
-    getpwnam_r(PATH(name), &entry, text, sizeof(text), &found);
-    return found ? (int)found->pw_uid : -1;
-}
-
-int spacebound_nio_getgrnam(long long name) {
-    char text[16384];
-    struct group entry, *found = NULL;
-    getgrnam_r(PATH(name), &entry, text, sizeof(text), &found);
-    return found ? (int)found->gr_gid : -1;
-}
-
-// The SUPPORTS_ constants of UnixNativeDispatcher: futimes, futimens, lutimes
-// and extended attributes. On macOS the JDK has the time a file was made, and
-// on Linux openat, which a SecureDirectoryStream needs.
-int spacebound_nio_init(void) {
-#ifdef __APPLE__
-    return 4 | 8 | 16 | 32 | 65536;
-#else
-    return 2 | 4 | 8 | 16 | 32;
-#endif
-}
-
-// sun.nio.fs.BsdNativeDispatcher
-
-int spacebound_nio_clonefile(long long from, long long to, int flags) {
-#ifdef __APPLE__
-    int result;
-    NIO_CALL(result, clonefile(PATH(from), PATH(to), (uint32_t)flags));
-    return result;
-#else
-    (void)from;
-    (void)to;
-    (void)flags;
-    nio_errno = ENOTSUP;
-    return -1;
-#endif
-}
-
-#ifdef __APPLE__
-static size_t attribute_times(
-    struct attrlist *list, struct timespec *times, int which, long long modified, long long accessed,
-    long long created) {
-    memset(list, 0, sizeof(*list));
-    list->bitmapcount = ATTR_BIT_MAP_COUNT;
-    list->commonattr = (attrgroup_t)which;
-    size_t count = 0;
-    if (which & ATTR_CMN_CRTIME) {
-        times[count++] = nanos_to_timespec(created);
-    }
-    if (which & ATTR_CMN_MODTIME) {
-        times[count++] = nanos_to_timespec(modified);
-    }
-    if (which & ATTR_CMN_ACCTIME) {
-        times[count++] = nanos_to_timespec(accessed);
-    }
-    return count * sizeof(struct timespec);
-}
-
-void spacebound_nio_setattrlist(
-    long long path, int which, long long modified, long long accessed, long long created, long long options) {
-    struct attrlist list;
-    struct timespec times[3];
-    size_t size = attribute_times(&list, times, which, modified, accessed, created);
-    int result;
-    NIO_CALL(result, setattrlist(PATH(path), &list, times, size, (unsigned int)options));
-}
-
-void spacebound_nio_fsetattrlist(
-    int fd, int which, long long modified, long long accessed, long long created, long long options) {
-    struct attrlist list;
-    struct timespec times[3];
-    size_t size = attribute_times(&list, times, which, modified, accessed, created);
-    int result;
-    NIO_CALL(result, fsetattrlist(fd, &list, times, size, (unsigned int)options));
-}
-#endif
-
-// sun.nio.fs.UnixFileSystem: copies through the memory at `address`.
-void spacebound_nio_buffered_copy(int to, int from, long long address, int size, long long cancel) {
-    volatile int *cancelled = (volatile int *)(intptr_t)cancel;
-    char *buffer = (char *)(intptr_t)address;
-    for (;;) {
-        ssize_t count;
-        NIO_CALL(count, read(from, buffer, (size_t)size));
-        if (count <= 0) {
-            return;
-        }
-        if (cancelled && *cancelled) {
-            nio_errno = ECANCELED;
-            return;
-        }
-        for (ssize_t done = 0; done < count;) {
-            ssize_t written;
-            NIO_CALL(written, write(to, buffer + done, (size_t)(count - done)));
-            if (written < 0) {
-                return;
-            }
-            done += written;
-        }
-    }
-}
-
-// sun.nio.ch.UnixFileDispatcherImpl, for FileChannel. A FileDescriptor arrives
-// as the address of its number.
-
-#define IOS_EOF (-1)
-#define IOS_UNAVAILABLE (-2)
-#define IOS_INTERRUPTED (-3)
-#define IOS_THROWN (-5)
-
-static long long channel_result(long long result) {
-    int error = spacebound_nio_error();
-    // A non-blocking descriptor with nothing to do yet. The JDK then waits for
-    // it, where an interrupt can reach the thread.
-    if (error == EAGAIN || error == EWOULDBLOCK) {
-        return IOS_UNAVAILABLE;
-    }
-    if (error == EINTR) {
-        return IOS_INTERRUPTED;
-    }
-    if (error) {
-        errno = error;
-        throw_errno();
-        return IOS_THROWN;
-    }
-    return result;
-}
-
-// IOStatus.EOF
-static int channel_read(long long count) {
-    return (int)channel_result(count == 0 ? -1 : count);
-}
-
-int spacebound_channel_read(int32_t *fd, long long address, int length) {
-    ssize_t count;
-    NIO_TRANSFER(count, read(*fd, (void *)(intptr_t)address, (size_t)length));
-    return channel_read(count);
-}
-
-int spacebound_channel_pread(int32_t *fd, long long address, int length, long long position) {
-    ssize_t count;
-    NIO_CALL(count, pread(*fd, (void *)(intptr_t)address, (size_t)length, (off_t)position));
-    return channel_read(count);
-}
-
-int spacebound_channel_write(int32_t *fd, long long address, int length) {
-    ssize_t count;
-    NIO_TRANSFER(count, write(*fd, (void *)(intptr_t)address, (size_t)length));
-    return (int)channel_result(count);
-}
-
-int spacebound_channel_pwrite(int32_t *fd, long long address, int length, long long position) {
-    ssize_t count;
-    NIO_CALL(count, pwrite(*fd, (void *)(intptr_t)address, (size_t)length, (off_t)position));
-    return (int)channel_result(count);
-}
-
-int spacebound_channel_force(int32_t *fd, int metadata) {
-    (void)metadata;
-    int result;
-#ifdef __APPLE__
-    NIO_CALL(result, fcntl(*fd, F_FULLFSYNC));
-    if (result == -1 && nio_errno == ENOTSUP) {
-        NIO_CALL(result, fsync(*fd));
-    }
-#else
-    NIO_CALL(result, fsync(*fd));
-#endif
-    return (int)channel_result(result);
-}
-
-// A negative position asks for the current one.
-long long spacebound_channel_seek(int32_t *fd, long long position) {
-    long long result;
-    NIO_CALL(result, (long long)(position < 0 ? lseek(*fd, 0, SEEK_CUR) : lseek(*fd, (off_t)position, SEEK_SET)));
-    return channel_result(result);
-}
-
-int spacebound_channel_truncate(int32_t *fd, long long size) {
-    int result;
-    NIO_CALL(result, ftruncate(*fd, (off_t)size));
-    return (int)channel_result(result);
-}
-
-long long spacebound_channel_size(int32_t *fd) {
-    struct stat st;
-    int result;
-    NIO_CALL(result, fstat(*fd, &st));
-    return channel_result(result == 0 ? (long long)st.st_size : result);
-}
-
-int spacebound_channel_available(int32_t *fd) { return spacebound_fd_available(fd); }
-
-// Neither a file, a directory nor a link: a pipe, a socket or a device.
-int spacebound_channel_is_other(int32_t *fd) {
-    struct stat st;
-    int result;
-    NIO_CALL(result, fstat(*fd, &st));
-    if (channel_result(result) != 0) {
-        return 0;
-    }
-    return !S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode) && !S_ISLNK(st.st_mode);
-}
-
-// sun.nio.ch.FileKey: which file a descriptor names. `key` is the address of
-// its two fields, the device and the inode.
-void spacebound_channel_file_key(long long *key, int32_t *fd) {
-    struct stat st;
-    int result;
-    NIO_CALL(result, fstat(*fd, &st));
-    if (channel_result(result) == 0) {
-        key[0] = (long long)st.st_dev;
-        key[1] = (long long)st.st_ino;
-    }
-}
-
-// ---------------------------------------------------------------------------
-// The native methods of java.net and sun.nio.ch.Net, for the JDK's own sockets.
-// A FileDescriptor arrives as the address of its number.
-// ---------------------------------------------------------------------------
-
-
-static struct {
-    spacebound_class_t *address;
-    void *(*make)(void *host, void *bytes);
-    void *(*bytes4)(void *address);
-    void *(*bytes6)(void *address);
-    int (*scope6)(void *address);
-    spacebound_class_t *address6;
-    void **resolver;
-    void (*init_end)(void *end, void *address, int port);
-    spacebound_class_t *end;
-    int64_t end_size;
-} net;
-
-// Compiled code gives the runtime its methods for addresses.
-void spacebound_adopt_addresses(
-    spacebound_class_t *address, void *make, void *bytes4, void *bytes6, void *scope6, spacebound_class_t *address6,
-    void **resolver, void *init_end, spacebound_class_t *end, int64_t end_size
-) {
-    net.address = address;
-    net.make = (void *(*)(void *, void *))make;
-    net.bytes4 = (void *(*)(void *))bytes4;
-    net.bytes6 = (void *(*)(void *))bytes6;
-    net.scope6 = (int (*)(void *))scope6;
-    net.address6 = address6;
-    net.resolver = resolver;
-    net.init_end = (void (*)(void *, void *, int))init_end;
-    net.end = end;
-    net.end_size = end_size;
-}
-
-typedef union {
-    struct sockaddr any;
-    struct sockaddr_in in4;
-    struct sockaddr_in6 in6;
-} net_end_t;
-
-static void *net_bytes(const unsigned char *data, int length) {
-    void *array = spacebound_new_primitive_array('B', length);
-    for (int i = 0; i < length; i++) {
-        ((int8_t *)ARRAY_DATA(array))[i] = (signed char)data[i];
-    }
-    return array;
-}
-
-static void *net_address(const net_end_t *end, void *host) {
-    void *bytes = end->any.sa_family == AF_INET6 ? net_bytes(end->in6.sin6_addr.s6_addr, 16)
-                                                 : net_bytes((const unsigned char *)&end->in4.sin_addr, 4);
-    return net.make(host, bytes);
-}
-
-// The JVM lets IPv6 sockets reach IPv4 addresses, unless a property says to
-// use IPv4 only.
-static int net_supports(int family) {
-    int fd = socket(family, SOCK_STREAM, 0);
-    if (fd < 0) {
-        return 0;
-    }
-    close(fd);
-    return 1;
-}
-
-int spacebound_net_ipv4(void) {
-    return net_supports(AF_INET);
-}
-
-int spacebound_net_ipv6(void) {
-    static int known = -1;
-    int answer = __atomic_load_n(&known, __ATOMIC_RELAXED);
-    if (answer < 0) {
-        void *only = spacebound_system_get_property0(LITERAL("java.net.preferIPv4Stack"));
-        answer = net_supports(AF_INET6) && !(only && sb_string_utf8_length((string_t *)only) == 4
-            && strncasecmp(sb_string_utf8((string_t *)only), "true", 4) == 0);
-#ifdef __linux__
-        // No interface has an IPv6 address when the file is empty.
-        FILE *interfaces = fopen("/proc/net/if_inet6", "r");
-        int has_one = interfaces && fgetc(interfaces) != EOF;
-        if (interfaces) {
-            fclose(interfaces);
-        }
-        answer = answer && has_one;
-#endif
-        __atomic_store_n(&known, answer, __ATOMIC_RELAXED);
-    }
-    return answer;
-}
-
-static int net_end_of(void *address, int port, int prefers6, net_end_t *end) {
-    memset(end, 0, sizeof(*end));
-    int is6 = *(spacebound_class_t **)address == net.address6;
-    void *array = is6 ? net.bytes6(address) : net.bytes4(address);
-    unsigned char bytes[16];
-    for (int i = 0; i < (is6 ? 16 : 4); i++) {
-        bytes[i] = (unsigned char)((int8_t *)ARRAY_DATA(array))[i];
-    }
-    if (!is6 && !(prefers6 && spacebound_net_ipv6())) {
-        end->in4.sin_family = AF_INET;
-        end->in4.sin_port = htons((uint16_t)port);
-        memcpy(&end->in4.sin_addr, bytes, 4);
-        return sizeof(end->in4);
-    }
-    if (!spacebound_net_ipv6()) {
-        spacebound_throw_builtin("java/net/SocketException", "IPv6 protocol family unavailable");
-        return -1;
-    }
-    end->in6.sin6_family = AF_INET6;
-    end->in6.sin6_port = htons((uint16_t)port);
-    unsigned char *to = end->in6.sin6_addr.s6_addr;
-    if (is6) {
-        memcpy(to, bytes, 16);
-        end->in6.sin6_scope_id = (uint32_t)net.scope6(address);
-    } else if (memcmp(bytes, "\0\0\0\0", 4) != 0) {
-        // An IPv4 address, as IPv6 writes it. The wildcard stays the wildcard.
-        to[10] = 0xFF;
-        to[11] = 0xFF;
-        memcpy(to + 12, bytes, 4);
-    }
-    return sizeof(end->in6);
-}
-
-static int net_throw(int error) {
-    const char *name = "java/net/SocketException";
-    switch (error) {
-    case EINPROGRESS: return 0;
-    case EPROTO: name = "java/net/ProtocolException"; break;
-    case ECONNREFUSED:
-    case ETIMEDOUT:
-    case ENOTCONN: name = "java/net/ConnectException"; break;
-    case EHOSTUNREACH: name = "java/net/NoRouteToHostException"; break;
-    case EADDRINUSE:
-    case EADDRNOTAVAIL:
-    case EACCES:
-    case EPERM: name = "java/net/BindException"; break;
-    default: break;
-    }
-    spacebound_throw_builtin(name, strerror(error));
-    return IOS_THROWN;
-}
-
-int spacebound_net_socket(int prefers6, int stream, int reuse, int loopback) {
-    (void)loopback; // Windows only.
-    int is6 = prefers6 && spacebound_net_ipv6();
-    int fd = socket(is6 ? AF_INET6 : AF_INET, stream ? SOCK_STREAM : SOCK_DGRAM, 0);
-    if (fd < 0) {
-        return net_throw(errno);
-    }
-    int off = 0;
-    int on = 1;
-    if (is6 && setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof(off)) < 0
-        || reuse && setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) < 0)
-    {
-        int error = errno;
-        close(fd);
-        return net_throw(error);
-    }
-#ifdef SO_NOSIGPIPE
-    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
-#endif
-    return fd;
-}
-
-void spacebound_net_bind(int32_t *fd, int prefers6, int exclusive, void *address, int port) {
-    (void)exclusive; // Windows only.
-    net_end_t end;
-    int length = net_end_of(address, port, prefers6, &end);
-    if (length < 0) {
-        return;
-    }
-    if (bind(*fd, &end.any, (socklen_t)length) != 0) {
-        net_throw(errno);
-    }
-}
-
-void spacebound_net_listen(int32_t *fd, int backlog) {
-    if (listen(*fd, backlog) < 0) {
-        net_throw(errno);
-    }
-}
-
-int spacebound_net_connect(int prefers6, int32_t *fd, void *address, int port) {
-    net_end_t end;
-    int length = net_end_of(address, port, prefers6, &end);
-    if (length < 0) {
-        return IOS_THROWN;
-    }
-    sb_gc_enter_safe();
-    int failed = connect(*fd, &end.any, (socklen_t)length) != 0;
-    int error = errno;
-    sb_gc_leave_safe();
-    if (!failed) {
-        return 1;
-    }
-    if (error == EINPROGRESS) {
-        return IOS_UNAVAILABLE;
-    }
-    return error == EINTR ? IOS_INTERRUPTED : net_throw(error);
-}
-
-int spacebound_net_accept(int32_t *fd, int32_t *made, void *ends) {
-    net_end_t end;
-    socklen_t length = sizeof(end);
-    int accepted;
-    int error;
-    int listening = *fd;
-    sb_gc_enter_safe();
-    do {
-        length = sizeof(end);
-        accepted = accept(listening, &end.any, &length);
-        error = errno;
-    } while (accepted < 0 && error == ECONNABORTED);
-    sb_gc_leave_safe();
-    if (accepted < 0) {
-        if (error == EAGAIN || error == EWOULDBLOCK) {
-            return IOS_UNAVAILABLE;
-        }
-        return error == EINTR ? IOS_INTERRUPTED : net_throw(error);
-    }
-#ifdef SO_NOSIGPIPE
-    int on = 1;
-    setsockopt(accepted, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
-#endif
-    *made = accepted;
-    void *address = net_address(&end, NULL);
-    void *object = spacebound_alloc((size_t)net.end_size);
-    *(spacebound_class_t **)object = net.end;
-    net.init_end(
-        object, address, ntohs(end.any.sa_family == AF_INET6 ? end.in6.sin6_port : end.in4.sin_port));
-    ((void **)ARRAY_DATA(ends))[0] = object;
-    sb_gc_touch(ARRAY_DATA(ends));
-    return 1;
-}
-
-void spacebound_net_shutdown(int32_t *fd, int how) {
-    int which = how == 0 ? SHUT_RD : how == 1 ? SHUT_WR : SHUT_RDWR;
-    if (shutdown(*fd, which) < 0 && errno != ENOTCONN) {
-        net_throw(errno);
-    }
-}
-
-static int net_name(int32_t *fd, int remote, net_end_t *end) {
-    socklen_t length = sizeof(*end);
-    memset(end, 0, sizeof(*end));
-    if ((remote ? getpeername(*fd, &end->any, &length) : getsockname(*fd, &end->any, &length)) < 0) {
-#ifdef __APPLE__
-        // XNU says EINVAL for a socket that the other end has closed.
-        if (remote && errno == EINVAL) {
-            errno = ENOTCONN;
-        }
-#endif
-        net_throw(errno);
-        return 0;
-    }
-    return 1;
-}
-
-static int net_port(int32_t *fd, int remote) {
-    net_end_t end;
-    if (!net_name(fd, remote, &end)) {
-        return IOS_THROWN;
-    }
-    return ntohs(end.any.sa_family == AF_INET6 ? end.in6.sin6_port : end.in4.sin_port);
-}
-
-int spacebound_net_local_port(int32_t *fd) {
-    return net_port(fd, 0);
-}
-
-int spacebound_net_remote_port(int32_t *fd) {
-    return net_port(fd, 1);
-}
-
-void *spacebound_net_local_address(int32_t *fd) {
-    net_end_t end;
-    return net_name(fd, 0, &end) ? net_address(&end, NULL) : NULL;
-}
-
-void *spacebound_net_remote_address(int32_t *fd) {
-    net_end_t end;
-    return net_name(fd, 1, &end) ? net_address(&end, NULL) : NULL;
-}
-
-int spacebound_net_get_option(int32_t *fd, int converts, int level, int option) {
-    int value = 0;
-    struct linger linger = {0, 0};
-    unsigned char small = 0;
-    void *to = &value;
-    socklen_t length = sizeof(value);
-    if (level == IPPROTO_IP && (option == IP_MULTICAST_TTL || option == IP_MULTICAST_LOOP)) {
-        to = &small;
-        length = sizeof(small);
-    } else if (level == SOL_SOCKET && option == SO_LINGER) {
-        to = &linger;
-        length = sizeof(linger);
-    }
-    if (getsockopt(*fd, level, option, to, &length) < 0) {
-        return net_throw(errno);
-    }
-    if (to == &small) {
-        return small;
-    }
-    if (to == &linger) {
-        return linger.l_onoff ? linger.l_linger : -1;
-    }
-#ifdef __linux__
-    // Linux gives twice the size that was set.
-    if (converts && level == SOL_SOCKET && (option == SO_SNDBUF || option == SO_RCVBUF)) {
-        value /= 2;
-    }
-#else
-    (void)converts;
-#endif
-    return value;
-}
-
-void spacebound_net_set_option(int32_t *fd, int converts, int level, int option, int value, int is6) {
-    struct linger linger = {value >= 0, value >= 0 ? value : 0};
-    unsigned char small = (unsigned char)value;
-    const void *from = &value;
-    socklen_t length = sizeof(value);
-    if (level == IPPROTO_IP && (option == IP_MULTICAST_TTL || option == IP_MULTICAST_LOOP)) {
-        from = &small;
-        length = sizeof(small);
-    } else if (level == SOL_SOCKET && option == SO_LINGER) {
-        from = &linger;
-        length = sizeof(linger);
-    }
-    if (converts && level == IPPROTO_IP && option == IP_TOS) {
-#ifdef __linux__
-        int class = value;
-        if (spacebound_net_ipv6()) {
-            setsockopt(*fd, IPPROTO_IPV6, IPV6_TCLASS, &class, sizeof(class));
-        }
-#endif
-        value &= 0xFE;
-    }
-#ifdef __APPLE__
-    if (converts && level == SOL_SOCKET && (option == SO_SNDBUF || option == SO_RCVBUF)) {
-        // The system refuses a size over its limit instead of using the limit.
-        int limit = 0;
-        size_t size = sizeof(limit);
-        if (sysctlbyname("kern.ipc.maxsockbuf", &limit, &size, NULL, 0) == 0 && value > limit) {
-            value = limit;
-        }
-    }
-#endif
-    if (converts && level == SOL_SOCKET && option == SO_RCVBUF && value < 1024) {
-        value = 1024;
-    }
-    if (setsockopt(*fd, level, option, from, length) < 0) {
-        net_throw(errno);
-        return;
-    }
-#ifdef __linux__
-    if (level == IPPROTO_IPV6 && option == IPV6_TCLASS && is6) {
-        // For the IPv4 addresses that the socket reaches.
-        setsockopt(*fd, IPPROTO_IP, IP_TOS, from, length);
-    }
-#else
-    (void)is6;
-#endif
-}
-
-static int net_poll(int fd, int events, long long timeout, int *error) {
-    struct pollfd one = {fd, (short)events, 0};
-    int wait = timeout < -1 ? -1 : timeout > INT_MAX ? INT_MAX : (int)timeout;
-    sb_gc_enter_safe();
-    int count = poll(&one, 1, wait);
-    *error = errno;
-    sb_gc_leave_safe();
-    return count < 0 ? -1 : count == 0 ? 0 : one.revents;
-}
-
-int spacebound_net_poll(int32_t *fd, int events, long long timeout) {
-    int error;
-    int found = net_poll(*fd, events, timeout, &error);
-    if (found < 0) {
-        return error == EINTR ? 0 : net_throw(error);
-    }
-    return found;
-}
-
-static unsigned short icmp_checksum(const unsigned char *data, size_t length) {
-    unsigned long sum = 0;
-    while (length > 1) {
-        sum += ((unsigned short)data[0] << 8) | data[1];
-        data += 2;
-        length -= 2;
-    }
-    if (length) {
-        sum += (unsigned short)data[0] << 8;
-    }
-    while (sum >> 16) {
-        sum = (sum & 0xffff) + (sum >> 16);
-    }
-    return (unsigned short)~sum;
-}
-
-static int ping4_address(const unsigned char *addr, int timeout_ms, const unsigned char *source, int ttl) {
-    if (!addr || timeout_ms <= 0) {
-        return 0;
-    }
-    if (addr[0] == 127) {
-        return 1;
-    }
-    int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
-    if (fd < 0) {
-        return 0;
-    }
-    if (source) {
-        struct sockaddr_in local;
-        memset(&local, 0, sizeof(local));
-        local.sin_family = AF_INET;
-        memcpy(&local.sin_addr, source, 4);
-        bind(fd, (struct sockaddr *)&local, sizeof(local));
-    }
-    if (ttl > 0) {
-        setsockopt(fd, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl));
-    }
-    struct sockaddr_in target;
-    memset(&target, 0, sizeof(target));
-    target.sin_family = AF_INET;
-    memcpy(&target.sin_addr, addr, 4);
-    unsigned char packet[8] = {8, 0, 0, 0, 0, 1, 0, 0};
-    unsigned short sum = icmp_checksum(packet, sizeof(packet));
-    packet[2] = (unsigned char)(sum >> 8);
-    packet[3] = (unsigned char)sum;
-    int sent = (int)sendto(fd, packet, sizeof(packet), 0, (struct sockaddr *)&target, sizeof(target));
-    if (sent < 0) {
-        close(fd);
-        return 0;
-    }
-    struct pollfd pfd = {fd, POLLIN, 0};
-    int ready = poll(&pfd, 1, timeout_ms);
-    int reachable = 0;
-    if (ready > 0) {
-        unsigned char reply[64];
-        ssize_t got = recv(fd, reply, sizeof(reply), 0);
-        if (got >= 2 && reply[0] == 0) {
-            reachable = 1;
-        }
-    }
-    close(fd);
-    return reachable;
-}
-
-static int ping6_address(const unsigned char *addr, int timeout_ms, const unsigned char *source, int scope) {
-    if (!addr || timeout_ms <= 0) {
-        return 0;
-    }
-    static const unsigned char loopback[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
-    if (memcmp(addr, loopback, 16) == 0) {
-        return 1;
-    }
-    int fd = socket(AF_INET6, SOCK_DGRAM, IPPROTO_ICMPV6);
-    if (fd < 0) {
-        return 0;
-    }
-    if (source) {
-        struct sockaddr_in6 local;
-        memset(&local, 0, sizeof(local));
-        local.sin6_family = AF_INET6;
-        memcpy(&local.sin6_addr, source, 16);
-        bind(fd, (struct sockaddr *)&local, sizeof(local));
-    }
-    struct sockaddr_in6 target;
-    memset(&target, 0, sizeof(target));
-    target.sin6_family = AF_INET6;
-    memcpy(&target.sin6_addr, addr, 16);
-    target.sin6_scope_id = (uint32_t)scope;
-    unsigned char packet[8] = {128, 0, 0, 0, 0, 1, 0, 0};
-    int sent = (int)sendto(fd, packet, sizeof(packet), 0, (struct sockaddr *)&target, sizeof(target));
-    if (sent < 0) {
-        close(fd);
-        return 0;
-    }
-    struct pollfd pfd = {fd, POLLIN, 0};
-    int ready = poll(&pfd, 1, timeout_ms);
-    int reachable = 0;
-    if (ready > 0) {
-        unsigned char reply[64];
-        ssize_t got = recv(fd, reply, sizeof(reply), 0);
-        if (got >= 2 && reply[0] == 129) {
-            reachable = 1;
-        }
-    }
-    close(fd);
-    return reachable;
-}
-
-int spacebound_inet4_reachable(void *impl, void *address, int timeout, void *source, int ttl) {
-    (void)impl;
-    if (!address || ((array_header_t *)address)->length != 4) {
-        return 0;
-    }
-    const unsigned char *source_bytes =
-        source && ((array_header_t *)source)->length == 4 ? (const unsigned char *)ARRAY_DATA(source) : NULL;
-    return ping4_address((const unsigned char *)ARRAY_DATA(address), timeout, source_bytes, ttl);
-}
-
-int spacebound_inet6_reachable(
-    void *impl, void *address, int scope, int timeout, void *source, int ttl, int source_scope) {
-    (void)impl;
-    (void)ttl;
-    (void)source_scope;
-    if (!address || ((array_header_t *)address)->length != 16) {
-        return 0;
-    }
-    const unsigned char *source_bytes =
-        source && ((array_header_t *)source)->length == 16 ? (const unsigned char *)ARRAY_DATA(source) : NULL;
-    return ping6_address((const unsigned char *)ARRAY_DATA(address), timeout, source_bytes, scope);
-}
-
-int spacebound_net_poll_selector(long long address, int nfds, int timeout) {
-    int result;
-    NIO_CALL(result, poll((struct pollfd *)(intptr_t)address, (nfds_t)nfds, timeout));
-    if (result < 0) {
-        return nio_errno == EINTR ? -3 : net_throw(nio_errno);
-    }
-    return result;
-}
-
-int spacebound_net_poll_connect(int32_t *fd, long long timeout) {
-    int error;
-    int found = net_poll(*fd, POLLOUT, timeout, &error);
-    if (found < 0) {
-        if (error != EINTR) {
-            net_throw(error);
-        }
-        return 0;
-    }
-    if (found == 0) {
-        return 0;
-    }
-    int failed = 0;
-    socklen_t length = sizeof(failed);
-    if (getsockopt(*fd, SOL_SOCKET, SO_ERROR, &failed, &length) < 0) {
-        failed = errno;
-    } else if (!failed && (found & POLLHUP)) {
-        failed = ENOTCONN;
-    }
-    if (failed) {
-        net_throw(failed);
-        return 0;
-    }
-    return 1;
-}
-
-int spacebound_net_available(int32_t *fd) {
-    int count = 0;
-    if (ioctl(*fd, FIONREAD, &count) != 0) {
-        return net_throw(errno);
-    }
-    return count;
-}
-
-#ifdef MSG_NOSIGNAL
-#define NET_NO_SIGNAL MSG_NOSIGNAL
-#else
-#define NET_NO_SIGNAL 0
-#endif
-
-int spacebound_net_send_urgent(int32_t *fd, int byte) {
-    char data = (char)byte;
-    sb_gc_enter_safe();
-    ssize_t count = send(*fd, &data, 1, MSG_OOB | NET_NO_SIGNAL);
-    int error = errno;
-    sb_gc_leave_safe();
-    if (count >= 0) {
-        return (int)count;
-    }
-    if (error == EAGAIN || error == EWOULDBLOCK) {
-        return IOS_UNAVAILABLE;
-    }
-    return error == EINTR ? IOS_INTERRUPTED : net_throw(error);
-}
-
-static int net_failed_transfer(int error) {
-    if (error == EAGAIN || error == EWOULDBLOCK) {
-        return IOS_UNAVAILABLE;
-    }
-    if (error == EINTR) {
-        return IOS_INTERRUPTED;
-    }
-    spacebound_throw_builtin("java/io/IOException", strerror(error));
-    return IOS_THROWN;
-}
-
-int spacebound_net_read(int32_t *fd, long long address, int length) {
-    int number = *fd;
-    sb_gc_enter_safe();
-    ssize_t count = read(number, (void *)(intptr_t)address, (size_t)length);
-    int error = errno;
-    sb_gc_leave_safe();
-    if (count > 0) {
-        return (int)count;
-    }
-    if (count == 0) {
-        return IOS_EOF;
-    }
-    if (error == ECONNRESET || error == EPIPE) {
-        spacebound_throw_builtin("sun/net/ConnectionResetException", "Connection reset");
-        return IOS_THROWN;
-    }
-    return net_failed_transfer(error);
-}
-
-int spacebound_net_write(int32_t *fd, long long address, int length) {
-    int number = *fd;
-    sb_gc_enter_safe();
-    // The dispatcher also writes to pipes.
-    ssize_t count = write(number, (void *)(intptr_t)address, (size_t)length);
-    int error = errno;
-    sb_gc_leave_safe();
-    return count >= 0 ? (int)count : net_failed_transfer(error);
-}
-
-void spacebound_net_configure_blocking(int32_t *fd, int blocking) {
-    int flags = fcntl(*fd, F_GETFL);
-    int wanted = blocking ? flags & ~O_NONBLOCK : flags | O_NONBLOCK;
-    if (flags < 0 || flags != wanted && fcntl(*fd, F_SETFL, wanted) < 0) {
-        throw_errno();
-    }
-}
-
-void spacebound_net_close(int32_t *fd) {
-    int number = *fd;
-    if (number != -1) {
-        *fd = -1;
-        if (close(number) < 0) {
-            throw_errno();
-        }
-    }
-}
-
-// Puts one end of a closed pair in place of the socket, so that a thread that
-// is about to use it finds the end of the stream, and no other file takes its
-// number. `close` follows when no thread uses it any more.
-void spacebound_net_pre_close(int32_t *fd) {
-    static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-    static int marker = -1;
-    pthread_mutex_lock(&mutex);
-    if (marker < 0) {
-        int pair[2];
-        if (socketpair(PF_UNIX, SOCK_STREAM, 0, pair) == 0) {
-            marker = pair[0];
-#ifdef SO_NOSIGPIPE
-            int on = 1;
-            setsockopt(marker, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
-#endif
-            close(pair[1]);
-        }
-    }
-    pthread_mutex_unlock(&mutex);
-    if (marker >= 0 && *fd >= 0 && dup2(marker, *fd) < 0) {
-        throw_errno();
-    }
-}
-
-// A signal makes a blocked system call return.
-#ifdef __linux__
-#define NET_WAKE_SIGNAL (SIGRTMAX - 2)
-#else
-#define NET_WAKE_SIGNAL SIGIO
-#endif
-
-static void net_woken(int signal) {
-    (void)signal;
-}
-
-static void net_handle_wake(void) {
-    struct sigaction action;
-    memset(&action, 0, sizeof(action));
-    action.sa_handler = net_woken;
-    sigemptyset(&action.sa_mask);
-    sigaction(NET_WAKE_SIGNAL, &action, NULL);
-}
-
-static const char *path_text(void *path) {
-    return sb_string_utf8((string_t *)path);
-}
-
-#include "sb_channels.h"
-
-long long spacebound_net_current_thread(void) {
-    static pthread_once_t once = PTHREAD_ONCE_INIT;
-    pthread_once(&once, net_handle_wake);
-    return (long long)(intptr_t)pthread_self();
-}
-
-void spacebound_net_wake(long long thread) {
-    if (thread) {
-        pthread_kill((pthread_t)(intptr_t)thread, NET_WAKE_SIGNAL);
-    }
-}
-
-// Kept for libraries built before InetAddress.resolver() was compiled from
-// the JDK, so that they still link and use the built-in resolver. New builds
-// run the JDK's own ServiceLoader path, including user providers.
-void *spacebound_net_resolver(void) {
-    return *net.resolver;
-}
-
-void *spacebound_net_trace_of(void *exception) {
-    return exception;
-}
-
-void spacebound_net_copy_trace(void *exception, void *from) {
-    const trace_entry_t *trace = NULL;
-    size_t count = 0;
-    if (lookup_exception_trace(from, &trace, &count)) {
-        remember_exception_trace(exception, trace, count);
-    }
-}
-
-void *spacebound_net_same_exception(void *exception, void *end) {
-    (void)end;
-    return exception;
-}
-
-int spacebound_net_is_logged(void *logger, void *level) {
-    (void)logger;
-    (void)level;
-    return 0;
-}
-
-
-// Whether a socket for both kinds of address needs an option for both.
-int spacebound_net_sets_both_options(void) {
-#ifdef __linux__
-    return 1;
-#else
-    return 0;
-#endif
-}
-
-int spacebound_net_mixes_options(void) {
-#ifdef __APPLE__
-    return 0;
-#else
-    return 1;
-#endif
-}
-
-void *spacebound_net_host_name(void *resolver) {
-    (void)resolver;
-    char name[NI_MAXHOST + 1];
-    if (gethostname(name, sizeof(name)) != 0) {
-        snprintf(name, sizeof(name), "localhost");
-    }
-    name[sizeof(name) - 1] = 0;
-    return spacebound_new_string(name, (int)strlen(name));
-}
-
-void *spacebound_net_host_of(void *resolver, void *address) {
-    (void)resolver;
-    net_end_t end;
-    memset(&end, 0, sizeof(end));
-    int length = ((array_header_t *)address)->length;
-    unsigned char *to = length == 4 ? (unsigned char *)&end.in4.sin_addr : end.in6.sin6_addr.s6_addr;
-    for (int i = 0; i < length; i++) {
-        to[i] = (unsigned char)((int8_t *)ARRAY_DATA(address))[i];
-    }
-    end.any.sa_family = length == 4 ? AF_INET : AF_INET6;
-    char name[NI_MAXHOST + 1];
-    sb_gc_enter_safe();
-    int failed = getnameinfo(
-        &end.any, length == 4 ? sizeof(end.in4) : sizeof(end.in6), name, sizeof(name), NULL, 0, NI_NAMEREQD);
-    sb_gc_leave_safe();
-    if (failed) {
-        spacebound_throw_builtin("java/net/UnknownHostException", NULL);
-        return NULL;
-    }
-    return spacebound_new_string(name, (int)strlen(name));
-}
-
-// The bits of InetAddressResolver.LookupPolicy.
-#define LOOKUP_IPV4 1
-#define LOOKUP_IPV6 2
-#define LOOKUP_IPV4_FIRST 4
-#define LOOKUP_IPV6_FIRST 8
-
-static int same_address(const struct addrinfo *a, const struct addrinfo *b) {
-    if (a->ai_family != b->ai_family) {
-        return 0;
-    }
-    const net_end_t *x = (const net_end_t *)a->ai_addr;
-    const net_end_t *y = (const net_end_t *)b->ai_addr;
-    return a->ai_family == AF_INET6
-        ? memcmp(&x->in6.sin6_addr, &y->in6.sin6_addr, 16) == 0 && x->in6.sin6_scope_id == y->in6.sin6_scope_id
-        : memcmp(&x->in4.sin_addr, &y->in4.sin_addr, 4) == 0;
-}
-
-void *spacebound_net_lookup(void *resolver, void *host, int wanted) {
-    (void)resolver;
-    string_t *text = host;
-    struct addrinfo hints;
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_flags = AI_CANONNAME;
-    hints.ai_family = !(wanted & LOOKUP_IPV6) ? AF_INET : !(wanted & LOOKUP_IPV4) ? AF_INET6 : AF_UNSPEC;
-    struct addrinfo *found = NULL;
-    char *name = strndup(sb_string_utf8(text), (size_t)sb_string_utf8_length(text));
-    sb_gc_enter_safe();
-    int failed = getaddrinfo(name, NULL, &hints, &found);
-    int error = errno;
-    sb_gc_leave_safe();
-    if (failed) {
-        const char *reason = failed == EAI_SYSTEM ? strerror(error) : gai_strerror(failed);
-        size_t size = strlen(name) + strlen(reason) + 3;
-        char *message = malloc(size);
-        snprintf(message, size, "%s: %s", name, reason);
-        spacebound_throw_builtin("java/net/UnknownHostException", message);
-        free(message);
-        free(name);
-        return NULL;
-    }
-    free(name);
-    struct addrinfo *kept[256];
-    int count = 0;
-    // First the family that goes first, if one does.
-    int first = wanted & LOOKUP_IPV6_FIRST ? AF_INET6 : wanted & LOOKUP_IPV4_FIRST ? AF_INET : AF_UNSPEC;
-    for (int pass = first == AF_UNSPEC ? 1 : 0; pass < 2; pass++) {
-        for (struct addrinfo *one = found; one && count < 256; one = one->ai_next) {
-            if (one->ai_family != AF_INET && one->ai_family != AF_INET6
-                || first != AF_UNSPEC && (one->ai_family == first) != (pass == 0))
-            {
-                continue;
-            }
-            int known = 0;
-            for (int i = 0; i < count; i++) {
-                known |= same_address(kept[i], one);
-            }
-            if (!known) {
-                kept[count++] = one;
-            }
-        }
-    }
-    void *addresses = spacebound_new_objarray(net.address, count);
-    for (int i = 0; i < count && !spacebound_pending; i++) {
-        ((void **)ARRAY_DATA(addresses))[i] = net_address((const net_end_t *)kept[i]->ai_addr, host);
-    }
-    freeaddrinfo(found);
-    return addresses;
-}
-
-void *spacebound_net_lookup_ipv4(void *resolver, void *host) {
-    return spacebound_net_lookup(resolver, host, LOOKUP_IPV4);
-}
-
-int spacebound_net_is_bound(void *address) {
-    net_end_t end;
-    int length = net_end_of(address, 0, 0, &end);
-    if (length < 0) {
-        return 0;
-    }
-    int fd = socket(end.any.sa_family, SOCK_DGRAM, 0);
-    int bound = fd >= 0 && bind(fd, &end.any, (socklen_t)length) == 0;
-    if (fd >= 0) {
-        close(fd);
-    }
-    return bound;
-}
-
-// jdk.internal.access.JavaNioAccess. No buffer belongs to an arena.
-int spacebound_buffer_has_session(void *access, void *buffer) {
-    (void)access;
-    (void)buffer;
-    return 0;
-}
-
-void spacebound_buffer_session(void *access, void *buffer) {
-    (void)access;
-    (void)buffer;
-}
-
-long long spacebound_buffer_address(void *access, long long *address) {
-    (void)access;
-    return *address;
-}
-
-static struct flock channel_lock(short type, long long position, long long size) {
-    struct flock lock;
-    memset(&lock, 0, sizeof(lock));
-    lock.l_whence = SEEK_SET;
-    lock.l_start = (off_t)position;
-    lock.l_len = size == INT64_MAX ? 0 : (off_t)size;
-    lock.l_type = type;
-    return lock;
-}
-
-// 0 locked, -1 held by another process, 2 interrupted.
-int spacebound_channel_lock(int32_t *fd, int blocking, long long position, long long size, int shared) {
-    struct flock lock = channel_lock(shared ? F_RDLCK : F_WRLCK, position, size);
-    sb_gc_enter_safe();
-    int failed = fcntl(*fd, blocking ? F_SETLKW : F_SETLK, &lock) < 0;
-    int error = errno;
-    sb_gc_leave_safe();
-    if (!failed) {
-        return 0;
-    }
-    if (!blocking && (error == EAGAIN || error == EACCES)) {
-        return -1;
-    }
-    if (error == EINTR) {
-        return 2;
-    }
-    errno = error;
-    throw_errno();
-    return 0;
-}
-
-void spacebound_channel_release(int32_t *fd, long long position, long long size) {
-    struct flock lock = channel_lock(F_UNLCK, position, size);
-    int result;
-    NIO_CALL(result, fcntl(*fd, F_SETLK, &lock));
-    channel_result(result);
-}
-
-void spacebound_channel_close(int fd) {
-    int result;
-    NIO_CALL(result, close(fd));
-    channel_result(result);
-}
-
-int spacebound_channel_number(int32_t *fd) {
-    return *fd;
-}
-
-void spacebound_channel_set_number(int32_t *fd, int number) {
-    *fd = number;
-}
-
-int spacebound_page_size(void) {
-    return (int)sysconf(_SC_PAGESIZE);
-}
-
-// java.io.UnixFileSystem. A File arrives as its path.
-
-int spacebound_ufs_attributes(void *system, void *path) {
-    (void)system;
-    struct stat st;
-    if (sb_file_stat(path_text(path), &st) != 0) {
-        return 0;
-    }
-    return 1 | (S_ISREG(st.st_mode) ? 2 : 0) | (S_ISDIR(st.st_mode) ? 4 : 0);
-}
-
-int spacebound_ufs_check_access(void *system, void *path, int access_mode) {
-    (void)system;
-    int mode = (access_mode & 4 ? R_OK : 0) | (access_mode & 2 ? W_OK : 0) | (access_mode & 1 ? X_OK : 0);
-    return sb_file_access(path_text(path), mode) == 0;
-}
-
-long long spacebound_ufs_last_modified(void *system, void *path) {
-    (void)system;
-    struct stat st;
-    if (sb_file_stat(path_text(path), &st) != 0) {
-        return 0;
-    }
-#ifdef __APPLE__
-    struct timespec at = st.st_mtimespec;
-#else
-    struct timespec at = st.st_mtim;
-#endif
-    return (long long)at.tv_sec * 1000 + at.tv_nsec / 1000000;
-}
-
-long long spacebound_ufs_length(void *system, void *path) {
-    (void)system;
-    struct stat st;
-    return sb_file_stat(path_text(path), &st) == 0 ? (long long)st.st_size : 0;
-}
-
-int spacebound_ufs_set_permission(void *system, void *path, int access_mode, int enable, int owner_only) {
-    (void)system;
-    int bits = access_mode & 7;
-    mode_t change = (mode_t)(owner_only ? bits << 6 : bits << 6 | bits << 3 | bits);
-    struct stat st;
-    if (sb_file_stat(path_text(path), &st) != 0) {
-        return 0;
-    }
-    mode_t mode = (mode_t)(st.st_mode & 07777);
-    return chmod(path_text(path), enable ? mode | change : mode & (mode_t)~change) == 0;
-}
-
-int spacebound_ufs_create_exclusively(void *system, void *path) {
-    (void)system;
-    if (strcmp(path_text(path), "/") == 0) {
-        return 0;
-    }
-    int fd = open(path_text(path), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
-    if (fd < 0) {
-        if (errno != EEXIST) {
-            throw_errno();
-        }
-        return 0;
-    }
-    close(fd);
-    return 1;
-}
-
-int spacebound_ufs_delete(void *system, void *path) {
-    (void)system;
-    return remove(path_text(path)) == 0;
-}
-
-void *spacebound_ufs_list(void *system, void *path) {
-    (void)system;
-    listing_t *list = sb_list_directory(path_text(path));
-    if (!list) {
-        return NULL;
-    }
-    void *array = spacebound_new_objarray(&spacebound_String_class, list->count);
-    for (int i = 0; i < list->count; i++) {
-        ((void **)ARRAY_DATA(array))[i] = string_of(list->names[i]);
-    }
-    sb_listing_free(list);
-    return array;
-}
-
-int spacebound_ufs_create_directory(void *system, void *path) {
-    (void)system;
-    return mkdir(path_text(path), 0777) == 0;
-}
-
-int spacebound_ufs_rename(void *system, void *from, void *to) {
-    (void)system;
-    return rename(path_text(from), path_text(to)) == 0;
-}
-
-int spacebound_ufs_set_last_modified(void *system, void *path, long long millis) {
-    (void)system;
-    struct stat st;
-    if (sb_file_stat(path_text(path), &st) != 0) {
-        return 0;
-    }
-    struct timeval times[2] = {{.tv_sec = st.st_atime, .tv_usec = 0}, micros_to_timeval(millis * 1000)};
-#ifdef __APPLE__
-    times[0].tv_usec = (int)(st.st_atimespec.tv_nsec / 1000);
-#else
-    times[0].tv_usec = st.st_atim.tv_nsec / 1000;
-#endif
-    return utimes(path_text(path), times) == 0;
-}
-
-int spacebound_ufs_set_read_only(void *system, void *path) {
-    return spacebound_ufs_set_permission(system, path, 2, 0, 0);
-}
-
-// 0 the whole file system, 1 free, 2 free for this user.
-long long spacebound_ufs_space(void *system, void *path, int which) {
-    (void)system;
-    struct statvfs st;
-    if (statvfs(path_text(path), &st) != 0) {
-        return 0;
-    }
-    unsigned long long blocks = which == 0 ? st.f_blocks : which == 1 ? st.f_bfree : st.f_bavail;
-    return (long long)(blocks * st.f_frsize);
-}
-
-long long spacebound_ufs_name_max(void *system, void *path) {
-    (void)system;
-    long length = pathconf(path_text(path), _PC_NAME_MAX);
-    return length == -1 ? 255 : length;
-}
-
-// Removes "." and "name/.." from an absolute path.
-static void collapse_path(char *path) {
-    char *out = path;
-    for (char *in = path; *in;) {
-        char *end = strchr(in + 1, '/');
-        size_t length = end ? (size_t)(end - in) : strlen(in);
-        if (length == 3 && memcmp(in, "/..", 3) == 0) {
-            while (out > path && *--out != '/') {
-            }
-        } else if (!(length == 2 && memcmp(in, "/.", 2) == 0) && length > 1) {
-            memmove(out, in, length);
-            out += length;
-        }
-        in += length;
-    }
-    if (out == path) {
-        *out++ = '/';
-    }
-    *out = '\0';
-}
-
-// The real path of as much of the path as exists, then the rest.
-void *spacebound_ufs_canonicalize(void *system, void *path) {
-    (void)system;
-    const char *text = path_text(path);
-    char resolved[PATH_MAX + 1];
-    if (realpath(text, resolved)) {
-        return string_of(resolved);
-    }
-    size_t length = strlen(text);
-    if (length >= PATH_MAX) {
-        errno = ENAMETOOLONG;
-        throw_errno();
-        return NULL;
-    }
-    char prefix[PATH_MAX + 1];
-    char whole[2 * PATH_MAX + 2];
-    memcpy(prefix, text, length + 1);
-    snprintf(whole, sizeof(whole), "%s", text);
-    for (size_t cut = length; cut > 0; cut--) {
-        if (prefix[cut] != '/') {
-            continue;
-        }
-        prefix[cut] = '\0';
-        if (realpath(prefix, resolved)) {
-            size_t end = strlen(resolved);
-            snprintf(whole, sizeof(whole), "%s%s", end > 0 && resolved[end - 1] == '/' ? "" : resolved, text + cut);
-            break;
-        }
-        if (errno != ENOENT && errno != ENOTDIR && errno != EACCES) {
-            throw_errno();
-            return NULL;
-        }
-    }
-    collapse_path(whole);
-    return string_of(whole);
+    return spacebound_system_get_property0(sb_string_of(name));
 }
 
 
@@ -14257,34 +12031,6 @@ int spacebound_bytes_mismatch(void *a, void *b, int length) {
     }
     return -1;
 }
-
-// jdk.internal.access.JavaIOFileDescriptorAccess, on the address of a field
-// of the descriptor: its number or whether it appends.
-int spacebound_fd_access_get(void *access, int32_t *field) {
-    (void)access;
-    return *field;
-}
-
-void spacebound_fd_access_set(void *access, int32_t *field, int value) {
-    (void)access;
-    *field = value;
-}
-
-int spacebound_fd_access_get_append(void *access, int8_t *field) {
-    (void)access;
-    return *field;
-}
-
-void spacebound_fd_access_set_append(void *access, int8_t *field, int value) {
-    (void)access;
-    *field = (int8_t)value;
-}
-
-void spacebound_fd_access_close(void *access, int32_t *fd) {
-    (void)access;
-    spacebound_fd_close(fd);
-}
-
 
 void *spacebound_file_encoding(void) {
     return LITERAL("UTF-8");
@@ -14777,7 +12523,7 @@ void *spacebound_content_type(void *map, void *name) {
     if (!type) {
         type = content_type_of(sb_string_utf8(s), length);
     }
-    return type ? string_of(type) : NULL;
+    return type ? sb_string_of(type) : NULL;
 }
 
 // The date in the headers of a file URL, "EEE, dd MMM yyyy HH:mm:ss 'GMT'".
@@ -15625,7 +13371,7 @@ static reflect_reg_t *bundle_of(spacebound_class_t *cls) {
 // in the image. A class literal is the one here, and so is a superclass, but
 // the image has the methods. So reflection has to describe both.
 static void describe_builtin_twin(const reflect_reg_t *reg) {
-    spacebound_class_t *seen = lookup(reg->bundle.declaring->name);
+    spacebound_class_t *seen = sb_lookup_class(reg->bundle.declaring->name);
     if (!(reg->bundle.calls & REFLECT_CALLS_METHODS) || !seen || bundle_for(seen)
         || ((reg->bundle.class_modifiers & 0x0200) == 0 && seen != &spacebound_Object_class)) {
         return;
@@ -15668,7 +13414,7 @@ static int *no_calls(int count) {
 
 // The object for a class that the runtime has the methods of, or makes now.
 static spacebound_class_t *described_class(const char *name) {
-    spacebound_class_t *target = lookup(name);
+    spacebound_class_t *target = sb_lookup_class(name);
     if (!target) {
         target = reflect_table(0, sizeof(spacebound_class_t));
         target->cls = &spacebound_Class_class;
@@ -16398,7 +14144,7 @@ static const nesting_t *nesting_of(spacebound_class_t *cls);
 // The name with a dot in front of each member class. 0 for a local or
 // anonymous class and for a member of one, which have no canonical name.
 static int write_canonical_name(const char *binary, char *out, size_t capacity) {
-    spacebound_class_t *cls = lookup(binary);
+    spacebound_class_t *cls = sb_lookup_class(binary);
     const nesting_t *nesting = cls ? nesting_of(cls) : NULL;
     if (!nesting) {
         snprintf(out, capacity, "%s", binary);
@@ -16879,7 +14625,7 @@ static spacebound_class_t *outlined_class(const char *name) {
         return NULL;
     }
     // Before the lock, because these can be outlines too.
-    spacebound_class_t *super = lookup(outline->superclass ? outline->superclass : "java/lang/Object");
+    spacebound_class_t *super = sb_lookup_class(outline->superclass ? outline->superclass : "java/lang/Object");
     int count = 0;
     for (const char *c = outline->interfaces; *c; c++) {
         count += *c == ';';
@@ -16889,7 +14635,7 @@ static spacebound_class_t *outlined_class(const char *name) {
     for (int i = 0; i < count; i++) {
         size_t length = strcspn(text, ";");
         direct[i] = reflect_text(text, length, "");
-        lookup(direct[i]);
+        sb_lookup_class(direct[i]);
         text += length + 1;
     }
     pthread_mutex_lock(&mu);
@@ -16967,7 +14713,7 @@ static void *builtin_class_interfaces(spacebound_class_t *cls) {
         char name[512];
         snprintf(name, sizeof(name), "%.*s", (int)strcspn(text + 1, "<;"), text + 1);
         text = signature_type_end(text);
-        void *interface = lookup(name);
+        void *interface = sb_lookup_class(name);
         if (!interface) {
             snprintf(what, sizeof(what), "java/lang/Class.getInterfaces() for %s, whose %s is not in the program",
                 cls->name, name);
@@ -16984,7 +14730,7 @@ void *spacebound_class_get_interfaces(void *token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    spacebound_class_t *classTok = lookup("java/lang/Class");
+    spacebound_class_t *classTok = sb_lookup_class("java/lang/Class");
     if (!classTok) {
         spacebound_trap_unimplemented_jdk("java/lang/Class.getInterfaces");
         return NULL;
@@ -16998,8 +14744,8 @@ void *spacebound_class_get_interfaces(void *token) {
             return NULL;
         }
         void **slots = (void **)((uint8_t *)arr + sizeof(array_header_t));
-        slots[0] = lookup("java/lang/Cloneable");
-        slots[1] = lookup("java/io/Serializable");
+        slots[0] = sb_lookup_class("java/lang/Cloneable");
+        slots[1] = sb_lookup_class("java/io/Serializable");
         if (!slots[0] || !slots[1]) {
             spacebound_trap_unimplemented_jdk("java/lang/Class.getInterfaces");
             return NULL;
@@ -17023,7 +14769,7 @@ void *spacebound_class_get_interfaces(void *token) {
         return arr;
     }
     for (int i = 0; i < count; i++) {
-        spacebound_class_t *t = names[i] ? lookup(names[i]) : NULL;
+        spacebound_class_t *t = names[i] ? sb_lookup_class(names[i]) : NULL;
         if (!t) {
             // An uncompiled interface: the closed image cannot name it.
             char msg[640];
@@ -17053,7 +14799,7 @@ void *spacebound_class_for_generic_type(void *name, int initialize, void *loader
     for (char *c = binary; *c; c++) {
         *c = *c == '.' ? '/' : *c;
     }
-    spacebound_class_t *cls = lookup(binary);
+    spacebound_class_t *cls = sb_lookup_class(binary);
     if (!cls && !origin_of_binary(binary).module) {
         // The inputs do not have it.
         spacebound_throw_builtin("java/lang/ClassNotFoundException", sb_string_utf8((string_t *)name));
@@ -17101,7 +14847,7 @@ static void *class_generics(spacebound_class_t *cls, const char *what) {
 }
 
 static void *no_type_parameters(const char *what) {
-    spacebound_class_t *variable = lookup("java/lang/reflect/TypeVariable");
+    spacebound_class_t *variable = sb_lookup_class("java/lang/reflect/TypeVariable");
     if (!variable) {
         spacebound_trap_unimplemented_jdk(what);
     }
@@ -17344,7 +15090,7 @@ void *spacebound_class_enclosing_class(void *cls) {
     if (!nesting) {
         return NULL;
     }
-    void *enclosing = lookup(nesting->enclosing);
+    void *enclosing = sb_lookup_class(nesting->enclosing);
     if (!enclosing) {
         char what[600];
         snprintf(what, sizeof(what), "java/lang/Class.getEnclosingClass() for %s, which is not in the program",
@@ -17425,7 +15171,7 @@ void *spacebound_class_member_classes(void *cls) {
         char name[1024];
         snprintf(name, sizeof(name), "%.*s", length, names);
         names += length + 1;
-        void *member = lookup(name);
+        void *member = sb_lookup_class(name);
         if (!member) {
             spacebound_throw_builtin("java/lang/NoClassDefFoundError", name);
             return NULL;
@@ -18028,7 +15774,7 @@ static spacebound_class_t *declaring_interface(
     spacebound_class_t *best = NULL;
     direct_iface_reg_t *direct = direct_interfaces_of(cls);
     for (int i = 0; direct && i < direct->count; i++) {
-        spacebound_class_t *parent = lookup(direct->names[i]);
+        spacebound_class_t *parent = sb_lookup_class(direct->names[i]);
         spacebound_class_t *found = parent ? declaring_interface(parent, name, descriptor) : NULL;
         if (found && (!best || (found != best && spacebound_class_is_assignable_from(best, found)))) {
             best = found;
@@ -18046,7 +15792,7 @@ static void *proxy_method(spacebound_class_t *cls, const char *name, const char 
     }
     direct_iface_reg_t *direct = direct_interfaces_of(cls);
     for (int i = 0; direct && i < direct->count; i++) {
-        spacebound_class_t *type = lookup(direct->names[i]);
+        spacebound_class_t *type = sb_lookup_class(direct->names[i]);
         spacebound_class_t *found = type ? declaring_interface(type, name, descriptor) : NULL;
         if (found) {
             return spacebound_reflect_lookup_method(found, name, descriptor);
@@ -18106,7 +15852,7 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         args = NULL;
     }
     void *method = proxy_method(p->cls, name, descriptor);
-    spacebound_class_t *declaring = method ? NULL : lookup(ifaceBinary);
+    spacebound_class_t *declaring = method ? NULL : sb_lookup_class(ifaceBinary);
     if (!method && !declaring) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "proxy interface not in image");
         return NULL;
@@ -18266,7 +16012,7 @@ static void *annotation_class_value(const char *descriptor) {
             return NULL;
         }
         char *binary = name_copy_n(descriptor + 1, len - 2);
-        spacebound_class_t *meta = lookup(binary);
+        spacebound_class_t *meta = sb_lookup_class(binary);
         if (!meta) {
             throw_type_not_present(binary);
         }
@@ -18419,7 +16165,7 @@ static void *read_annotation(const char **at) {
             slot->ivalue = read_annotation_number(at);
         }
     }
-    spacebound_class_t *type = lookup(binary);
+    spacebound_class_t *type = sb_lookup_class(binary);
     if (!type) {
         throw_type_not_present(binary);
     }
@@ -19156,7 +16902,7 @@ static const char *nest_host_of(spacebound_class_t *c) {
     if (hidden) {
         char owner[512];
         snprintf(owner, sizeof(owner), "%.*s", (int)(hidden - c->name), c->name);
-        c = lookup(owner) ? lookup(owner) : c;
+        c = sb_lookup_class(owner) ? sb_lookup_class(owner) : c;
     }
     reflect_reg_t *reg = bundle_for(c);
     if (reg && reg->bundle.nest_host) {
@@ -19202,7 +16948,7 @@ __attribute__((noinline)) static void *reflect_caller_class(void) {
     } while (is_reflection_get_caller(&place));
     char binary[512];
     dotted_to_binary(place.cls, binary, sizeof(binary));
-    return lookup(binary);
+    return sb_lookup_class(binary);
 }
 
 static int same_package(const char *a, const char *b) {
@@ -19551,7 +17297,7 @@ void *spacebound_serialization_allocate_throwable(void *cls) {
     }
     spacebound_class_t *meta = (spacebound_class_t *)cls;
     const char *name = meta->name ? meta->name : "";
-    spacebound_class_t *registered = lookup(name);
+    spacebound_class_t *registered = sb_lookup_class(name);
     if (!registered) {
         registered = meta;
     }
@@ -19948,7 +17694,7 @@ void *spacebound_reflect_token_for_slot(const char *desc) {
             return NULL;
         }
         char *name = name_copy_n(desc + 1, n - 2);
-        spacebound_class_t *found = lookup(name);
+        spacebound_class_t *found = sb_lookup_class(name);
         free(name);
         return found;
     }
@@ -20068,7 +17814,7 @@ void spacebound_proxy_check_undeclared(const char **names, int count) {
     void *cause = pending_obj;
     spacebound_clear_pending();
 
-    spacebound_class_t *ute = lookup("java/lang/reflect/UndeclaredThrowableException");
+    spacebound_class_t *ute = sb_lookup_class("java/lang/reflect/UndeclaredThrowableException");
     reflect_reg_t *reg = bundle_of(ute);
     int index = -1;
     if (reg && (reg->bundle.calls & REFLECT_CALLS_CTORS)) {
@@ -20355,7 +18101,7 @@ static spacebound_reflect_field_entry_t *public_field_named(spacebound_class_t *
     char *interface;
     spacebound_class_t *of = *cls;
     for (int i = 0; (interface = direct_interface_name(of, i)); i++) {
-        spacebound_class_t *next = lookup(interface);
+        spacebound_class_t *next = sb_lookup_class(interface);
         free(interface);
         spacebound_reflect_field_entry_t *entry = next ? public_field_named(&next, name) : NULL;
         if (entry) {
@@ -20380,7 +18126,7 @@ static spacebound_reflect_field_entry_t *field_entry_named(spacebound_class_t *d
     return NULL;
 }
 // Fills a private field of a compiled class by its registered offset.
-static void set_private_ref(spacebound_class_t *cls, void *object, const char *name, void *value) {
+void sb_set_private_ref(spacebound_class_t *cls, void *object, const char *name, void *value) {
     spacebound_reflect_field_entry_t *field = field_entry_named(cls, name);
     if (field && !field->is_static && field->place) {
         void **slot = (void **)((char *)object + (intptr_t)field->place);
@@ -20389,7 +18135,7 @@ static void set_private_ref(spacebound_class_t *cls, void *object, const char *n
     }
 }
 
-static void set_private_long(spacebound_class_t *cls, void *object, const char *name, long long value) {
+void sb_set_private_long(spacebound_class_t *cls, void *object, const char *name, long long value) {
     spacebound_reflect_field_entry_t *field = field_entry_named(cls, name);
     if (field && !field->is_static && field->place) {
         *(long long *)((char *)object + (intptr_t)field->place) = value;
@@ -20397,91 +18143,6 @@ static void set_private_long(spacebound_class_t *cls, void *object, const char *
 }
 
 #include "sb_watch.h"
-
-#ifdef __APPLE__
-typedef struct {
-    int count;
-    int next;
-    struct statfs *entries;
-} bsd_mount_list_t;
-
-long long spacebound_nio_getfsstat(void) {
-    int count = getfsstat(NULL, 0, MNT_NOWAIT);
-    if (count < 0) {
-        nio_errno = errno;
-        return 0;
-    }
-    bsd_mount_list_t *list = calloc(1, sizeof(bsd_mount_list_t));
-    if (!list) {
-        nio_errno = ENOMEM;
-        return 0;
-    }
-    list->count = count;
-    if (count > 0) {
-        size_t size = (size_t)count * sizeof(struct statfs);
-        list->entries = calloc(1, size);
-        if (!list->entries || getfsstat(list->entries, (int)size, MNT_NOWAIT) < 0) {
-            nio_errno = list->entries ? errno : ENOMEM;
-            free(list->entries);
-            free(list);
-            return 0;
-        }
-    }
-    return (long long)(intptr_t)list;
-}
-
-int spacebound_nio_fsstat_entry(long long address, void *entry) {
-    bsd_mount_list_t *list = (bsd_mount_list_t *)(intptr_t)address;
-    if (!list || list->next >= list->count) {
-        return -1;
-    }
-    struct statfs *st = &list->entries[list->next++];
-    spacebound_class_t *cls = lookup("sun/nio/fs/UnixMountEntry");
-    if (!cls || !entry) {
-        nio_errno = ENOENT;
-        return -1;
-    }
-    set_private_ref(cls, entry, "name", bytes_of(st->f_mntfromname, strnlen(st->f_mntfromname, sizeof(st->f_mntfromname))));
-    set_private_ref(cls, entry, "dir", bytes_of(st->f_mntonname, strnlen(st->f_mntonname, sizeof(st->f_mntonname))));
-    set_private_ref(cls, entry, "fstype", bytes_of(st->f_fstypename, strnlen(st->f_fstypename, sizeof(st->f_fstypename))));
-    char options[96];
-    int used = snprintf(options, sizeof(options), "%s", (st->f_flags & MNT_RDONLY) ? "ro" : "rw");
-    if (st->f_flags & MNT_NOEXEC) used += snprintf(options + used, sizeof(options) - (size_t)used, ",noexec");
-    if (st->f_flags & MNT_NOSUID) used += snprintf(options + used, sizeof(options) - (size_t)used, ",nosuid");
-    if (st->f_flags & MNT_NODEV) used += snprintf(options + used, sizeof(options) - (size_t)used, ",nodev");
-    set_private_ref(cls, entry, "opts", bytes_of(options, (size_t)used));
-    long long dev = (long long)((unsigned long long)(unsigned)st->f_fsid.val[0] << 32
-        | (unsigned long long)(unsigned)st->f_fsid.val[1]);
-    set_private_long(cls, entry, "dev", dev);
-    set_private_ref(cls, entry, "fstypeAsString", NULL);
-    set_private_ref(cls, entry, "optionsAsString", NULL);
-    return 0;
-}
-
-void spacebound_nio_endfsstat(long long address) {
-    bsd_mount_list_t *list = (bsd_mount_list_t *)(intptr_t)address;
-    if (list) {
-        free(list->entries);
-        free(list);
-    }
-}
-
-void *spacebound_nio_getmntonname(long long path) {
-    struct statfs st;
-    int result;
-    NIO_CALL(result, statfs(PATH(path), &st));
-    if (result != 0) {
-        return NULL;
-    }
-    return bytes_of(st.f_mntonname, strnlen(st.f_mntonname, sizeof(st.f_mntonname)));
-}
-#else
-long long spacebound_nio_getfsstat(void) { nio_errno = ENOTSUP; return 0; }
-int spacebound_nio_fsstat_entry(long long address, void *entry) { (void)address; (void)entry; return -1; }
-void spacebound_nio_endfsstat(long long address) { (void)address; }
-void *spacebound_nio_getmntonname(long long path) { (void)path; nio_errno = ENOTSUP; return NULL; }
-#endif
-
 
 void *spacebound_class_get_declared_field(void *classToken, void *name) {
     if (refuses_members(classToken)) {
@@ -20558,7 +18219,7 @@ static void add_public_fields(public_fields_t *all, spacebound_class_t *cls) {
     }
     char *name;
     for (int i = 0; (name = direct_interface_name(cls, i)); i++) {
-        spacebound_class_t *interface = lookup(name);
+        spacebound_class_t *interface = sb_lookup_class(name);
         free(name);
         if (interface) {
             add_public_fields(all, interface);
@@ -20598,7 +18259,7 @@ static int program_may_open(
     *opens = !(is_public && modifiers & 1);
     int is_inherited = 0;
     if (modifiers & 4 && modifiers & 8) {
-        for (spacebound_class_t *each = lookup(caller); each && !is_inherited; each = each->super) {
+        for (spacebound_class_t *each = sb_lookup_class(caller); each && !is_inherited; each = each->super) {
             is_inherited = each == declaring;
         }
     }
@@ -21083,7 +18744,7 @@ void *spacebound_method_get_exception_types(void *method) {
     }
     void **elems = (void **)((uint8_t *)arr + sizeof(array_header_t));
     for (int i = 0; i < m->nexceptions; i++) {
-        void *tok = lookup(m->exceptions[i]);
+        void *tok = sb_lookup_class(m->exceptions[i]);
         if (!tok) {
             spacebound_throw_builtin("java/lang/NoClassDefFoundError", m->exceptions[i]);
             return NULL;
@@ -21344,7 +19005,7 @@ void *spacebound_ctor_get_exception_types(void *ctor) {
     }
     void **elems = (void **)((uint8_t *)arr + sizeof(array_header_t));
     for (int i = 0; i < c->nexceptions; i++) {
-        void *tok = lookup(c->exceptions[i]);
+        void *tok = sb_lookup_class(c->exceptions[i]);
         if (!tok) {
             spacebound_throw_builtin("java/lang/NoClassDefFoundError", c->exceptions[i]);
             return NULL;
@@ -21443,7 +19104,7 @@ static void add_public_methods(public_methods_t *all, spacebound_class_t *cls, i
 static void add_interface_methods(public_methods_t *all, spacebound_class_t *cls) {
     char *name;
     for (int i = 0; (name = direct_interface_name(cls, i)); i++) {
-        spacebound_class_t *interface = lookup(name);
+        spacebound_class_t *interface = sb_lookup_class(name);
         free(name);
         if (interface) {
             add_public_methods(all, interface, 1);
@@ -21511,7 +19172,7 @@ static public_methods_t methods_named(
     }
     char *interface_name;
     for (int i = 0; (interface_name = direct_interface_name(cls, i)); i++) {
-        spacebound_class_t *interface = lookup(interface_name);
+        spacebound_class_t *interface = sb_lookup_class(interface_name);
         free(interface_name);
         public_methods_t more = interface
             ? methods_named(interface, name, paramTypes, paramCount, 0) : (public_methods_t){0};
@@ -21682,7 +19343,7 @@ void *spacebound_exception_init_cause(void *exc, void *cause) {
 static void print_throwable(FILE *out, void *exc) {
     const trace_entry_t *trace = NULL;
     size_t count = 0;
-    lookup_exception_trace(exc, &trace, &count);
+    sb_lookup_exception_trace(exc, &trace, &count);
     report_throwable(out, exc, NULL, NULL, trace, count, 0, 0);
     report_all_attached(out, exc, trace, count);
 }
@@ -23038,7 +20699,7 @@ void *spacebound_string_get_bytes(void *sv) {
     string_t *s = sv;
     if (!string_is_ascii(s)) {
         // UTF-8 as the JDK writes it: a lone surrogate becomes '?'.
-        return spacebound_string_get_bytes_charset(sv, string_of("UTF-8"));
+        return spacebound_string_get_bytes_charset(sv, sb_string_of("UTF-8"));
     }
     void *array = spacebound_new_primitive_array('B', string_length(s));
     if (!array || spacebound_pending) {
@@ -24656,9 +22317,9 @@ int64_t spacebound_double_get_and_add(_Atomic int64_t *place, int64_t bits) {
 
 // Only says where fields are looked up, and every field is found here.
 void *spacebound_method_lookup(void) {
-    void **lookup = spacebound_alloc(sizeof(void *));
-    *lookup = &method_lookup_class;
-    return lookup;
+    void **sb_lookup_class = spacebound_alloc(sizeof(void *));
+    *sb_lookup_class = &method_lookup_class;
+    return sb_lookup_class;
 }
 
 int spacebound_character_digit(int ch, int radix);
@@ -27572,7 +25233,7 @@ void *spacebound_string_get_bytes_cs(void *sv, void *charset) {
         return NULL;
     }
     const char *name = charset_object_name(charset);
-    return name ? spacebound_string_get_bytes_charset(sv, string_of(name)) : encode_with(sv, charset);
+    return name ? spacebound_string_get_bytes_charset(sv, sb_string_of(name)) : encode_with(sv, charset);
 }
 
 typedef struct {
@@ -27808,7 +25469,7 @@ void *spacebound_string_decode_range(void *bytes, int from, int count) {
 static void *decode_object(void *bytes, int from, int count, void *charset) {
     const char *name = charset_object_name(charset);
     if (name || !bytes) {
-        return decode_bytes(bytes, from, count, name ? charset_kind(string_of(name)) : 1);
+        return decode_bytes(bytes, from, count, name ? charset_kind(sb_string_of(name)) : 1);
     }
     return decode_with(bytes, from, count, charset);
 }
