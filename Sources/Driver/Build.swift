@@ -980,9 +980,13 @@ private func compileExecutable(
     if request.reflection == .minimal && !request.reflectionConfig.isEmpty {
         throw BuildError.io("--reflection-config needs --reflection=app, inferred or full")
     }
+    var ignoredMetadata: [String] = []
     let metadataHints = request.reflection == .minimal ? [] : try reachabilityHints(
         request.inputs, catalog: resourceCatalog, configuration: request.reflectionConfig,
-        warn: { writeStandardError($0 + "\n") })
+        warn: {
+            ignoredMetadata.append($0)
+            writeStandardError($0 + "\n")
+        })
     let givenNames = Set(workingClasses.keys)
     lazy var inputNames = givenNames.union(resourceCatalog?.indexedBinaryNames() ?? [])
     if applicationInference {
@@ -1571,6 +1575,11 @@ private func compileExecutable(
             "reflection_requirements": reflectionReport(inferredRequirements),
             "reflection_all_roots": Set(allRequirements.keys.map(\.target)).count,
             "reflection_metadata_targets": metadataOnlyTargets.count,
+            "reachability_metadata": [
+                "files": Set(metadataHints.compactMap(\.source)).sorted(),
+                "ignored": ignoredMetadata,
+            ] as [String: Any],
+            "spring_aot": springAotReport(request, classes: reachability.classes),
             "reflection_application_methods": applicationRoots.map { ReflectionTarget.method($0).identity }.sorted(),
             "reflection_unresolved": reflectionUnresolvedReport(reachability.unresolvedReflection),
             "reflection_roots_by_reason": reflectionRootsByReason(allRequirements),

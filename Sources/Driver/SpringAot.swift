@@ -94,3 +94,14 @@ func resolveSpringAot(_ request: inout BuildRequest, warn: (String) -> Void) thr
     let with = given.isEmpty ? "" : ", building with " + given.joined(separator: " ")
     warn("spacebound: \(application) was processed by Spring ahead of time\(with) (--spring-aot=disabled to turn off)")
 }
+
+/// For `--stats-json`: what the build found of Spring's generated code.
+func springAotReport(_ request: BuildRequest, classes: Set<String>) -> [String: Any] {
+    var report: [String: Any] = ["mode": request.springAot.rawValue, "active": request.springAotApplication != nil]
+    guard let application = request.springAotApplication else { return report }
+    report["application"] = application
+    report["initializer"] = application + springAotInitializerSuffix
+    report["bean_definition_classes"] = classes.count { $0.contains("__BeanDefinitions") }
+    report["generated_proxy_classes"] = classes.count { $0.contains("$$SpringCGLIB$$") }
+    return report
+}
