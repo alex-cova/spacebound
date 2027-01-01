@@ -186,6 +186,24 @@ public class Main {
 }"""}
 
 
+def services(*names):
+    """A program that lists the implementations that its service file names."""
+    sources = {
+        "svc/Named.java": "package svc; public interface Named { String name(); }",
+        "svc/Main.java": """package svc;
+public class Main {
+    public static void main(String[] args) {
+        for (Named named : java.util.ServiceLoader.load(Named.class)) System.out.println(named.name());
+    }
+}""",
+        "META-INF/services/svc.Named": "".join("svc.%s\n" % name for name in names),
+    }
+    for name in ("First", "Second"):
+        sources[f"svc/{name}.java"] = (
+            f'package svc; public class {name} implements Named {{ public String name() {{ return "{name}"; }} }}')
+    return sources
+
+
 def run(command, **options):
     return subprocess.run([str(c) for c in command], capture_output=True, text=True, **options)
 
@@ -338,6 +356,11 @@ def main():
                           ("one first again", [ordered, one_dup, two_dup])):
         case(f"duplicate resources, {label}", "order", "shared", "cp.Main", inputs)
         verified(f"duplicate resources, {label}", "order-verify", "shared", "cp.Main", inputs)
+
+    for step, names in enumerate((("First",), ("First", "Second"), ("Second", "First"), ("Second",))):
+        served = jar(TMP / f"services{step}/svc.jar", services(*names))
+        case(f"changed service file {step}", "services", "shared", "svc.Main", [served])
+        verified(f"changed service file {step}", "services-verify", "shared", "svc.Main", [served])
 
     releases = release_jar(TMP / "releases/mr.jar")
     release_main = jar(TMP / "releases/main.jar", USES_RELEASE, [releases])
