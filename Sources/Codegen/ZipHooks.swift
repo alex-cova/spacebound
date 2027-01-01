@@ -2,7 +2,7 @@ import Analysis
 import ClassFile
 
 /// The JDK's own `java.util.zip` reads and writes archives. Its native methods
-/// compute checksums, and call the zlib of the system. See `runtime/sb_zip.h`.
+/// compute checksums, and call the zlib of the system. See `runtime/io/zip.c`.
 func zipFunction(owner: String, name: String, descriptor: String) -> String? {
     let reads = owner == "java/util/zip/Inflater"
     switch (owner, name) {

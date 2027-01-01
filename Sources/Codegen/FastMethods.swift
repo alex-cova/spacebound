@@ -1,6 +1,6 @@
 import Analysis
 
-/// Methods of `BigInteger` that call a function of `runtime/sb_fast.h` before
+/// Methods of `BigInteger` that call a function of `runtime/crypto/bigint.c` before
 /// their own code, which runs if the function returns null. The function takes
 /// the parameters. The JVM has code of its own for these too, and the JDK checks
 /// their arguments in the callers.

@@ -182,7 +182,7 @@ returned by the regular loader. Stored entries can point directly into the
 archive, and DEFLATE entries at the compressed stream. The runtime expands
 those entries on first open and keeps the resulting buffers for the life of the
 process. Memory use can grow as more files open. macOS has a library for that;
-elsewhere the runtime brings its own code (`runtime/sb_inflate.h`), and the
+elsewhere the runtime brings its own code (`runtime/io/inflate.c`), and the
 compiler compares the size and the checksum of an entry in place of its bytes.
 Unsupported layouts and failed comparisons fall back to separate storage.
 
