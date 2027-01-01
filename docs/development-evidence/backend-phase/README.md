@@ -151,3 +151,43 @@ The executable and objects are the same. A build that fails in code generation
 may now wait for runtime units that are compiling. Any failure between the
 start of the backend and its wait now stops the workers, which some left
 waiting.
+
+## The whole phase
+
+The compiler at `90dc05d` against the final one, run one after the other on an
+idle machine (`end-*.json`). Wall time in seconds, medians of 5; peak footprint
+of compiler and linker together in MB, 3 rounds.
+
+| `--dev` | Wall before | after | MB before | after | Modules regenerated |
+|---|---|---|---|---|---|
+| Cold (6 rounds for MB) | 22.63 | 21.03 | 4,176 | 4,192 | 15,104 |
+| Unchanged | 0.05 | 0.05 | 9 | 9 | 0 |
+| Same inputs, new output | 5.34 | 4.73 | 2,676 | 1,716 | 0 |
+| Body edit | 4.97 | 4.61 | 2,701 | 1,720 | 1 |
+| Added call already made | 5.21 | 4.85 | 2,811 | 1,725 | 1 |
+| Newly reachable call | 7.64 | 7.31 | 3,015 | 1,848 | 4 |
+| Added method | 7.65 | 7.32 | 3,020 | 1,858 | 8 |
+| Removed method | 7.08 | 6.72 | 2,827 | 1,801 | 0 |
+
+A body edit takes 18.55 CPU s against 19.70. Cache bytes written did not change
+(650 MB cold, 60 MB for a body edit).
+
+| `--release`, medians of 3 | Before | After |
+|---|---|---|
+| Cold s | 44.82 | 44.72 |
+| Cold MB | 4,294 | 4,212 |
+| Body edit s | 11.11 | 10.73 |
+| Body edit MB | 2,574 | 1,598 |
+
+A cold release build is no faster: the early runtime units were measured and
+help `--dev`. Timings were not measured on Linux. On Linux arm64, `swift test`,
+`check-shared-cache.py` and `check-incremental-reachability.py` were run.
+
+### Checks at the end
+
+Every gate of the `AGENTS.md` table passed, and `check-opt-levels.sh` failed only
+in its `spring` suite: 5 failures, the same at every level, the same with the
+compiler from before this phase, and listed in `known-gaps.md`.
+`check-spring-reflection.sh` still crashes with the recorded stack overflow. On
+Linux one watch test failed once while another build loaded the machine; the
+whole suite then passed twice.

@@ -1,0 +1,25 @@
+{
+ "rounds": 3,
+ "median": {
+  "before": {
+   "cold": {
+    "wall": 44.82,
+    "footprint_mb": 4294.0
+   },
+   "body edit": {
+    "wall": 11.11,
+    "footprint_mb": 2574.42
+   }
+  },
+  "after": {
+   "cold": {
+    "wall": 44.72,
+    "footprint_mb": 4212.4
+   },
+   "body edit": {
+    "wall": 10.73,
+    "footprint_mb": 1598.49
+   }
+  }
+ }
+}
