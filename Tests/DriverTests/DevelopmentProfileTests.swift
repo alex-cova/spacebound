@@ -504,7 +504,7 @@ struct DevelopmentProfileTests {
         // A corrupt module index is a safe, explained cache miss.
         let indexDir = incrementalCache.appendingPathComponent("module-index")
         let indexFiles = (FileManager.default.enumerator(atPath: indexDir.path)?
-            .compactMap { $0 as? String } ?? []).filter { $0.hasSuffix(".txt") }
+            .compactMap { $0 as? String } ?? []).filter { $0.hasSuffix(".shard") }
         #expect(!indexFiles.isEmpty)
         for name in indexFiles {
             try "corrupt\n".write(

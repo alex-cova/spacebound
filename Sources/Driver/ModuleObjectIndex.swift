@@ -125,7 +125,13 @@ enum ModuleMissReason: String, Sendable, CaseIterable {
 /// read from the rest of the program: the `Fact`s that a module recorded and
 /// their answers. A method-body edit changes only the module of that class; a
 /// change elsewhere regenerates the modules that asked about it. What is not a
-/// fact is in the key of the index file.
+/// fact is in the key of the index. Neither the paths of the inputs nor the
+/// name of the main class is part of it, so programs that have a class in
+/// common share its records.
+///
+/// The records of a key are in `shardCount` files by module name. A build
+/// replaces a file by renaming one over it, after adding to what is there then,
+/// under a lock; a file that is not as it was written is a miss.
 struct ModuleObjectIndex: Sendable {
     /// Valid prior object digests by module name.
     let objects: [String: String]
@@ -133,16 +139,30 @@ struct ModuleObjectIndex: Sendable {
     let missReasons: [String: ModuleMissReason]
     /// For a module that missed for a changed dependency, one such fact.
     let missFacts: [String: String]
-    private let file: URL
+    /// What differs from the nearest context that has records, for a build
+    /// whose own context has none.
+    let contextChanges: [String]
+    private let directory: URL
     private let globalKey: String
+    private let context: [(name: String, digest: String)]
+    private let cache: ObjectCache?
     private let moduleSources: [String: String]
     private let moduleSignatures: [String: String]
     private let answers: FactAnswers
-    private let prior: [String: [ModuleRecord]]
+
+    static let shardCount = 64
+    /// Of one file. Modules that the builds writing it do not have go first.
+    static let shardLimitBytes = 8 << 20
+
+    static func shard(of name: String) -> Int {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in name.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
+        return Int(hash % UInt64(shardCount))
+    }
 
     init?(
         cacheDir: String?, compiler: ObjectCompiler, codegen: CodegenContext,
-        modules: [(name: String, methods: [MethodInfo], unsupported: [MethodInfo])], program: [String],
+        modules: [(name: String, methods: [MethodInfo], unsupported: [MethodInfo])], isLibrary: Bool,
         reflection: ReflectionMode, missingMode: MissingClassesMode,
         libraryDigests: [String] = [], digests: DigestCache? = nil
     ) {
@@ -153,29 +173,33 @@ struct ModuleObjectIndex: Sendable {
         guard let cacheDir, let executable = Bundle.main.executablePath,
             let programDigest = digests.digest(of: executable)
         else { return nil }
-        var parts = [
-            "module-index-v9", programDigest, String(describing: reflection), String(describing: missingMode),
-            String(loopStripLength),
-        ]
+        var parts = ["module-index-v10"]
+        var context: [(name: String, digest: String)] = []
         func append(_ name: String, _ values: [String]) {
             parts += [name, String(values.count)] + values
+            context.append((name, cacheKey(parts: values)))
         }
-        append("compiler", compiler.identity(for: .ir))
+        append("compiler-binary", [programDigest])
+        append("reflection", [String(describing: reflection)])
+        append("missing-classes", [String(describing: missingMode)])
+        append("loop-strip-length", [String(loopStripLength)])
+        append("code-generator", compiler.identity(for: .ir))
         append("libraries", libraryDigests)
-        // Programs with other main classes keep indexes of their own.
-        append("program", program)
-        append("context", codegen.programKeyParts)
-        for (name, bytes) in codegen.jdkData.sorted(by: { $0.key < $1.key }) {
-            append("jdk-data", [name, SHA256.hex(bytes)])
-        }
+        append("output-kind", [isLibrary ? "library" : "program"])
+        for (name, value) in codegen.programKeyEntries { append(name, value) }
         let globalKey = cacheKey(parts: parts)
         self.globalKey = globalKey
-        let directory = URL(fileURLWithPath: cacheDir, isDirectory: true)
+        self.context = context
+        cache = compiler.cache
+        let root = URL(fileURLWithPath: cacheDir, isDirectory: true)
             .appendingPathComponent("module-index", isDirectory: true)
-            .appendingPathComponent("v3", isDirectory: true)
-        file = directory.appendingPathComponent(globalKey + ".txt")
+            .appendingPathComponent("v4", isDirectory: true)
+        directory = root.appendingPathComponent(globalKey, isDirectory: true)
 
         let classes = codegen.hierarchy.classes.all
+        // The contents of files of the JDK are in the modules of their
+        // readers alone, and differ with the jars of a program.
+        let jdkData = codegen.jdkData.sorted(by: { $0.key < $1.key }).flatMap { [$0.key, SHA256.hex($0.value)] }
         var moduleSources: [String: String] = [:]
         var moduleSignatures: [String: String] = [:]
         for module in modules {
@@ -189,80 +213,165 @@ struct ModuleObjectIndex: Sendable {
                 signatureParts.append("unsupported:\(method.name)\(method.descriptor)")
             }
             signatureParts += codegen.stackObjects.signature(ofMethods: module.methods, in: module.name)
+            if jdkDataFiles.contains(where: { $0.readers.contains(module.name) }) {
+                signatureParts += ["jdk-data"] + jdkData
+            }
             moduleSignatures[module.name] = cacheKey(parts: signatureParts)
         }
         self.moduleSources = moduleSources
         self.moduleSignatures = moduleSignatures
-        let prior = Self.read(file)
-        let answers = FactAnswers(codegen: codegen, facts: prior.facts)
+
+        let shards = Set(moduleSignatures.keys.map(Self.shard)).sorted()
+        let directory = self.directory
+        let read = (try? parallelMap(items: shards, width: ProcessInfo.processInfo.activeProcessorCount) {
+            Self.read(Self.file($0, in: directory), key: globalKey)
+        }) ?? []
+        let answers = FactAnswers(codegen: codegen, facts: [])
         self.answers = answers
-        self.prior = prior.records
+        var records: [String: [ModuleRecord]] = [:]
+        var old: [Int32: String] = [:]
+        var unreadable = Set<Int>()
+        var found = false
+        for (shard, prior) in zip(shards, read) {
+            guard let prior else { continue }
+            if prior.unreadable {
+                unreadable.insert(shard)
+                continue
+            }
+            found = true
+            let numbers = prior.facts.map(answers.number(of:))
+            for (number, value) in zip(numbers, prior.answers) { old[number] = value }
+            for (name, list) in prior.records where moduleSignatures[name] != nil {
+                records[name] = list.map { record in
+                    var record = record
+                    record.facts = record.facts.map { numbers[Int($0)] }
+                    return record
+                }
+            }
+        }
+
         var candidates: [String: String] = [:]
         var reasons: [String: ModuleMissReason] = [:]
         var facts: [String: String] = [:]
-        if let old = prior.answers {
-            for name in moduleSignatures.keys {
-                let records = prior.records[name] ?? []
-                var matchedSource = false
-                var matchedSignature = false
-                var stale: ModuleRecord?
-                for record in records {
-                    let sameSource = record.sourceDigest == moduleSources[name]
-                    let sameSignature = record.signature == moduleSignatures[name]
-                    if sameSource { matchedSource = true }
-                    if sameSignature { matchedSignature = true }
-                    guard sameSource, sameSignature else { continue }
-                    // Not the answers of the last build: a record can be
-                    // from before an edit that was undone since.
-                    guard ModuleRecord.digest(of: record.facts, in: answers) == record.factsDigest
-                    else {
-                        stale = record
-                        continue
-                    }
-                    candidates[name] = record.objectDigest
-                    break
+        for name in moduleSignatures.keys.sorted() {
+            let list = records[name] ?? []
+            var matchedSource = false
+            var matchedSignature = false
+            var stale: ModuleRecord?
+            // The newest first: it is the likeliest to hold.
+            for record in list.reversed() {
+                let sameSource = record.sourceDigest == moduleSources[name]
+                let sameSignature = record.signature == moduleSignatures[name]
+                if sameSource { matchedSource = true }
+                if sameSignature { matchedSignature = true }
+                guard sameSource, sameSignature else { continue }
+                // Not the answers of the last build: a record can be
+                // from before an edit that was undone since.
+                guard ModuleRecord.digest(of: record.facts, in: answers) == record.factsDigest
+                else {
+                    stale = stale ?? record
+                    continue
                 }
-                guard candidates[name] == nil else { continue }
-                if records.isEmpty {
-                    reasons[name] = .newModule
-                } else if let stale {
-                    reasons[name] = .dependencyChanged
-                    facts[name] = stale.facts.first { old[Int($0)] != answers.answer($0).value }
-                        .flatMap { Fact(encoded: answers.facts[Int($0)])?.description }
-                } else if matchedSource {
-                    reasons[name] = .signatureChanged
-                } else if matchedSignature {
-                    let ownType = answers.number(of: Fact.type(name).encoded)
-                    let before = Int(ownType) < old.count ? old[Int(ownType)] : nil
-                    reasons[name] = before != answers.answer(ownType).value ? .metadataChanged : .bodyChanged
-                } else {
-                    reasons[name] = .sourceChanged
-                }
+                candidates[name] = record.objectDigest
+                break
             }
-        } else {
-            let reason: ModuleMissReason = prior.unreadable ? .unreadableIndex : .noPriorContext
-            for name in moduleSignatures.keys {
-                reasons[name] = reason
+            guard candidates[name] == nil else { continue }
+            if unreadable.contains(Self.shard(of: name)) {
+                reasons[name] = .unreadableIndex
+            } else if !found {
+                reasons[name] = unreadable.isEmpty ? .noPriorContext : .unreadableIndex
+            } else if list.isEmpty {
+                reasons[name] = .newModule
+            } else if let stale {
+                reasons[name] = .dependencyChanged
+                facts[name] = stale.facts.first { old[$0] != answers.answer($0).value }
+                    .flatMap { Fact(encoded: answers.facts[Int($0)])?.description }
+            } else if matchedSource {
+                reasons[name] = .signatureChanged
+            } else if matchedSignature {
+                let ownType = answers.number(of: Fact.type(name).encoded)
+                reasons[name] = old[ownType] != answers.answer(ownType).value ? .metadataChanged : .bodyChanged
+            } else {
+                reasons[name] = .sourceChanged
             }
         }
         objects = candidates
         missReasons = reasons
         missFacts = facts
+        contextChanges = found || !unreadable.isEmpty ? [] : Self.changes(from: context, under: root)
+    }
+
+    /// The parts of `context` that differ from the nearest one with records.
+    private static func changes(from context: [(name: String, digest: String)], under root: URL) -> [String] {
+        let others = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        var nearest: [String]?
+        for other in others.sorted() {
+            let file = root.appendingPathComponent(other).appendingPathComponent("context.txt")
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            var digests: [String: String] = [:]
+            for line in text.split(separator: "\n") {
+                let fields = line.split(separator: "\t")
+                if fields.count == 2 { digests[String(fields[0])] = String(fields[1]) }
+            }
+            let differing = context.filter { digests[$0.name] != $0.digest }.map(\.name)
+            if !differing.isEmpty, differing.count < nearest?.count ?? Int.max { nearest = differing }
+        }
+        return nearest ?? []
+    }
+
+    private static func file(_ shard: Int, in directory: URL) -> URL {
+        directory.appendingPathComponent("\(shard).shard")
     }
 
     /// Record the objects of modules that code generation ran for, keeping
-    /// the prior records of modules whose objects were reused.
+    /// the records that are there.
     func store(updates: [String: (digest: String, facts: Set<Fact>)]) {
-        var records = prior
-        for name in moduleSources.keys {
-            guard let update = updates[name] else { continue }
+        var changed: [Int: [(name: String, record: ModuleRecord)]] = [:]
+        for name in updates.keys.sorted() {
+            guard let update = updates[name], let source = moduleSources[name] else { continue }
             let facts = update.facts.union([.type(name)]).map(\.encoded).sorted().map(answers.number(of:))
-            let record = ModuleRecord(
-                sourceDigest: moduleSources[name]!,
-                signature: moduleSignatures[name]!,
-                objectDigest: update.digest,
-                factsDigest: ModuleRecord.digest(of: facts, in: answers),
-                facts: facts)
+            changed[Self.shard(of: name), default: []].append(
+                (name, ModuleRecord(
+                    sourceDigest: source, signature: moduleSignatures[name]!, objectDigest: update.digest,
+                    factsDigest: ModuleRecord.digest(of: facts, in: answers), facts: facts)))
+        }
+        guard !changed.isEmpty else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let note = directory.appendingPathComponent("context.txt")
+        try? Data(context.map { "\($0.name)\t\($0.digest)\n" }.joined().utf8).write(to: note, options: .atomic)
+        var grown: Int64 = 0
+        for (shard, added) in changed.sorted(by: { $0.key < $1.key }) {
+            grown += write(shard, adding: added)
+        }
+        cache?.adjustUsage(by: grown)
+    }
+
+    /// Returns how many bytes the file grew by.
+    private func write(_ shard: Int, adding added: [(name: String, record: ModuleRecord)]) -> Int64 {
+        let file = Self.file(shard, in: directory)
+        // Without the lock another build's records could be lost.
+        let lock = open(file.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o644)
+        guard lock >= 0 else { return 0 }
+        defer { close(lock) }
+        guard flock(lock, LOCK_EX) == 0 else { return 0 }
+        defer { _ = flock(lock, LOCK_UN) }
+
+        var records: [String: [ModuleRecord]] = [:]
+        var order: [String] = []
+        var before: Int64 = 0
+        if let prior = Self.read(file, key: globalKey), !prior.unreadable {
+            let numbers = prior.facts.map(answers.number(of:))
+            records = prior.records.mapValues { list in
+                list.map { record in
+                    var record = record
+                    record.facts = record.facts.map { numbers[Int($0)] }
+                    return record
+                }
+            }
+            order = prior.order
+            before = Int64(prior.bytes)
+        }
+        for (name, record) in added {
             var list = records[name] ?? []
             // The same source can have an object for each set of answers that
             // an edit elsewhere goes back and forth between.
@@ -274,32 +383,47 @@ struct ModuleObjectIndex: Sendable {
             if list.count > 16 { list.removeFirst(list.count - 16) }
             records[name] = list
         }
-        guard !records.isEmpty else { return }
-        // The file numbers the facts that are still used, in their order.
-        var used = [Bool](repeating: false, count: answers.facts.count)
-        for list in records.values {
-            for record in list {
-                for fact in record.facts { used[Int(fact)] = true }
-            }
+        // The modules of this build last, as the ones to keep.
+        order.removeAll { moduleSources[$0] != nil }
+        order += records.keys.filter { moduleSources[$0] != nil }.sorted()
+
+        var text = encode(records, order: order)
+        while text.count > Self.shardLimitBytes, order.count > 1 {
+            order.removeFirst(max(1, order.count / 8))
+            text = encode(records, order: order)
         }
-        let table = used.indices.filter { used[$0] }.sorted { answers.facts[$0] < answers.facts[$1] }
-        var numbers = [[UInt8]](repeating: [], count: used.count)
+        do {
+            try Data(text).write(to: file, options: .atomic)
+        } catch {
+            return 0
+        }
+        return Int64(text.count) - before
+    }
+
+    private func encode(_ records: [String: [ModuleRecord]], order: [String]) -> [UInt8] {
+        // The file numbers the facts that are still used, in their order.
+        var used = Set<Int32>()
+        for name in order {
+            for record in records[name] ?? [] { used.formUnion(record.facts) }
+        }
+        let table = used.sorted { answers.facts[Int($0)] < answers.facts[Int($1)] }
+        var numbers: [Int32: [UInt8]] = [:]
         var text: [UInt8] = []
         func add(_ part: String, _ end: UInt8) {
             text.append(contentsOf: part.utf8)
             text.append(end)
         }
         let tab = UInt8(ascii: "\t"), newline = UInt8(ascii: "\n")
-        add("v3", tab)
+        add("v4", tab)
         add(globalKey, newline)
         for (number, fact) in table.enumerated() {
             numbers[fact] = Array(String(number).utf8)
             add("fact", tab)
-            add(answers.facts[fact], tab)
-            add(answers.answer(Int32(fact)).value, newline)
+            add(answers.facts[Int(fact)], tab)
+            add(answers.answer(fact).value, newline)
         }
-        for (name, list) in records.sorted(by: { $0.key < $1.key }) {
-            for record in list {
+        for name in order {
+            for record in records[name] ?? [] {
                 add("mod", tab)
                 add(name, tab)
                 add(record.sourceDigest, tab)
@@ -308,14 +432,15 @@ struct ModuleObjectIndex: Sendable {
                 add(record.factsDigest, tab)
                 for (index, fact) in record.facts.enumerated() {
                     if index > 0 { text.append(UInt8(ascii: ",")) }
-                    text.append(contentsOf: numbers[Int(fact)])
+                    text.append(contentsOf: numbers[fact]!)
                 }
                 text.append(newline)
             }
         }
-        try? FileManager.default.createDirectory(
-            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? Data(text).write(to: file, options: .atomic)
+        let checksum = SHA256.hex(text)
+        add("end", tab)
+        add(checksum, newline)
+        return text
     }
 
     fileprivate static func metadataDigest(_ file: ClassFile) -> String {
@@ -397,35 +522,42 @@ struct ModuleObjectIndex: Sendable {
         return digest.finalize()
     }
 
-    private struct PriorIndex {
+    private struct PriorIndex: Sendable {
+        /// Facts by their number in the file.
         var records: [String: [ModuleRecord]] = [:]
+        /// Modules, the ones to keep last.
+        var order: [String] = []
         /// The encoded facts of the file, by number.
         var facts: [String] = []
-        /// Their answers in the last build, by number.
-        var answers: [String]?
+        /// Their answers when it was written, by number.
+        var answers: [String] = []
+        var bytes = 0
         var unreadable = false
     }
 
-    private static func read(_ file: URL) -> PriorIndex {
-        let exists = FileManager.default.fileExists(atPath: file.path)
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else {
-            return PriorIndex(unreadable: exists)
-        }
+    /// Nil if there is no such file.
+    private static func read(_ file: URL, key: String) -> PriorIndex? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        guard let data = try? Data(contentsOf: file) else { return PriorIndex(unreadable: true) }
+        // The last line is the digest of those before it.
+        let trailer = 4 + 64 + 1
+        guard data.count > trailer,
+            data.suffix(trailer) == Data("end\t\(SHA256.hex([UInt8](data.dropLast(trailer))))\n".utf8),
+            let text = String(data: data.dropLast(trailer), encoding: .utf8)
+        else { return PriorIndex(unreadable: true) }
         var result = PriorIndex()
-        var table: [String] = []
-        var answers: [String] = []
+        result.bytes = data.count
         var sawVersion = false
         var malformed = false
         func string(_ bytes: Substring.UTF8View) -> String { String(Substring(bytes)) }
         for line in text.utf8.split(separator: UInt8(ascii: "\n")) {
             let fields = Substring(line).utf8.split(separator: UInt8(ascii: "\t"), omittingEmptySubsequences: false)
             guard let kind = fields.first.map(string) else { continue }
-            if kind == "v3", fields.count == 2 {
-                sawVersion = true
+            if kind == "v4", fields.count == 2 {
+                sawVersion = string(fields[1]) == key
             } else if kind == "fact", fields.count == 3 {
-                let fact = string(fields[1])
-                table.append(fact)
-                answers.append(string(fields[2]))
+                result.facts.append(string(fields[1]))
+                result.answers.append(string(fields[2]))
             } else if kind == "mod", fields.count == 7 {
                 var facts: [Int32] = []
                 var number = 0
@@ -433,7 +565,7 @@ struct ModuleObjectIndex: Sendable {
                 // By hand: these are most of the file.
                 for byte in fields[6] {
                     if byte == UInt8(ascii: ",") {
-                        if digits == 0 || number >= table.count { malformed = true }
+                        if digits == 0 || number >= result.facts.count { malformed = true }
                         facts.append(Int32(truncatingIfNeeded: number))
                         number = 0
                         digits = 0
@@ -444,10 +576,12 @@ struct ModuleObjectIndex: Sendable {
                         malformed = true
                     }
                 }
-                if digits == 0 || number >= table.count { malformed = true }
+                if digits == 0 || number >= result.facts.count { malformed = true }
                 facts.append(Int32(truncatingIfNeeded: number))
                 if malformed { break }
-                result.records[string(fields[1]), default: []].append(
+                let name = string(fields[1])
+                if result.records[name] == nil { result.order.append(name) }
+                result.records[name, default: []].append(
                     ModuleRecord(
                         sourceDigest: string(fields[2]), signature: string(fields[3]),
                         objectDigest: string(fields[4]), factsDigest: string(fields[5]), facts: facts))
@@ -455,13 +589,9 @@ struct ModuleObjectIndex: Sendable {
                 malformed = true
             }
         }
-        if !sawVersion || malformed || answers.isEmpty || result.records.isEmpty {
-            // An empty or truncated file is a safe cache miss, never a hit.
-            return PriorIndex(unreadable: true)
-        }
-        result.facts = table
-        result.answers = answers
-        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+        if !sawVersion || malformed { return PriorIndex(unreadable: true) }
+        // `ObjectCache.prune` removes what was not used for the longest time.
+        utimes(file.path, nil)
         return result
     }
 

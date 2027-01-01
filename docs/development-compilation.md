@@ -140,7 +140,7 @@ Fixes and additions in this change:
    classes, bootstrap entries, and so on). Method code bytes remain the
    module source digest. Unknown attributes are kept verbatim,
    conservatively.
-3. **Corrupt/truncated index safety.** The module index is versioned (`v3`
+3. **Corrupt/truncated index safety.** The module index is versioned (`v4`
    header, see [Invalidation by recorded facts](#invalidation-by-recorded-facts)); missing/malformed/truncated entries are safe, explained misses
    and are rebuilt. Older index files are rejected rather than
    misinterpreted.
@@ -293,7 +293,7 @@ the answers are the same. This replaces keys that held every class name,
 superclass, method list and member shape, so that adding one method missed
 everything.
 
-**Code generation** (`module-index/v3`). The whole-program properties of
+**Code generation** (`module-index/v4`). The whole-program properties of
 `CodegenContext` are private, and their accessors record a fact: a class (its
 metadata with that of its supertypes, or that there is none), what the program
 does with a method, a vtable number, whether something overrides a method, or
@@ -301,8 +301,10 @@ what could be inlined. `ClassTable` records each lookup of a class. A new
 whole-program property needs an accessor and an answer in `answer(_:)`.
 `ClassTable.all` records nothing: use it only for what has a fact of its own,
 and note the class in `instanceLayout`-like memos, which answer without a
-lookup. What is not a fact is in the key of the index file: compiler, options,
-libraries, JDK data, main class and `CodegenContext.programKeyParts`. A module
+lookup. What is not a fact is in the key of the index: compiler, options,
+libraries, whether the output is a library, and
+`CodegenContext.programKeyEntries`. The contents of JDK files that a build embeds
+are in the signature of the modules that read them. A module
 keeps up to 16 records, so undoing an edit finds the object of before. The
 `module_miss_facts` stat names a fact that changed.
 
@@ -332,6 +334,39 @@ were loaded when it ran. The replay took 39 ms of a 356 ms body edit of
 
 **Open: cost on large programs.** On Spring Boot, cold builds and body edits are
 about 9% slower than before; see `compiler-performance.md`.
+
+### Sharing between programs
+
+Builds that use one cache directory share what they have in common, without
+configuration. Nothing in the keys of the module index or of the reachability
+summaries names an input path, a jar or a main class: a class is known by a
+digest of its bytes, and what its code reads of the rest of the program by
+facts. An archive appears in a summary fact as the number of its input and its
+path inside that, so that two classes of one jar still differ from two of
+different jars.
+
+- **Concurrency.** A build adds to a shard or a summary file under a `flock` on
+  `<file>.lock`, reading the file again first, and replaces it by renaming.
+- **Damage.** Shards and summary files end in the SHA-256 of their contents; one
+  that differs is a miss. Objects were already checked on every use.
+- **Bounds.** A shard holds at most 8 MB and a summary file 256 MB, dropping what
+  the writing build does not have first. The whole cache is pruned by last use,
+  as before.
+- **Diagnostics.** `--stats-json` has `module_layers` (`jdk`, `library`,
+  `application`: `reused`, `same_object`, `compiled`), `module_miss_reasons`,
+  `module_miss_facts` and, when no record exists for a build's context,
+  `module_cache_context_changes`, which names what differs from the nearest one.
+  `-v` prints the layers. `library` is what is in another jar than the main
+  class.
+
+`scripts/check-shared-cache.py` checks this against the JVM: two programs with a
+library in common, a changed library under the same name, a repacked jar,
+profiles, concurrent builds, damaged and evicted entries and, with `OTHER_JDK`,
+two JDKs. `scripts/check-nested-jars.sh` checks duplicate classes and resources
+and multi-release jars in Spring Boot jars. Neither is in `scripts/ci.sh`.
+
+Programs share less where a whole-program property differs, for instance when
+only one of them has call classes, and where their vtable numbers differ.
 
 ### Cache eviction
 

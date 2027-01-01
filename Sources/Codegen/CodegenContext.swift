@@ -353,16 +353,22 @@ extension CodegenContext {
         }
     }
 
-    /// The parts that every module of the build depends on.
-    public var programKeyParts: [String] {
-        [
-            String(callsExactly), String(nestNames), String(hasCallClasses), String(hasMemberClasses),
-            String(makesProxies), String(recordsCoverage), String(usesJavaIR), String(hasHostResolverProvider),
-            String(reflectionTablesForReflectedOnly), String(hidesInternalSymbols), String(sharesVtableNumbers),
-            String(knowsOverrides), String(compiledMethods == nil), String(requiredMethods == nil),
-            String(missingClasses.permitsMissingMethods), targetTriple, String(!inlineBodies.isEmpty),
-            String(expressionMethods.count),
-        ] + expressionMethods.sorted() + [String(callbackInterfaces.count)] + callbackInterfaces.sorted()
-            + uncompiledLibraryMethods.map { "\($0.className).\($0.name)\($0.descriptor)" }.sorted()
+    /// What every module of the build depends on, by name.
+    public var programKeyEntries: [(name: String, value: [String])] {
+        func one(_ name: String, _ value: Bool) -> (name: String, value: [String]) { (name, [String(value)]) }
+        return [
+            one("calls-exactly", callsExactly), one("nest-names", nestNames), one("call-classes", hasCallClasses),
+            one("member-classes", hasMemberClasses), one("proxies", makesProxies), one("coverage", recordsCoverage),
+            one("java-ir", usesJavaIR), one("host-resolver", hasHostResolverProvider),
+            one("reflected-tables-only", reflectionTablesForReflectedOnly),
+            one("hidden-symbols", hidesInternalSymbols), one("shared-vtable-numbers", sharesVtableNumbers),
+            one("known-overrides", knowsOverrides), one("all-compiled", compiledMethods == nil),
+            one("all-required", requiredMethods == nil),
+            one("missing-methods-allowed", missingClasses.permitsMissingMethods), ("target", [targetTriple]),
+            one("inlining", !inlineBodies.isEmpty), ("expression-methods", expressionMethods.sorted()),
+            ("callback-interfaces", callbackInterfaces.sorted()),
+            ("uncompiled-library-methods",
+                uncompiledLibraryMethods.map { "\($0.className).\($0.name)\($0.descriptor)" }.sorted()),
+        ]
     }
 }

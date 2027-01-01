@@ -94,6 +94,13 @@ public struct LibRequest: Sendable {
 /// Precompile inputs to a static archive plus `.sbmeta` metadata.
 /// Fails with aggregated diagnostics when any method cannot compile.
 public func runLib(_ request: LibRequest) throws {
+    let home = request.jdkHome ?? (request.defaultJDKAdmits ? resolveJDKHome(explicit: nil) : nil)
+    try ClassSource.$release.withValue(home.map { featureRelease(javaHome: $0) } ?? 21) {
+        try compileLibrary(request)
+    }
+}
+
+private func compileLibrary(_ request: LibRequest) throws {
     var request = request
     request.jobs = try effectiveJobs(request.jobs)
     let started = Date()

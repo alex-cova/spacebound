@@ -702,7 +702,20 @@ private func missingClassesWarning(_ names: Set<String>) -> String? {
 }
 
 @discardableResult
+/// `compileExecutable`, with the jars read as the release of the JDK of the
+/// build reads them.
 private func buildExecutable(
+    _ request: BuildRequest, toolchain report: ToolchainReport, started: Date,
+    toolchainSeconds: Double, fingerprintSeconds: Double
+) throws -> BuildOutcome {
+    try ClassSource.$release.withValue(request.jdkHome.map { featureRelease(javaHome: $0) } ?? 21) {
+        try compileExecutable(
+            request, toolchain: report, started: started, toolchainSeconds: toolchainSeconds,
+            fingerprintSeconds: fingerprintSeconds)
+    }
+}
+
+private func compileExecutable(
     _ request: BuildRequest, toolchain report: ToolchainReport, started: Date,
     toolchainSeconds: Double, fingerprintSeconds: Double, springSeconds: Double = 0
 ) throws -> BuildOutcome {
@@ -716,7 +729,7 @@ private func buildExecutable(
             extended.springClasses = false
             extended.generatedInput = directory.appendingPathComponent("classes").path
             extended.inputs.append(extended.generatedInput!)
-            return try buildExecutable(
+            return try compileExecutable(
                 extended, toolchain: report, started: started, toolchainSeconds: toolchainSeconds,
                 fingerprintSeconds: fingerprintSeconds, springSeconds: springSeconds)
         }
@@ -1392,6 +1405,8 @@ private func buildExecutable(
     var backendModulesSumSeconds = 0.0
     var moduleIndexHits = 0
     var moduleIndexMisses = 0
+    var moduleLayers: [String: [String: Int]] = [:]
+    var cacheContextChanges: [String] = []
     var objectHits = 0
     var objectMisses = 0
     var supportObjectMisses = 0
@@ -1512,6 +1527,8 @@ private func buildExecutable(
             "runtime_unit_seconds": runtimeUnitSeconds,
             "module_miss_reasons": missReasonCounts,
             "module_miss_facts": missFacts,
+            "module_layers": moduleLayers,
+            "module_cache_context_changes": cacheContextChanges,
             "stack_objects_placed": stackObjectsPlaced,
             "stack_objects_methods": stackObjectsMethods,
             "input_bytes": inputBytes,
@@ -1882,7 +1899,7 @@ private func buildExecutable(
         ? ModuleObjectIndex(
             cacheDir: request.cacheDir, compiler: compiler, codegen: codegenContext,
             modules: moduleNames.map { ($0, (byClass[$0] ?? []).map(\.method), unsupportedMethods[$0] ?? []) },
-            program: [mainBinaryName, request.swiftLibrary == nil ? "program" : "library"],
+            isLibrary: request.swiftLibrary != nil,
             reflection: request.reflection, missingMode: request.missingClasses,
             libraryDigests: libraryDigests, digests: request.digests)
         : nil
@@ -2215,6 +2232,33 @@ private func buildExecutable(
     objectMisses = modules.filter { !$0.cached }.count + supportObjectMisses
     moduleIndexHits = irCacheHits
     moduleIndexMisses = modules.count - moduleIndexHits
+    // Whose code the cache gave, and whose it did not have.
+    let locations = universe.lazyCatalog?.indexedLocations() ?? [:]
+    func archive(_ name: String) -> Substring? {
+        locations[name].map { location in
+            location.displayName.prefix(upTo: location.displayName.lastIndex(of: "!")
+                ?? location.displayName.startIndex)
+        }
+    }
+    let mainArchive = archive(mainBinaryName)
+    for module in modules {
+        let name = module.className
+        let layer = isPlatformClassName(name) || name.hasPrefix("spacebound/")
+            ? "jdk" : archive(name).map { $0 == mainArchive } ?? true ? "application" : "library"
+        let outcome = module.skippedIR ? "reused" : module.cached ? "same_object" : "compiled"
+        moduleLayers[layer, default: ["reused": 0, "same_object": 0, "compiled": 0]][outcome, default: 0] += 1
+    }
+    cacheContextChanges = moduleIndex?.contextChanges ?? []
+    if request.verbose, moduleIndex != nil {
+        for (layer, counts) in moduleLayers.sorted(by: { $0.key < $1.key }) {
+            print("spacebound: cache \(layer): \(counts["reused"]!) reused, "
+                + "\(counts["same_object"]!) of the same object, \(counts["compiled"]!) compiled")
+        }
+        if !cacheContextChanges.isEmpty {
+            print("spacebound: cache holds no modules for this build; the nearest differ in "
+                + cacheContextChanges.joined(separator: ", "))
+        }
+    }
     if let moduleIndex {
         for module in modules where !module.skippedIR {
             let reason: String

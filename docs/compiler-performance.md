@@ -383,3 +383,53 @@ The index refers to facts by number; looking them up by string made a body edit
 9.6 s.
 
 Not measured: PetClinic and Linux.
+
+## Reuse between projects, before shared keys (2026-12-31)
+
+Release compiler at `773d8af`, JDK 21, 18 cores, `--dev`. A and B are
+`fixtures/boot` and a copy with another package, controller and DTOs, with the
+same 35 nested jars. Raw numbers, and the LangCore and small-program runs:
+`development-evidence/cross-project/summary.json`.
+
+| B built | Wall | Reachability | Modules reused |
+|---|---:|---:|---:|
+| Alone | 21.9 s | 6.5 s | 0 |
+| After A, as the compiler is | 18.4 s | 6.5 s | 0 (only 22 of 15,105 objects are compiled) |
+| After A, with shared cache keys (experiment, not committed) | 9.4 s | 3.9 s | 15,068 of 15,105 |
+
+The experiment removes the main class from the module index key and the input
+paths from the summary key, and moves the embedded JDK data from the index key
+to the modules that read it. `--verify-reachability` (3 passes) and
+`--verify-module-index` passed on B. An application with other dependencies
+(11 of 35 jars the same) went from 22.6 s to 15.4 s. Small unrelated programs
+reuse less: vtable numbers differ, and one that has call classes changes every
+module.
+
+## Reuse between projects with shared keys (2026-12-31)
+
+The same machine, applications and flags, with the keys of the module index and
+of the reachability summaries free of paths and main class. Medians of three
+rounds: `development-evidence/cross-project/shared-keys.json`.
+
+| Build | Wall | Reachability | Codegen | of it module index | Modules reused |
+|---|---:|---:|---:|---:|---:|
+| A, empty cache | 22.5 s | 6.8 s | 9.6 s | 0.1 s | 0 |
+| A, nothing changed | 0.05 s | | | | |
+| A, body edit | 8.2 s | 3.5 s | 2.3 s | 0.9 s | 15,102 |
+| A, added method | 8.3 s | 3.5 s | 2.4 s | 0.9 s | 15,102 |
+| B, empty cache | 22.6 s | 6.9 s | 9.6 s | 0.1 s | 0 |
+| B after A | **8.8 s** | 3.5 s | 2.5 s | 0.9 s | 15,068 |
+
+B after A reused all 7,799 library modules, 7,099 of 7,116 JDK modules and 170
+of 190 application modules. Against the first table, cold builds (22.0 s) and
+body edits (8.15 s) are as before. After all these builds the cache held 730 MB,
+80 MB of it module index and 100 MB reachability summaries.
+
+What is left of B after A, and of a body edit: reachability (3.5 s, which
+replays every summary), reading and checking the module index (0.9 s), the rest
+of code generation (about 1 s), the C and support objects (1.1 s) and the link
+(0.6 s). Packs of the same code could not remove reachability, which is the
+largest part, so they wait.
+
+A build with JDK 25 after one with JDK 21 reused no module: classes that the
+programs share differ between the two.

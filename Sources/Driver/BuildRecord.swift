@@ -56,6 +56,8 @@ struct BuildRecord: Codable {
         stats["runtime_unit_seconds"] = [String: Double]()
         stats["module_miss_reasons"] = [String: Int]()
         stats["module_miss_facts"] = [String: String]()
+        stats["module_layers"] = [String: [String: Int]]()
+        stats["module_cache_context_changes"] = [String]()
         stats["clang_invocations"] = 0
         stats["backend_pipeline_enabled"] = false
         stats["ir_modules"] = 0

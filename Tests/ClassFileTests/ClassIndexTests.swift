@@ -70,7 +70,7 @@ struct ClassIndexTests {
         #expect(filtered.first { $0.name == "BOOT-INF/lib/lib.jar" }?.data != nil)
     }
 
-    @Test("A jar with classes for later releases gives those for Java 21")
+    @Test("A jar with classes for later releases gives those of the release of the build")
     func multiReleaseJar() throws {
         let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("releases-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -106,6 +106,45 @@ struct ClassIndexTests {
         #expect(releases == ["a/Same": Data([1]), "a/Newer": Data([4]), "a/Added": Data([6])])
         let plain = try jar("plain", manifest: "Manifest-Version: 1.0\n\nName: a/\nMulti-Release: true\n")
         #expect(plain == ["a/Same": Data([1]), "a/Newer": Data([2])])
+    }
+
+    @Test("A jar with files for later releases gives those under their names")
+    func multiReleaseResources() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("resources-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let entries = root.appendingPathComponent("entries")
+        let files = [
+            "META-INF/MANIFEST.MF": "Manifest-Version: 1.0\nMulti-Release: true\n", "a/which.txt": "base",
+            "META-INF/versions/9/a/which.txt": "9", "META-INF/versions/25/a/which.txt": "25",
+            "META-INF/versions/9/a/added.txt": "added", "META-INF/versions/9/META-INF/services/s": "no",
+        ]
+        for (path, text) in files {
+            let file = entries.appendingPathComponent(path)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file)
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        process.currentDirectoryURL = entries
+        let archive = root.appendingPathComponent("app.jar")
+        process.arguments = ["-q", "-r", archive.path, "."]
+        try process.run()
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0)
+        func found(release: Int) throws -> [String: String] {
+            let resources = try ClassSource.$release.withValue(release) {
+                try ClassSource.resources(path: archive.path, root: "app")
+            }
+            return Dictionary(
+                uniqueKeysWithValues: resources.compactMap { resource in
+                    guard !resource.name.hasPrefix("META-INF"), let data = resource.data else { return nil }
+                    return (resource.name, String(decoding: data, as: UTF8.self))
+                })
+        }
+        #expect(try found(release: 21) == ["a/which.txt": "9", "a/added.txt": "added"])
+        #expect(try found(release: 25) == ["a/which.txt": "25", "a/added.txt": "added"])
+        #expect(try found(release: 8) == ["a/which.txt": "base"])
     }
 
     @Test("Malformed jars name the file and explain the zip failure")

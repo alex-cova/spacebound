@@ -164,7 +164,25 @@ public enum ClassSource {
         var out: [Resource] = []
         var nested: [Resource] = []
         let archiveLocation = ([path] + nestedPath).joined(separator: "!")
+        // What a name gives in a multi-release jar, also a name that only a
+        // later release has. The entries below `META-INF/versions` keep their
+        // own names too.
+        var versioned = try versionedEntries(of: archive, location: archiveLocation, budget: budget)
+            .filter { !$0.key.hasSuffix("/") && !$0.key.hasPrefix("META-INF/") }
+        func appendVersioned(_ entryPath: String, _ newer: Entry) throws {
+            let classes = "BOOT-INF/classes/"
+            let isInClasses = entryPath.hasPrefix(classes)
+            let name = isInClasses ? String(entryPath.dropFirst(classes.count)) : entryPath
+            guard isIncluded(name) else { return }
+            let data = omitClassBytes(name, including: includeClassBytes)
+                ? nil : try InputArchive.extract(archive, newer, from: archiveLocation, budget: budget)
+            out.append(Resource(root: isInClasses ? "\(root)/BOOT-INF/classes" : root, name: name, data: data))
+        }
         for entry in archive {
+            if let newer = versioned.removeValue(forKey: entry.path) {
+                try appendVersioned(entry.path, newer)
+                continue
+            }
             // As the launcher of Spring Boot does.
             let classes = "BOOT-INF/classes/"
             let isInClasses = entry.path.hasPrefix(classes)
@@ -211,6 +229,9 @@ public enum ClassSource {
                     path: path, nestedPath: nextNested, includeClassBytes: includeClassBytes,
                     reader: reader, budget: budget)
             }
+        }
+        for (entryPath, newer) in versioned.sorted(by: { $0.key < $1.key }) {
+            try appendVersioned(entryPath, newer)
         }
         return out + nested
     }

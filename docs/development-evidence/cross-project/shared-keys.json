@@ -1,0 +1,223 @@
+{
+ "cold_A": {
+  "wall": 22.49,
+  "reachability": 6.77,
+  "codegen": 9.64,
+  "module_index": 0.09,
+  "module_generation": 8.51,
+  "clang": 10.48,
+  "link": 0.58,
+  "reused": 0,
+  "compiled": 15130,
+  "rss": 4237131776,
+  "layers": {
+   "application": {
+    "compiled": 189,
+    "reused": 0,
+    "same_object": 0
+   },
+   "jdk": {
+    "compiled": 7116,
+    "reused": 0,
+    "same_object": 0
+   },
+   "library": {
+    "compiled": 7799,
+    "reused": 0,
+    "same_object": 0
+   }
+  }
+ },
+ "noop": {
+  "wall": 0.05,
+  "reachability": 0,
+  "codegen": 0,
+  "module_index": 0,
+  "module_generation": 0,
+  "clang": 0,
+  "link": 0,
+  "reused": 15104,
+  "compiled": 0,
+  "rss": 43220992,
+  "layers": {}
+ },
+ "body_edit": {
+  "wall": 8.23,
+  "reachability": 3.46,
+  "codegen": 2.33,
+  "module_index": 0.9,
+  "module_generation": 0.8,
+  "clang": 1.36,
+  "link": 0.63,
+  "reused": 15102,
+  "compiled": 3,
+  "rss": 1750024192,
+  "layers": {
+   "application": {
+    "compiled": 2,
+    "reused": 187,
+    "same_object": 0
+   },
+   "jdk": {
+    "compiled": 0,
+    "reused": 7116,
+    "same_object": 0
+   },
+   "library": {
+    "compiled": 0,
+    "reused": 7799,
+    "same_object": 0
+   }
+  }
+ },
+ "revert": {
+  "wall": 7.9,
+  "reachability": 3.47,
+  "codegen": 2.1,
+  "module_index": 0.87,
+  "module_generation": 0.6,
+  "clang": 0,
+  "link": 0.64,
+  "reused": 15104,
+  "compiled": 0,
+  "rss": 1747484672,
+  "layers": {
+   "application": {
+    "compiled": 0,
+    "reused": 189,
+    "same_object": 0
+   },
+   "jdk": {
+    "compiled": 0,
+    "reused": 7116,
+    "same_object": 0
+   },
+   "library": {
+    "compiled": 0,
+    "reused": 7799,
+    "same_object": 0
+   }
+  }
+ },
+ "add_method": {
+  "wall": 8.32,
+  "reachability": 3.46,
+  "codegen": 2.43,
+  "module_index": 0.87,
+  "module_generation": 0.59,
+  "clang": 1.16,
+  "link": 0.63,
+  "reused": 15102,
+  "compiled": 2,
+  "rss": 1766359040,
+  "layers": {
+   "application": {
+    "compiled": 1,
+    "reused": 187,
+    "same_object": 1
+   },
+   "jdk": {
+    "compiled": 0,
+    "reused": 7116,
+    "same_object": 0
+   },
+   "library": {
+    "compiled": 0,
+    "reused": 7799,
+    "same_object": 0
+   }
+  }
+ },
+ "removal": {
+  "wall": 8.32,
+  "reachability": 3.46,
+  "codegen": 2.43,
+  "module_index": 0.87,
+  "module_generation": 0.59,
+  "clang": 1.15,
+  "link": 0.63,
+  "reused": 15101,
+  "compiled": 3,
+  "rss": 1769340928,
+  "layers": {
+   "application": {
+    "compiled": 2,
+    "reused": 186,
+    "same_object": 1
+   },
+   "jdk": {
+    "compiled": 0,
+    "reused": 7116,
+    "same_object": 0
+   },
+   "library": {
+    "compiled": 0,
+    "reused": 7799,
+    "same_object": 0
+   }
+  }
+ },
+ "B_after_A": {
+  "wall": 8.76,
+  "reachability": 3.5,
+  "codegen": 2.48,
+  "module_index": 0.89,
+  "module_generation": 0.62,
+  "clang": 1.09,
+  "link": 0.63,
+  "reused": 15068,
+  "compiled": 22,
+  "rss": 1770864640,
+  "layers": {
+   "application": {
+    "compiled": 20,
+    "reused": 170,
+    "same_object": 0
+   },
+   "jdk": {
+    "compiled": 1,
+    "reused": 7099,
+    "same_object": 16
+   },
+   "library": {
+    "compiled": 0,
+    "reused": 7799,
+    "same_object": 0
+   }
+  }
+ },
+ "B_alone": {
+  "wall": 22.59,
+  "reachability": 6.86,
+  "codegen": 9.62,
+  "module_index": 0.09,
+  "module_generation": 8.5,
+  "clang": 10.49,
+  "link": 0.57,
+  "reused": 0,
+  "compiled": 15131,
+  "rss": 4347379712,
+  "layers": {
+   "application": {
+    "compiled": 190,
+    "reused": 0,
+    "same_object": 0
+   },
+   "jdk": {
+    "compiled": 7116,
+    "reused": 0,
+    "same_object": 0
+   },
+   "library": {
+    "compiled": 7799,
+    "reused": 0,
+    "same_object": 0
+   }
+  }
+ },
+ "bytes_after_all": {
+  "cache": 729714296,
+  "module_index": 79869013,
+  "reachability": 99523077
+ }
+}

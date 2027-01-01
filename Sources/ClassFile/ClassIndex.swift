@@ -87,9 +87,37 @@ extension ClassSource {
         return p
     }
 
-    /// The Java release that a program is built for. It selects the classes of
-    /// a jar with some for later releases.
-    private static let release = 21
+    /// The Java release that a program is built for. It selects the files of
+    /// a jar with some for later releases. A build binds it to the release of
+    /// its JDK; jars are only listed on the thread of the build.
+    @TaskLocal public static var release = 21
+
+    /// The entries of a multi-release jar that stand in for another name, by
+    /// that name: of the releases up to `release`, the latest. `named` gives
+    /// the path below `META-INF/versions/<release>/` of an entry.
+    static func versionedEntries(
+        of archive: Archive, location: String, budget: ArchiveBudget?,
+        named: (Entry) -> String? = { $0.path }
+    ) throws -> [String: Entry] {
+        let versions = "META-INF/versions/"
+        var found: [String: (release: Int, entry: Entry)] = [:]
+        var isMultiRelease: Bool?
+        for entry in archive {
+            guard let path = named(entry), path.hasPrefix(versions) else { continue }
+            let rest = path.dropFirst(versions.count)
+            guard let slash = rest.firstIndex(of: "/"), let version = Int(rest[..<slash]),
+                version >= 9, version <= release
+            else { continue }
+            if isMultiRelease == nil {
+                isMultiRelease = try manifest(
+                    of: archive, location: location, budget: budget)["Multi-Release"]?.lowercased() == "true"
+            }
+            guard isMultiRelease == true else { return [:] }
+            let name = String(rest[rest.index(after: slash)...])
+            if !name.isEmpty, version > found[name]?.release ?? 0 { found[name] = (version, entry) }
+        }
+        return found.mapValues(\.entry)
+    }
 
     /// The class files of a jar and the names of their classes. A jar whose
     /// manifest says `Multi-Release: true` has classes for later releases
@@ -97,31 +125,21 @@ extension ClassSource {
     static func classEntries(
         of archive: Archive, location: String, budget: ArchiveBudget? = nil
     ) throws -> [(name: String, entry: Entry)] {
-        let versions = "META-INF/versions/"
         var found: [(name: String, entry: Entry)] = []
-        var versioned: [String: (release: Int, entry: Entry)] = [:]
-        var isMultiRelease: Bool?
         for entry in archive where entry.path.hasSuffix(".class") {
             let name = binaryName(fromEntryPath: entry.path)
-            guard !name.isEmpty, name != "module-info", !name.hasSuffix("/module-info") else { continue }
-            guard name.hasPrefix(versions) else {
-                found.append((name, entry))
-                continue
-            }
-            let rest = name.dropFirst(versions.count)
-            guard let slash = rest.firstIndex(of: "/"), let release = Int(rest[..<slash]), release <= Self.release
+            guard !name.isEmpty, name != "module-info", !name.hasSuffix("/module-info"),
+                !name.hasPrefix("META-INF/versions/")
             else { continue }
-            if isMultiRelease == nil {
-                isMultiRelease = try manifest(
-                    of: archive, location: location, budget: budget)["Multi-Release"]?.lowercased() == "true"
-            }
-            let binary = String(rest[rest.index(after: slash)...])
-            if isMultiRelease == true, release > versioned[binary]?.release ?? 8 { versioned[binary] = (release, entry) }
+            found.append((name, entry))
         }
+        var versioned = try versionedEntries(of: archive, location: location, budget: budget) {
+            $0.path.hasSuffix(".class") ? binaryName(fromEntryPath: $0.path) : nil
+        }.filter { $0.key != "module-info" && !$0.key.hasSuffix("/module-info") }
         for index in found.indices {
-            if let newer = versioned.removeValue(forKey: found[index].name) { found[index].entry = newer.entry }
+            if let newer = versioned.removeValue(forKey: found[index].name) { found[index].entry = newer }
         }
-        return found + versioned.sorted { $0.key < $1.key }.map { ($0.key, $0.value.entry) }
+        return found + versioned.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
     /// The main attributes of a jar's manifest.

@@ -68,7 +68,7 @@ final class ReachabilityCache {
             .appendingPathComponent("reachability", isDirectory: true)
         let compilerPath = Bundle.main.executablePath ?? ""
         var contextParts: [String] = [
-            "reachability-cache-v2", Toolchain.version, String(Toolchain.runtimeABIVersion),
+            "reachability-cache-v3", Toolchain.version, String(Toolchain.runtimeABIVersion),
             compilerPath, fileIdentity(compilerPath) ?? "",
             toolchain.targetTriple, request.reflection.rawValue,
             String(request.reflectionStrict), String(request.inferApplicationReflection),
@@ -87,11 +87,8 @@ final class ReachabilityCache {
         // Library classes resolve differently when a pack or library changes,
         // even if the app inputs keep the same bytes.
         for lib in request.libs {
-            contextParts.append(lib)
             contextParts.append(contentDigest(of: lib, digests: request.digests) ?? "")
         }
-        contextParts.append("inputs:\(request.inputs.count)")
-        contextParts += request.inputs
         // The key of each class's members. A summary has those of the classes
         // that its scan looked up, so they are not part of the file's key.
         var tokens: [String: String] = [:]
@@ -179,6 +176,7 @@ final class ReachabilityCache {
             .appendingPathComponent(contextKey + ".bin")
         let store = ReachabilitySummaryStore(fileURL: summaryURL)
         let locations = lazyCatalog?.indexedLocations() ?? [:]
+        let inputs = request.inputs
         store.classToken = { [tokens] name in
             // A generated class follows from the one that it is made for.
             var base = name[...]
@@ -189,9 +187,13 @@ final class ReachabilityCache {
             // The JDK is part of the file's key.
             let token = tokens[binary] ?? (isPlatformClassName(binary) ? "jdk" : "-")
             // Calls within one archive are followed further than others.
+            // An archive is named by which input it is and where in that, so
+            // that other paths give the same answer.
             let archive = locations[binary].map { location in
-                String(location.displayName.prefix(upTo: location.displayName.lastIndex(of: "!")
-                    ?? location.displayName.startIndex))
+                let path = location.displayName.prefix(upTo: location.displayName.lastIndex(of: "!")
+                    ?? location.displayName.startIndex)
+                let input = inputs.firstIndex { path == $0 || path.hasPrefix($0 + "!") }
+                return input.map { "\($0)" + path.dropFirst(inputs[$0].count) } ?? String(path)
             } ?? ""
             return token + " " + archive
         }

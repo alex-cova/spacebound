@@ -633,16 +633,12 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     }
 
     private static let magic: [UInt8] = Array("SBRH".utf8)
-    private static let version: UInt32 = 5
+    private static let version: UInt32 = 6
 
     private func load() {
         guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        guard let data = try? Data(contentsOf: fileURL) else {
-            unreadable = true
-            return
-        }
-        let bytes = [UInt8](data)
-        guard bytes.count >= 12, Array(bytes[0 ..< 4]) == Self.magic else {
+        loadedIdentity = Self.identity(fileURL) + Self.identity(deltaURL)
+        guard let bytes = Self.unsealed(fileURL), bytes.count >= 12, Array(bytes[0 ..< 4]) == Self.magic else {
             unreadable = true
             return
         }
@@ -727,13 +723,35 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     }
 
     private static let deltaMagic: [UInt8] = Array("SBRD".utf8)
-    private static let deltaVersion: UInt32 = 1
+    private static let deltaVersion: UInt32 = 2
+    /// Of one file of summaries. The oldest entries go first.
+    static let byteLimit = 256 << 20
+
+    /// `bytes` followed by their digest.
+    private static func sealed(_ bytes: [UInt8]) -> [UInt8] {
+        bytes + Array(SHA256.hex(bytes).utf8)
+    }
+
+    /// What was sealed, or nil if the file is not as it was written.
+    private static func unsealed(_ url: URL) -> [UInt8]? {
+        guard let data = try? Data(contentsOf: url), data.count >= 64 else { return nil }
+        let bytes = [UInt8](data.dropLast(64))
+        return Array(data.suffix(64)) == Array(SHA256.hex(bytes).utf8) ? bytes : nil
+    }
+
+    /// What the file is now, to tell whether another build replaced it.
+    private static func identity(_ url: URL?) -> String {
+        guard let url, let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        else { return "" }
+        return "\(attributes[.systemFileNumber] ?? 0) \(attributes[.size] ?? 0)"
+    }
+
+    private var loadedIdentity = ""
 
     private func loadDelta() {
         guard let deltaURL, FileManager.default.fileExists(atPath: deltaURL.path),
-            let data = try? Data(contentsOf: deltaURL)
+            let bytes = Self.unsealed(deltaURL)
         else { return }
-        let bytes = [UInt8](data)
         guard bytes.count >= 12, Array(bytes[0 ..< 4]) == Self.deltaMagic else { return }
         var reader = SummaryReader(bytes: bytes, start: 4, end: bytes.count)
         guard let version = reader.u32(), version == Self.deltaVersion,
@@ -771,6 +789,19 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             }
         }
         priorCount = priorPayloads.count
+    }
+
+    /// Take what the files have now, keeping what this build recorded.
+    private func reload() {
+        archive = []
+        payloadRanges = []
+        priorPayloads = [:]
+        priorOrder = []
+        deltaEntries = []
+        deltaIndex = [:]
+        priorCount = 0
+        unreadable = false
+        load()
     }
 
     private func encodeDelta(_ entries: [(EntryKey, [UInt8])]) -> [UInt8] {
@@ -884,6 +915,16 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         guard let fileURL, dirty else { return }
         let started = Date()
         defer { saveSeconds += Date().timeIntervalSince(started) }
+        try? FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Programs that have classes in common share this file. Under the lock,
+        // what another build added since it was read is kept.
+        let lock = open(fileURL.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o644)
+        guard lock >= 0 else { return }
+        defer { close(lock) }
+        guard flock(lock, LOCK_EX) == 0 else { return }
+        defer { _ = flock(lock, LOCK_UN) }
+        if Self.identity(fileURL) + Self.identity(deltaURL) != loadedIdentity { reload() }
         var updatedDelta = deltaEntries
         var updatedIndex = deltaIndex
         for (key, payload) in newEntries {
@@ -895,7 +936,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             }
         }
         let baseExists = FileManager.default.fileExists(atPath: fileURL.path)
-        let deltaBytes = encodeDelta(updatedDelta)
+        let deltaBytes = Self.sealed(encodeDelta(updatedDelta))
         let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
         let baseSize = (attributes?[.size] as? NSNumber)?.intValue ?? 0
         let deltaLimit = min(1 << 20, max(64 << 10, baseSize / 4))
@@ -903,8 +944,6 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             deltaBytes.count <= deltaLimit, updatedDelta.count <= 4096
         {
             do {
-                try FileManager.default.createDirectory(
-                    at: deltaURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try Data(deltaBytes).write(to: deltaURL, options: .atomic)
                 dirty = false
                 deltaEntries = updatedDelta
@@ -924,12 +963,24 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             records[key] = Array(archive[payloadRanges[index]])
         }
         for (key, bytes) in newEntries { records[key] = bytes }
+        // Those of this build are kept, then the latest of the others.
+        var size = records.values.reduce(0) { $0 + $1.count }
+        for key in priorOrder where size > Self.byteLimit && newEntries[key] == nil {
+            size -= records.removeValue(forKey: key)?.count ?? 0
+        }
         let strings = SummaryStringTable()
         var payloads: [[UInt8]] = []
         var payloadIndex: [[UInt8]: Int] = [:]
         var recordIndices: [(UInt32, UInt32, UInt32, UInt32, UInt32, UInt32)] = []
         recordIndices.reserveCapacity(records.count)
-        for (key, bytes) in records {
+        // In the order that they were added in, which is that of the limit.
+        var ordered = priorOrder.filter { records[$0] != nil && newEntries[$0] == nil }
+        ordered += newEntries.keys.sorted {
+            ($0.className, $0.methodName, $0.descriptor, $0.classDigest, $0.variant)
+                < ($1.className, $1.methodName, $1.descriptor, $1.classDigest, $1.variant)
+        }
+        for key in ordered {
+            guard let bytes = records[key] else { continue }
             let p: Int
             if let existing = payloadIndex[bytes] {
                 p = existing
@@ -958,8 +1009,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             writer.u32(c); writer.u32(m); writer.u32(d); writer.u32(g); writer.u32(v); writer.u32(p)
         }
         do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            writer.bytes = Self.sealed(writer.bytes)
             try Data(writer.bytes).write(to: fileURL, options: .atomic)
             if let deltaURL { try? FileManager.default.removeItem(at: deltaURL) }
             if !deltaEntries.isEmpty {
