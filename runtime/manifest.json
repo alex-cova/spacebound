@@ -75,6 +75,7 @@
       ]
     },
     { "source": "lang/boxes.c" },
-    { "source": "system/properties.c" }
+    { "source": "system/properties.c" },
+    { "source": "system/metrics.c" }
   ]
 }

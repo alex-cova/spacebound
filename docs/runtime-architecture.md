@@ -7,11 +7,11 @@ Each is compiled and cached by itself, then linked with the program.
 
 | Unit | Owns |
 |---|---|
-| `spacebound_runtime.c` | The core: class registry and metadata, initialization, exceptions and stack traces, allocation, threads, monitors, collector, reflection, modules, proxies, system properties, boxes |
+| `spacebound_runtime.c` | The core: class registry and metadata, initialization, exceptions and stack traces, allocation, threads, monitors, collector, reflection, modules, proxies |
 | `strings/strings.c` | How a String is stored |
 | `strings/builders.c` | `StringBuilder`, `StringBuffer` |
 | `strings/unicode.c` | `Character`, case mapping, the Unicode tables and the JDK release that picks them |
-| `lang/math.c`, `lang/arrays.c` | `Math` and number classes, `Arrays` |
+| `lang/math.c`, `lang/arrays.c`, `lang/boxes.c` | `Math`, `Arrays`, the boxed numbers |
 | `lang/charsets.c`, `lang/uri.c` | Charset conversion, `URI` |
 | `io/files.c`, `io/nio.c`, `io/channels.c` | `java.io`, `sun.nio.fs`/`ch` files, selectors, pipes and datagrams |
 | `io/image.c` | Files that the program holds |
@@ -19,6 +19,7 @@ Each is compiled and cached by itself, then linked with the program.
 | `net/sockets.c`, `net/options.c` | `java.net`, socket options |
 | `crypto/aes.c`, `crypto/bigint.c` | AES/GHASH, the RSA arithmetic |
 | `system/locale.c` | The host locale, the JDK's own `Locale` fields and the language data |
+| `system/properties.c`, `system/metrics.c` | System properties, the figures of the system and process |
 | `system/exec.c`, `system/user.c`, `system/keychain.c` | Processes, the user, the empty keychain |
 
 ## Interfaces
@@ -49,7 +50,6 @@ Each is compiled and cached by itself, then linked with the program.
   registry's interface first.
 - **`sb_library.h`, `sb_process.h`, `sb_system.h`, `sb_watch.h`.** They walk
   threads, stacks or the heap.
-- **System properties and boxed numbers.** Not attempted.
 
 ## Locks and thread-local state in the units
 
