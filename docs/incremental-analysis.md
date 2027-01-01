@@ -181,6 +181,19 @@ A reusing Boot build: class loading 0.58 to 0.28 s and the build 5.89 to
 5.65 s, with no more memory. Most of the gain is there with four to six jobs.
 A first build has no list and loads as before.
 
+With both, on the same fixture (medians of 5, `parallel-before.json` and
+`parallel-after.json`):
+
+| Seconds | Before | After |
+|---|---|---|
+| Cold | 22.92 | 22.41 |
+| A string in a method body edited | 5.54 | 5.24 |
+| A call added, which the program makes elsewhere | 5.66 | 5.20 |
+| A call added, which nothing made | 8.15 | 7.56 |
+| Method added | 8.21 | 7.90 |
+
+Peak memory is as before, or up to 4% lower in builds that search again.
+
 ## Deferred: reverse dependency invalidation of the module index
 
 The module index still answers every recorded fact on each build. Keeping a

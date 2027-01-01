@@ -41,3 +41,8 @@ after are in `delta-before.json` and `delta-after.json`; see `docs/incremental-a
 
 The script then got an edit that adds a call which nothing made. `added-calls-before.json` and
 `added-calls-after.json` compare the proof of method bodies with the one of added actions.
+
+`parallel-before.json` (`ef00c21`) and `parallel-after.json` compare reading summaries and loading classes
+before and after they used several threads, on 18 cores with JDK 21. The `peak_rss_mb` of the cold build is
+set by code generation and varies by several hundred MB between runs: six more alternating cold builds of
+each gave medians of 4364 MB before and 4319 MB after.
