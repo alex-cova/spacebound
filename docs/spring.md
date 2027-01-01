@@ -63,6 +63,59 @@ spacebound build -o app target/app.jar
 
 `--spring-aot=auto`, the default, looks for the `__ApplicationContextInitializer` of the entry class. When it is there, the build takes `--reflection=app --missing-classes=runtime` unless they are given, and the program starts with `spring.aot.enabled=true`. Spring reads a `spring.properties` before that property: one that says `false` turns the generated code off. `enabled` fails the build without the generated code, and `disabled` leaves the program as any other.
 
+With Maven, on Spring Boot 4.0 or 3.5 (`fixtures/aot/pom.xml`):
+
+```xml
+<plugin>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-maven-plugin</artifactId>
+  <executions>
+    <execution>
+      <id>process-aot</id>
+      <goals><goal>process-aot</goal></goals>
+    </execution>
+  </executions>
+</plugin>
+```
+
+With Gradle, the AOT plugin generates the code, and the jar has to be told to hold it:
+
+```kotlin
+plugins {
+    java
+    id("org.springframework.boot") version "4.0.11"
+    id("org.springframework.boot.aot") version "4.0.11"
+}
+
+tasks.bootJar { classpath(sourceSets["aot"].output) }
+```
+
+The Gradle example was built once with Gradle 9 from the sources of `fixtures/aot` and compared with the JVM; no gate repeats it. No GraalVM is needed for either.
+
+### What is decided when
+
+Spring decides which beans exist while it generates the code. Give a profile that selects beans to the build, not to the program (`-Dspring-boot.aot.jvmArguments=-Dspring.profiles.active=formal` with Maven). Property values, `application-<profile>.properties` files of the profiles the program starts with, command line arguments and environment variables are read when the program starts, as on the JVM.
+
+The metadata and classes of the inputs decide what is in the program. Metadata for a class that only a running program can name goes to the inputs or to `--reflection-config`.
+
+### What is checked
+
+`scripts/check-spring-aot.sh` compares `fixtures/aot` with `java -Dspring.aot.enabled=true -jar` on Boot 4.0 and 3.5, on macOS arm64 with JDK 21.
+
+| Feature | State |
+|---|---|
+| Constructor injection, `@Bean` and CGLIB `@Configuration`, `@Profile` at build time, `@ConfigurationProperties` records, `@PostConstruct` | checked |
+| MVC: parameters, path variables, request bodies, exception handlers | checked |
+| Bean validation of bodies and parameters | checked |
+| Jackson records and `@JsonTypeInfo` subtypes | checked |
+| Message bundles, classpath resources, `ServiceLoader` | checked |
+| `@Transactional` with rollback, `@Async`, `@Cacheable`, aspects, JDK and scoped proxies, default methods | checked |
+| JDBC with H2, Spring Data JPA repositories, lazy collections | checked |
+| Lazy `@ManyToOne` and `@OneToOne` | not supported: Hibernate cannot define its proxy class. The build warns, and reading one before it is loaded throws `HibernateException` |
+| Spring Security, actuator, Thymeleaf, WebFlux, R2DBC, jjwt, Flyway | `check-app.sh` compares these, with hand-written options and no `--spring-aot` detection |
+| jOOQ and other libraries | not checked |
+| Libraries that need JNI entries or serialized lambdas from metadata | not supported, with a warning |
+
 ## Order of nested libraries
 
 When two libraries in a Spring Boot jar have the same class or file, Spacebound
