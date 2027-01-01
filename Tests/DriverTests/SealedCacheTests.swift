@@ -1,3 +1,4 @@
+import Cache
 import Foundation
 import Testing
 
@@ -24,6 +25,25 @@ struct SealedCacheTests {
         #expect(LayoutCache.load(cacheDir: root.path, key: "k")?.sharedSlots == data.sharedSlots)
         try damage(root.appendingPathComponent("layout/v1/k.txt"), "\t7", "\t8")
         #expect(LayoutCache.load(cacheDir: root.path, key: "k") == nil)
+    }
+
+    @Test("A stored layout counts towards the size limit of the cache")
+    func usage() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = try ObjectCache(dir: root.path)
+        // The first look at the size makes the count.
+        cache.prune()
+        func counted() throws -> Int {
+            let text = try String(contentsOf: root.appendingPathComponent("objects/.usage-all"), encoding: .utf8)
+            return try #require(Int(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+        let before = try counted()
+        let data = LayoutCacheData(slots: [("run", "()V")], sharedSlots: nil, enumClasses: [])
+        LayoutCache.store(data, cacheDir: root.path, key: "k", usage: cache)
+        let size = try Data(contentsOf: root.appendingPathComponent("layout/v1/k.txt")).count
+        #expect(try counted() == before + size)
+        LayoutCache.store(data, cacheDir: root.path, key: "k", usage: cache)
+        #expect(try counted() == before + size)
     }
 
     @Test("A changed digest in the digest cache is read again")

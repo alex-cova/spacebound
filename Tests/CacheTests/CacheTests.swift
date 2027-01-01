@@ -91,6 +91,37 @@ struct SHA256Tests {
     }
 }
 
+@Suite("Sealed files")
+struct SealedTests {
+    @Test("Writing what a file holds leaves the file, and a damaged one is written again")
+    func replace() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("spacebound-sealed-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        func identity() -> UInt64 {
+            var info = stat()
+            #expect(stat(url.path, &info) == 0)
+            return UInt64(info.st_ino)
+        }
+        #expect(try Sealed.write("abc", to: url) == 67)
+        let first = identity()
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: url.path)
+        #expect(try Sealed.write("abc", to: url) == 0)
+        #expect(identity() == first)
+        let used = try #require(
+            FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date)
+        #expect(used.timeIntervalSinceNow > -60)
+        // Of the same size and with the same end, but not as it was written.
+        var damaged = try Data(contentsOf: url)
+        damaged[0] ^= 1
+        try damaged.write(to: url)
+        #expect(Sealed.text(of: url) == nil)
+        #expect(try Sealed.write("abc", to: url) == 0)
+        #expect(Sealed.text(of: url) == "abc")
+        #expect(try Sealed.write("abcdef", to: url) == 3)
+        #expect(try Sealed.write("a", to: url) == -5)
+    }
+}
+
 @Suite("Object cache")
 struct ObjectCacheTests {
     private func withCache(_ body: (ObjectCache, URL) throws -> Void) throws {

@@ -68,7 +68,8 @@ enum LayoutCache {
     }
 
     private static func saveShapes(
-        _ shapes: [String: (digest: String, shape: String)], cacheDir: String?, compiler: String
+        _ shapes: [String: (digest: String, shape: String)], cacheDir: String?, compiler: String,
+        usage: ObjectCache?
     ) {
         guard let cacheDir else { return }
         var lines = [version]
@@ -80,7 +81,8 @@ enum LayoutCache {
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Sealed.write(lines.joined(separator: "\n") + "\n", to: url)
+            let grown = try Sealed.write(lines.joined(separator: "\n") + "\n", to: url)
+            usage?.adjustUsage(by: Int64(grown))
         } catch {
             // A missing shape cache only costs reparsing classes next time.
         }
@@ -91,7 +93,7 @@ enum LayoutCache {
     static func key(
         compiler: String, classes: [String: ClassFile], reserved: [(name: String, descriptor: String)],
         libraries: Set<String>, pinnedNumbers: [String: Int], extraParts: [String],
-        cacheDir: String?
+        cacheDir: String?, usage: ObjectCache? = nil
     ) -> String {
         let oldShapes = loadShapes(cacheDir: cacheDir, compiler: compiler)
         var shapes: [String: (digest: String, shape: String)] = [:]
@@ -116,7 +118,7 @@ enum LayoutCache {
         if shapes.count != oldShapes.count || reused != shapes.count
             || shapes.contains(where: { oldShapes[$0.key]?.digest != $0.value.digest || oldShapes[$0.key]?.shape != $0.value.shape })
         {
-            saveShapes(shapes, cacheDir: cacheDir, compiler: compiler)
+            saveShapes(shapes, cacheDir: cacheDir, compiler: compiler, usage: usage)
         }
         parts.append("reserved:\(reserved.count)")
         for slot in reserved { parts += [slot.name, slot.descriptor] }
@@ -191,7 +193,7 @@ enum LayoutCache {
         return LayoutCacheData(slots: slots, sharedSlots: sharedSlots, enumClasses: enums)
     }
 
-    static func store(_ data: LayoutCacheData, cacheDir: String?, key: String) {
+    static func store(_ data: LayoutCacheData, cacheDir: String?, key: String, usage: ObjectCache? = nil) {
         guard let cacheDir else { return }
         var lines = [version, String(data.slots.count)]
         for slot in data.slots {
@@ -218,7 +220,8 @@ enum LayoutCache {
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Sealed.write(lines.joined(separator: "\n") + "\n", to: url)
+            let grown = try Sealed.write(lines.joined(separator: "\n") + "\n", to: url)
+            usage?.adjustUsage(by: Int64(grown))
         } catch {
             // A missing layout cache only makes the next build compute it again.
         }

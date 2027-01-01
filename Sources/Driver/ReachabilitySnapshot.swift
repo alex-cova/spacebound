@@ -47,6 +47,8 @@ struct ReachabilityDeltaMetrics {
 /// search as a whole.
 final class ReachabilitySnapshot: @unchecked Sendable {
     private let file: URL
+    /// Whose size limit the file counts towards.
+    private let usage: ObjectCache?
     private let contextKey: String
     private let identities: [String: String]
     private let application: Set<String>
@@ -77,12 +79,13 @@ final class ReachabilitySnapshot: @unchecked Sendable {
     /// names those whose method bodies may differ, with `classBytes`.
     init(
         cacheDir: String, contextKey: String, program: [String], identities: [String: String],
-        application: Set<String>, classBytes: @escaping (String) -> Data?
+        application: Set<String>, usage: ObjectCache?, classBytes: @escaping (String) -> Data?
     ) {
         let started = Date()
         self.contextKey = contextKey
         self.identities = identities
         self.application = application
+        self.usage = usage
         self.classBytes = classBytes
         file = URL(fileURLWithPath: cacheDir, isDirectory: true)
             .appendingPathComponent("reachability", isDirectory: true)
@@ -279,7 +282,8 @@ final class ReachabilitySnapshot: @unchecked Sendable {
         do {
             try FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try sealed.write(to: file, options: .atomic)
+            let grown = try Sealed.replace(file, with: sealed)
+            usage?.adjustUsage(by: Int64(grown))
             metrics.bytesWritten = sealed.count
         } catch {
             // Without it the next build searches as a whole.

@@ -965,7 +965,7 @@ private func compileExecutable(
         // A class of a directory is a file; one of a jar is in the index.
         return ReachabilitySnapshot(
             cacheDir: cacheDir, contextKey: cache.contextKey, program: [mainBinaryName],
-            identities: identities, application: mainInputClasses
+            identities: identities, application: mainInputClasses, usage: objectCache
         ) { name in
             if let data = resourceCatalog?.bytes(of: name) { return data }
             return inputs.lazy.compactMap {
@@ -1251,7 +1251,7 @@ private func compileExecutable(
     if let failure = reachCache?.store?.verificationFailure {
         throw BuildError.io(failure)
     }
-    reachCache?.finish(loadedClasses: workingClasses)
+    reachCache?.finish(loadedClasses: workingClasses, usage: objectCache)
     let reachSeconds = Date().timeIntervalSince(reachStarted)
     if reachability.methods.isEmpty {
         throw BuildError.noMainMethod(mainBinaryName)
@@ -1802,7 +1802,8 @@ private func compileExecutable(
     }
     let layoutKey = LayoutCache.key(
         compiler: compilerDigest(request.digests) ?? "", classes: universe.all, reserved: universe.reserved, libraries: universe.libNames,
-        pinnedNumbers: universe.libraryVtableNumbers, extraParts: layoutParts, cacheDir: request.cacheDir)
+        pinnedNumbers: universe.libraryVtableNumbers, extraParts: layoutParts, cacheDir: request.cacheDir,
+        usage: objectCache)
     let layoutKeySeconds = Date().timeIntervalSince(layoutStarted)
     let layoutStartedLookup = Date()
     let cachedLayout = LayoutCache.load(cacheDir: request.cacheDir, key: layoutKey)
@@ -1824,7 +1825,7 @@ private func compileExecutable(
         layoutData = LayoutCacheData(
             slots: slots, sharedSlots: sharedSlots, enumClasses: enumClassNames(classes: universe.all))
         layoutComputeSeconds = Date().timeIntervalSince(computeStarted)
-        LayoutCache.store(layoutData, cacheDir: request.cacheDir, key: layoutKey)
+        LayoutCache.store(layoutData, cacheDir: request.cacheDir, key: layoutKey, usage: objectCache)
     }
     let slots = layoutData.slots
     try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
@@ -2346,7 +2347,9 @@ private func compileExecutable(
     // A few large builds a day would fill a disk in the end.
     let summaryBytes = reachCache?.store?.fullBytesWritten ?? 0
     if summaryBytes > 0 { objectCache?.adjustUsage(by: Int64(summaryBytes)) }
-    if cacheMisses >= 100 || summaryBytes > 0 { objectCache?.prune() }
+    // Also after an edit, which grows the cache a little each time. Under the
+    // limit, this reads one number.
+    if cacheMisses > 0 || summaryBytes > 0 { objectCache?.prune() }
     let clangSeconds = backendSpanSeconds
 
     // Link to a temp path, then rename over the output. Library archives

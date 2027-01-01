@@ -451,7 +451,7 @@ struct ModuleObjectIndex: Sendable {
         guard !changed.isEmpty else { return (0, Date().timeIntervalSince(started)) }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let note = directory.appendingPathComponent("context.txt")
-        try? Data(context.map { "\($0.name)\t\($0.digest)\n" }.joined().utf8).write(to: note, options: .atomic)
+        _ = try? Sealed.replace(note, with: Data(context.map { "\($0.name)\t\($0.digest)\n" }.joined().utf8))
         var grown: Int64 = 0
         var written = 0
         for (shard, added) in changed.sorted(by: { $0.key < $1.key }) {

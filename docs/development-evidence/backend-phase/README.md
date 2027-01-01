@@ -46,3 +46,38 @@ they are intrinsic. Medians of 6 body edits, alternating with Batch 1's compiler
 
 Cold builds, a body edit and an added method made the same objects, the same
 executable and the same messages as Batch 1's compiler.
+
+## Batch 4: what a build writes into the cache
+
+`writes.py` made `cache-writes.json`: MB written per artifact and scenario, for Batch 2's
+compiler (`b2`) and this batch's (`b4`), on macOS. It was not measured on Linux.
+A body edit writes 59.96 MB, none of it a repeat of what the file held:
+
+| Artifact | MB | Why it changes |
+|---|---|---|
+| Reachability snapshot | 26.93 | one file for the whole program |
+| Objects | 24.69 | the edited class, and the launcher object with the resource image |
+| Layout shapes | 2.75 | one file with a digest of every class |
+| Reachability manifest | 2.68 | the fingerprint of one entry |
+| Module index and link stamp | 2.34 | |
+| Build record and digests | 0.58 | |
+
+What this batch changes:
+
+- A file that would be written with what it holds only gets a new date. This
+  saves the 2.7 MB manifest when a build with unchanged inputs makes a new
+  output. It does not make a body edit smaller. (`cache-writes.json` shows the
+  manifest as written in that scenario because it gives the input a new path,
+  and so a new manifest.)
+- The snapshot, layout files and manifest now count towards the size limit, and
+  a build that stored any object looks at the limit. Before, edits grew the cache
+  without `prune` seeing it until a build that missed 100 objects or wrote
+  reachability summaries.
+
+Making a body edit write less needs new formats, which are not implemented and
+need approval:
+
+1. Split the snapshot into parts, so that an edit rewrites the parts it changes.
+2. Store the resource image in chunks apart from the launcher object. This also
+   needs the image itself not to change with one class.
+3. A link stamp and layout shapes that can be updated in place or by a delta.

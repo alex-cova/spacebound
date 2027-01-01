@@ -38,7 +38,8 @@ private struct ShapeManifest {
         return manifest
     }
 
-    func save(_ url: URL) {
+    /// Returns by how much the file grew.
+    func save(_ url: URL) -> Int {
         var lines = ["v2"]
         for name in entries.keys.sorted() {
             guard let entry = entries[name] else { continue }
@@ -47,9 +48,10 @@ private struct ShapeManifest {
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Sealed.write(lines.joined(separator: "\n") + "\n", to: url)
+            return try Sealed.write(lines.joined(separator: "\n") + "\n", to: url)
         } catch {
             // A missing manifest only makes the next build miss its summaries.
+            return 0
         }
     }
 }
@@ -218,7 +220,7 @@ final class ReachabilityCache {
 
     /// Persist newly scanned summaries and remember the shapes of classes
     /// loaded during this build (without changing their context tokens).
-    func finish(loadedClasses: [String: ClassFile]) {
+    func finish(loadedClasses: [String: ClassFile], usage: ObjectCache?) {
         if var manifest {
             var changed = false
             for name in manifest.entries.keys {
@@ -227,7 +229,8 @@ final class ReachabilityCache {
                 changed = true
             }
             if changed || manifestURL != nil {
-                manifest.save(manifestURL!)
+                let grown = manifest.save(manifestURL!)
+                usage?.adjustUsage(by: Int64(grown))
             }
             self.manifest = manifest
         }

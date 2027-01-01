@@ -1,0 +1,588 @@
+{
+ "b2": {
+  "cold": {
+   "CACHEDIR.TAG": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 1.716,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "layout": {
+    "written": 4.472,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.745,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "module index": {
+    "written": 79.773,
+    "identical": 0.0
+   },
+   "object digests": {
+    "written": 0.968,
+    "identical": 0.0
+   },
+   "objects": {
+    "written": 425.842,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   },
+   "reachability/summaries": {
+    "written": 103.539,
+    "identical": 0.0
+   }
+  },
+  "unchanged": {},
+  "same inputs, new output": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.451,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   }
+  },
+  "body edit": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.452,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.745,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "module index": {
+    "written": 1.168,
+    "identical": 0.002
+   },
+   "object digests": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "objects": {
+    "written": 24.688,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   }
+  },
+  "added call already made": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.452,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.745,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "module index": {
+    "written": 1.169,
+    "identical": 0.002
+   },
+   "object digests": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "objects": {
+    "written": 24.689,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   }
+  },
+  "newly reachable call": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.452,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "layout": {
+    "written": 4.472,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.746,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.168,
+    "identical": 0.0
+   },
+   "module index": {
+    "written": 4.75,
+    "identical": 0.002
+   },
+   "object digests": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "objects": {
+    "written": 24.762,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   },
+   "reachability/summaries": {
+    "written": 0.327,
+    "identical": 0.0
+   }
+  },
+  "added method": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.453,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "layout": {
+    "written": 4.472,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.745,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "module index": {
+    "written": 10.119,
+    "identical": 0.002
+   },
+   "object digests": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "objects": {
+    "written": 24.726,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   },
+   "reachability/summaries": {
+    "written": 0.337,
+    "identical": 0.0
+   }
+  },
+  "removed method": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.451,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.745,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   },
+   "reachability/summaries": {
+    "written": 0.336,
+    "identical": 0.0
+   }
+  }
+ },
+ "b4": {
+  "cold": {
+   "CACHEDIR.TAG": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 1.716,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "layout": {
+    "written": 4.472,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.745,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "module index": {
+    "written": 79.773,
+    "identical": 0.0
+   },
+   "object digests": {
+    "written": 0.968,
+    "identical": 0.0
+   },
+   "objects": {
+    "written": 425.842,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   },
+   "reachability/summaries": {
+    "written": 103.539,
+    "identical": 0.0
+   }
+  },
+  "unchanged": {},
+  "same inputs, new output": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.451,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   }
+  },
+  "body edit": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.452,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.745,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "module index": {
+    "written": 1.166,
+    "identical": 0.0
+   },
+   "object digests": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "objects": {
+    "written": 24.688,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   }
+  },
+  "added call already made": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.452,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.745,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "module index": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "object digests": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "objects": {
+    "written": 24.689,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   }
+  },
+  "newly reachable call": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.452,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "layout": {
+    "written": 4.472,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.746,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.168,
+    "identical": 0.0
+   },
+   "module index": {
+    "written": 4.748,
+    "identical": 0.0
+   },
+   "object digests": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "objects": {
+    "written": 24.762,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   },
+   "reachability/summaries": {
+    "written": 0.327,
+    "identical": 0.0
+   }
+  },
+  "added method": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.453,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "layout": {
+    "written": 4.472,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.745,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "module index": {
+    "written": 10.117,
+    "identical": 0.0
+   },
+   "object digests": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "objects": {
+    "written": 24.726,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   },
+   "reachability/summaries": {
+    "written": 0.337,
+    "identical": 0.0
+   }
+  },
+  "removed method": {
+   "build digests": {
+    "written": 0.128,
+    "identical": 0.0
+   },
+   "build record": {
+    "written": 0.451,
+    "identical": 0.0
+   },
+   "cache usage": {
+    "written": 0.0,
+    "identical": 0.0
+   },
+   "layout shapes": {
+    "written": 2.745,
+    "identical": 0.0
+   },
+   "link stamp": {
+    "written": 1.167,
+    "identical": 0.0
+   },
+   "reachability/manifests": {
+    "written": 2.683,
+    "identical": 0.0
+   },
+   "reachability/snapshots": {
+    "written": 26.928,
+    "identical": 0.0
+   },
+   "reachability/summaries": {
+    "written": 0.336,
+    "identical": 0.0
+   }
+  }
+ }
+}

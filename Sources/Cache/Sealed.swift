@@ -11,8 +11,26 @@ public enum Sealed {
         return data
     }
 
-    public static func write(_ text: String, to url: URL) throws {
-        try seal(Array(text.utf8)).write(to: url, options: .atomic)
+    /// Seal `text` into the file. Returns by how much the file grew.
+    @discardableResult
+    public static func write(_ text: String, to url: URL) throws -> Int {
+        try replace(url, with: seal(Array(text.utf8)))
+    }
+
+    /// Write `data` atomically, unless the file already holds exactly that; it
+    /// then only counts as used, for `ObjectCache.prune`. The whole file is
+    /// compared, so a damaged one is written again. Returns by how much the
+    /// file grew.
+    @discardableResult
+    public static func replace(_ url: URL, with data: Data) throws -> Int {
+        var info = stat()
+        let old = stat(url.path, &info) == 0 ? Int(info.st_size) : nil
+        if old == data.count, let held = try? Data(contentsOf: url, options: .mappedIfSafe), held == data {
+            utimes(url.path, nil)
+            return 0
+        }
+        try data.write(to: url, options: .atomic)
+        return data.count - (old ?? 0)
     }
 
     /// What was sealed, or nil.
