@@ -142,35 +142,30 @@ at `-O2`, and each later one from 33 to 5 ms and from 4 to 1 ms.
 | On Linux, `availableProcessors` counts the processors of the machine, not those that a container limits the program to | 5 |
 | `getDeclaredMethods` can give overloaded methods in another order than HotSpot; `fixtures/feed` shows it in the order of the links of `/actuator` | 5 |
 
-## `check-spring.sh` against JDK 21.0.11 (open, 2026-12-31)
+## `check-spring.sh`: `AllLanguages-once` (open, 2027-01-01)
 
-Five runs of three programs fail, on `a76d992` with an empty cache as well as on the incremental work that follows
-it, so no compilation cache causes them. The gate builds with the JDK of the `java` that it compares with
-(Oracle 21.0.11+9).
+The one program that fails against JDK 21.0.11 (356 runs pass). The long generic name of `UTC` differs in `es-419`
+and the `es-*`, `pt-*`, `zh-*` and other locales after it. On the JVM it depends on what was asked before: after
+`es`, `es-419` says `tiempo universal coordinado`, and in a fresh process `hora universal coordinada`.
+Spacebound's `TimeZoneNameUtility` gives the second one mostly, whatever was asked before. Reproduce with
+`AllLanguages es es-419` and compare the `UTC:` lines.
 
-| Runs | Difference | Cause |
-|---|---|---|
-| `Processes`, `Processes-gc-stress` | A program that cannot be started: the JVM says `error=2, No such file or directory`, Spacebound `Exec failed, error: 2 (No such file or directory) ` | `runtime/system/exec.c` writes one form of the message for every JDK. The program passes against 25.0.5.1 |
-| `ByteViews`, `ByteViews-gc-stress` | `getAndAdd` on a short or double view: `UnsupportedOperationException` without a message on the JVM, `getAndAdd` on Spacebound | Spacebound's own exception, whose message this JDK does not have |
-| `AllLanguages-once` | The long generic name of `UTC` in `es-419` and the `es-*`, `pt-*`, `zh-*` and other locales after it | On the JVM it depends on what was asked before: after `es`, `es-419` says `tiempo universal coordinado`, and in a fresh process `hora universal coordinada`. Spacebound's `TimeZoneNameUtility` gives the second one mostly, whatever was asked before |
+## `check-spring.sh` against JDK 25.0.5.1 (open, 2027-01-01)
 
-Reproduce the last one with `AllLanguages es es-419` and compare the `UTC:` lines.
+334 runs pass. Each of these programs differs from the JVM of that JDK:
 
-Against JDK 25.0.5.1 the same gate fails in many more programs, `RawMemory` not building among them. That has not
-been looked into.
-
-## `check-spring-reflection.sh` crashes in code generation (open, 2027-01-01)
-
-`SpringReflectionTests.buildSpringFixture` ends with "Thread stack size
-exceeded" in `MethodEmitter.emitIntrinsic`, while inlining bodies. The test
-calls `runBuild` on a thread of Swift Testing, whose stack is small. The same
-on `ef00c21`. The gate's first steps pass; its comparison does not run.
-
-## The Boot fixture does not build against JDK 25.0.5.1 (open, 2026-12-31)
-
-`spacebound build --jdk <25.0.5.1> --missing-classes=runtime --reflection=app` of `fixtures/boot/target/beta.jar`
-fails in `java/lang/classfile/Annotation.classSymbol()` with `cannot compile call to unloaded class
-jdk/internal/classfile/impl/Util`, also with `--no-cache` on `a76d992`. Against JDK 21 it builds.
+| Program | Difference |
+|---|---|
+| `AllLanguages-once` | As above; it is run three ways, and all three differ |
+| `Annotations` | An annotation's text writes the character `"` as `'"'`, not `'\"'` |
+| `ClassTexts` | A `static sealed` interface loses `sealed` in its generic text |
+| `DateFormats`, `DisplayNames` | Day periods, an era and some currency and script names: the locale data is JDK 21's |
+| `FileWatching` | The class of a directory stream is not the JDK's `UnixSecureDirectoryStream` |
+| `Management`, `OpenSystem` | No warning about the restricted `System.loadLibrary` |
+| `ModuleLayers` | The names of the boot layer's modules |
+| `NamedLookups` | `Runtime.class.getModifiers` still says `final` |
+| `OpenWalk` | The line for a walk without a caller frame has no `[OpenWalk , null]` |
+| `RawMemory` | Does not build: it calls `Unsafe.ensureClassInitialized`, which JDK 25 no longer has. Its JVM throws `NoSuchMethodError` there |
 
 ## Not probed yet
 
