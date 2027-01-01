@@ -394,18 +394,6 @@ func lambdaNativeType(_ descriptor: String) -> String {
 /// Emit one LLVM module (textual IR) for a class. `methods` carries the
 /// reachable methods of this class with their dataflow analyses; methods
 /// outside the phase-4 subset throw `UnsupportedDiagnostic`.
-public func betaSubsetInvokeRejection(owner: String, name: String) -> String? {
-    // Thread.start/join/interrupt lower to joinable pthreads with a sticky
-    // interrupt flag; interruption during wait/notify stays out (wait/notify
-    // do), as do the ThreadDeath and stop/suspend/resume relics.
-    if owner == "java/lang/Thread",
-        name == "stop" || name == "suspend" || name == "resume"
-    {
-        return "Thread.\(name) is outside the Beta subset"
-    }
-    return nil
-}
-
 /// Preview shapes stay outside the subset. Records lower field-by-field
 /// through the ObjectMethods bootstrap; sealed classes load normally (the
 /// permits list needs no runtime behavior beyond hierarchy queries).
@@ -4570,9 +4558,6 @@ struct MethodEmitter {
             parsed = try parseMethodDescriptor(descriptor)
         } catch {
             throw fail("malformed method descriptor `\(descriptor)`")
-        }
-        if let message = betaSubsetInvokeRejection(owner: owner, name: name) {
-            throw fail(message)
         }
         if context.recordsCoverage {
             // A call that the runtime answers has no compiled method to report it.

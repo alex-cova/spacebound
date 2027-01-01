@@ -834,6 +834,7 @@ void spacebound_thread_run(void *thread);
 void spacebound_thread_start(void *thread);
 void spacebound_thread_set_name(void *thread, void *name);
 void spacebound_thread_set_daemon(void *thread, int daemon);
+void spacebound_thread_unsupported(void *thread);
 int spacebound_thread_is_daemon(void *thread);
 void spacebound_thread_set_priority(void *thread, int priority);
 int spacebound_thread_priority(void *thread);

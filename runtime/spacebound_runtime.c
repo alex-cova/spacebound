@@ -9728,6 +9728,12 @@ void spacebound_thread_set_name(void *thread, void *name) {
     set_thread_name(thread, name);
 }
 
+// `stop`, `suspend` and `resume`.
+void spacebound_thread_unsupported(void *thread) {
+    (void)thread;
+    spacebound_throw_builtin("java/lang/UnsupportedOperationException", NULL);
+}
+
 int spacebound_thread_is_daemon(void *thread) {
     return ((spacebound_thread_obj_t *)thread)->daemon;
 }
