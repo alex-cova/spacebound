@@ -55,6 +55,8 @@
 #ifndef SB_GC_H
 #define SB_GC_H
 
+#include "internal/gc.h"
+
 #include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -1698,7 +1700,7 @@ static inline void sb_gc_check(void) {
     }
 }
 
-__attribute__((noinline)) static void sb_gc_enter_safe(void) {
+__attribute__((noinline)) void sb_gc_enter_safe(void) {
     sb_gc_thread_t *t = sb_gc_self;
     if (!t || t->safe_depth++ > 0) {
         return;
@@ -1712,7 +1714,7 @@ __attribute__((noinline)) static void sb_gc_enter_safe(void) {
 }
 
 // Preserves errno, which callers read after the blocking call.
-__attribute__((noinline)) static void sb_gc_leave_safe(void) {
+__attribute__((noinline)) void sb_gc_leave_safe(void) {
     sb_gc_thread_t *t = sb_gc_self;
     if (!t || --t->safe_depth > 0) {
         return;

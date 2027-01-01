@@ -4,6 +4,9 @@
 #include <sys/resource.h>
 #ifdef __APPLE__
 #include <TargetConditionals.h>
+#if !TARGET_OS_IPHONE
+#include <libproc.h>
+#endif
 #include <mach/mach.h>
 #include <mach/mach_host.h>
 #else

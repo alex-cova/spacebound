@@ -32569,7 +32569,6 @@ long long spacebound_collection_age(void) {
 }
 
 #include "sb_process.h"
-#include "sb_exec.h"
 #include "sb_system.h"
 #include "sb_library.h"
 

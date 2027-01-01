@@ -1,5 +1,18 @@
 // Programs that a Java program starts: the native methods of ProcessImpl.
-// Included by spacebound_runtime.c.
+//
+
+#include "internal/common.h"
+#include "internal/gc.h"
+#include "internal/object.h"
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <pwd.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
+
+extern char **environ;
 
 #include <sys/syscall.h>
 #include <sys/wait.h>
