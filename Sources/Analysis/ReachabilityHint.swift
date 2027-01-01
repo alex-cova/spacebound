@@ -40,6 +40,10 @@ public struct ReachabilityHint: Equatable, Sendable {
     public var queryPublicMethods = false
     public var queryConstructors = false
     public var queryPublicConstructors = false
+    /// Keep the member classes, permitted subclasses and nest members too.
+    public var relatedClasses = false
+    /// Objects are made without a constructor, as when one is deserialized.
+    public var allocates = false
     /// Internal marker for top-level metadata resource entries.
     public var requestsResources = false
     public var resourcePatterns: [String] = []

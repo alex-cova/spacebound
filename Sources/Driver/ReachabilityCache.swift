@@ -83,7 +83,7 @@ final class ReachabilityCache {
         let root = URL(fileURLWithPath: cacheDir, isDirectory: true)
             .appendingPathComponent("reachability", isDirectory: true)
         var contextParts: [String] = [
-            "reachability-cache-v4", Toolchain.version, String(Toolchain.runtimeABIVersion),
+            "reachability-cache-v5", Toolchain.version, String(Toolchain.runtimeABIVersion),
             compilerDigest(request.digests) ?? "",
             toolchain.targetTriple, request.reflection.rawValue,
             String(request.reflectionStrict), String(request.inferApplicationReflection),

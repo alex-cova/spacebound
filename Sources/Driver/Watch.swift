@@ -250,7 +250,7 @@ public func runWatch(_ request: WatchRequest) -> Int32 {
     if let cache = build.cacheDir { excludedDirectories.append(cache) }
 
     let watcher = FileTreeWatcher(
-        paths: build.inputs + build.libs,
+        paths: build.inputs + build.libs + build.reflectionConfig,
         excludingFiles: excludedFiles, excludingDirectories: excludedDirectories)
     let signals = WatchSignalState()
     signals.install()

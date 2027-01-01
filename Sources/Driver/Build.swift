@@ -44,6 +44,8 @@ public struct BuildRequest: Sendable {
     public var reflection: ReflectionMode
     /// In inferred mode, unresolved reflection sites fail instead of falling back.
     public var reflectionStrict: Bool
+    /// Directories with reachability metadata that the inputs do not have.
+    public var reflectionConfig: [String] = []
     public var optimization: OptimizationLevel
     /// Which compilation profile (`--dev`, `--release`, or the established default) runs.
     public var profile: CompilationProfile
@@ -940,7 +942,12 @@ private func compileExecutable(
     // that a framework later loads by that name. Library text can do the
     // same only in a direct `Class.forName` call.
     let applicationClasses = reflectedClasses
-    let metadataHints = request.reflection == .minimal ? [] : try reachabilityHints(request.inputs, catalog: resourceCatalog)
+    if request.reflection == .minimal && !request.reflectionConfig.isEmpty {
+        throw BuildError.io("--reflection-config needs --reflection=app, inferred or full")
+    }
+    let metadataHints = request.reflection == .minimal ? [] : try reachabilityHints(
+        request.inputs, catalog: resourceCatalog, configuration: request.reflectionConfig,
+        warn: { writeStandardError($0 + "\n") })
     let givenNames = Set(workingClasses.keys)
     lazy var inputNames = givenNames.union(resourceCatalog?.indexedBinaryNames() ?? [])
     if applicationInference {

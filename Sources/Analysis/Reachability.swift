@@ -1463,6 +1463,15 @@ public final class ReachabilitySession {
         }
         if hint.source == nil { noteInitialized(hint.type, makesObjects: false) }
         result.namedClasses.insert(hint.type)
+        if hint.relatedClasses, let file = hierarchy.classes[hint.type] {
+            for name in file.memberClasses + file.permittedSubclasses + file.nestMembers {
+                ensureLoaded(name)
+                guard hierarchy.isLoaded(name) else { continue }
+                noteClass(name)
+                result.namedClasses.insert(name)
+            }
+        }
+        if hint.allocates { noteObjects(of: hint.type) }
         if hint.allConstructors { rules.rootConfigurationMethods(of: hint.type) }
         if hint.allFields || hint.publicFields || !hint.fields.isEmpty {
             let names = Set(hint.fields)

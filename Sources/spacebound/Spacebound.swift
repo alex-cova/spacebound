@@ -151,6 +151,10 @@ struct BuildOptions: ParsableArguments {
     @Flag(name: .customLong("reflection-strict"), help: "With --reflection=inferred, reject unresolved reflection sites instead of applying a bounded fallback.")
     var reflectionStrict: Bool = false
     @Option(
+        name: .customLong("reflection-config"),
+        help: "A directory with reachability metadata that the inputs do not have (repeatable).")
+    var reflectionConfig: [String] = []
+    @Option(
         name: .customLong("missing-classes"),
         help: "Classes no input provides: error (default) or runtime (throw NoClassDefFoundError when used)."
     )
@@ -251,6 +255,7 @@ struct BuildOptions: ParsableArguments {
             packs: packs,
             targetTriple: target)
         request.platformSource = platformOption.source
+        request.reflectionConfig = reflectionConfig
         return request
     }
 }

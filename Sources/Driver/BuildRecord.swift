@@ -151,7 +151,7 @@ func fingerprint(
     parts += [llvmVersion, request.emitIR ?? ""]
     parts.append(ProcessInfo.processInfo.environment[InstructionSelector.variable] ?? "")
     for list in [
-        clangEnvironment, [String(loopStripLength)], request.sharedPackages.map { "\($0)" }, request.admits, request.libs, request.shadowLibs, request.inputs,
+        clangEnvironment, [String(loopStripLength)], request.sharedPackages.map { "\($0)" }, request.admits, request.libs, request.shadowLibs, request.inputs, request.reflectionConfig,
         request.swiftLibrary.map { [$0.name] + $0.exports + $0.targets } ?? [],
     ] {
         parts.append(String(list.count))
@@ -160,7 +160,7 @@ func fingerprint(
     if let home = request.jdkHome {
         parts += platformKeyParts(javaHome: home, source: request.platformSource, digests: digests)
     }
-    var files = [request.runtimeDir] + request.inputs
+    var files = [request.runtimeDir] + request.inputs + request.reflectionConfig
     for path in files {
         guard let contents = contentParts(of: path, digests: digests) else { return nil }
         parts.append(String(contents.count))
