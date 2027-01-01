@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import Cache
+@testable import Hashing
 
 @Suite("SHA-256")
 struct SHA256Tests {
@@ -36,6 +37,44 @@ struct SHA256Tests {
             digest.update(part)
         }
         #expect(digest.finalize() == SHA256.hex(joined))
+    }
+
+    @Test("The other digest, with and without the processor, gives the same bytes")
+    func portable() {
+        let data = (0 ..< 300_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8) }
+        // Around the blocks, and far past the buffer that files are read into.
+        for length in [0, 1, 55, 56, 63, 64, 65, 127, 128, 129, 1000, 4096, 262_145, 299_997] {
+            for accelerate in [false, true] {
+                // Not aligned, and in pieces that split blocks.
+                var digest = SHA256.PortableDigest(accelerate: accelerate)
+                data.withUnsafeBytes { bytes in
+                    var start = 3
+                    var step = 1
+                    while start < 3 + length {
+                        let count = min(step, 3 + length - start)
+                        digest.update(UnsafeRawBufferPointer(rebasing: bytes[start ..< start + count]))
+                        start += count
+                        step = step * 3 + 1
+                    }
+                }
+                #expect(digest.finalize() == SHA256.hex(Array(data[3 ..< 3 + length])))
+            }
+        }
+    }
+
+    @Test("A file has the digest of its bytes")
+    func file() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("spacebound-sha-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(SHA256.hex(fileAt: url.path) == nil)
+        for length in [0, 1, 262_144, 262_145, 700_001] {
+            let data = (0 ..< length).map { UInt8(truncatingIfNeeded: $0 &* 7) }
+            try Data(data).write(to: url)
+            let found = try #require(SHA256.hex(fileAt: url.path))
+            #expect(found.digest == SHA256.hex(data))
+            #expect(found.size == length)
+        }
+        #expect(SHA256.hex(fileAt: url.deletingLastPathComponent().path) == nil)
     }
 
     @Test("Keys separate ambiguous part boundaries")
@@ -111,6 +150,40 @@ struct ObjectCacheTests {
             try store([1, 2, 3, 4], key: key, in: cache, dir)
             try cache.fetch(key: key, to: used)
             #expect(try Data(contentsOf: used) == Data([1, 2, 3, 4]))
+        }
+    }
+
+    @Test("A verified object is the one stored; a damaged entry is removed")
+    func verified() throws {
+        try withCache { cache, dir in
+            let key = cacheKey(parts: ["k"])
+            #expect(cache.verifiedObject(key: key) == nil)
+            try store([1, 2, 3], key: key, in: cache, dir)
+            #expect(cache.verifiedObject(key: key)?.path == cache.path(forKey: key).path)
+            let entry = cache.path(forKey: key)
+            let digest = cache.digestPath(forKey: key)
+            let good = try Data(contentsOf: digest)
+            // An object or a digest that was changed, cut short or made longer.
+            for (object, stored) in [
+                (Data([1, 9, 3]), good), (Data([1, 2]), good), (Data([1, 2, 3]), good.dropLast()),
+                (Data([1, 2, 3]), good + Data([10])), (Data([1, 2, 3]), Data()),
+            ] {
+                try store([1, 2, 3], key: key, in: cache, dir)
+                chmod(entry.path, 0o644)
+                try object.write(to: entry)
+                try Data(stored).write(to: digest)
+                #expect(cache.verifiedObject(key: key) == nil)
+                #expect(!FileManager.default.fileExists(atPath: entry.path))
+                #expect(!FileManager.default.fileExists(atPath: digest.path))
+            }
+            // An empty object and one without a digest are misses that stay.
+            try store([], key: key, in: cache, dir)
+            #expect(cache.verifiedObject(key: key) == nil)
+            #expect(FileManager.default.fileExists(atPath: entry.path))
+            try store([1], key: key, in: cache, dir)
+            unlink(digest.path)
+            #expect(cache.verifiedObject(key: key) == nil)
+            #expect(FileManager.default.fileExists(atPath: entry.path))
         }
     }
 

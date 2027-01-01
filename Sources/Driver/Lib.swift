@@ -786,7 +786,7 @@ private func compileLibrary(_ request: LibRequest) throws {
     let archiveSha256: String
     do {
         try runAr(archive: archiveURL.path, objects: objectFiles)
-        archiveSha256 = SHA256.hex([UInt8](try Data(contentsOf: archiveURL)))
+        archiveSha256 = try Data(contentsOf: archiveURL, options: .mappedIfSafe).withUnsafeBytes { SHA256.hex($0) }
     } catch {
         try failKeepingTemp(error)
     }

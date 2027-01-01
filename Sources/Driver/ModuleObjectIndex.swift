@@ -672,7 +672,8 @@ struct ModuleObjectIndex: Sendable {
         // The last line is the digest of those before it.
         let trailer = 4 + 64 + 1
         guard data.count > trailer,
-            data.suffix(trailer) == Data("end\t\(SHA256.hex([UInt8](data.dropLast(trailer))))\n".utf8),
+            data.suffix(trailer)
+                == Data("end\t\(data.dropLast(trailer).withUnsafeBytes { SHA256.hex($0) })\n".utf8),
             let text = String(data: data.dropLast(trailer), encoding: .utf8)
         else { return PriorIndex(unreadable: true) }
         var result = PriorIndex()

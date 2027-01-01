@@ -2391,10 +2391,8 @@ private func compileExecutable(
     }
     let outputPath = canonicalOutputPath(request.output)
     let archiveDigests: [(String, String)] = universe.archives.map { path in
-        let bytes = (try? Data(contentsOf: URL(fileURLWithPath: path))) ?? Data()
-        var digest = SHA256.Digest()
-        bytes.withUnsafeBytes { digest.update($0) }
-        return (path, digest.finalize())
+        let bytes = (try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe)) ?? Data()
+        return (path, bytes.withUnsafeBytes { SHA256.hex($0) })
     }
     // Apple's linker stamps the oldest macOS of the machine on a program that
     // names no target.

@@ -156,10 +156,16 @@ snapshot taken during the link shows 90,894 block lists and frame maps alive.
 ## Checking cached objects
 
 Each build reads every reused object, hashes it and updates its time: 15,130
-objects, 401 MB, **2.45 CPU s** of hashing and 0.30 of touching, inside the 0.54 s
-of module generation. `Sources/Hashing/SHA256.swift` is portable Swift and does
-not use the processor's SHA instructions. Hashing the same files with a
-hardware-backed SHA-256 takes 0.44 CPU s, including opening and reading them.
+objects, 401 MB, **2.45 CPU s** of checking and 0.30 of touching, inside the 0.54 s
+of module generation.
+
+**Correction (2027-01-01).** This section first said that
+`Sources/Hashing/SHA256.swift` does not use the processor's SHA instructions. That
+holds only without CryptoKit, as on Linux. On macOS the digest already was
+CryptoKit's. Most of the 2.45 CPU s was per object overhead around the hashing:
+`URL`, `String(contentsOf:)` and `Data`, and the system calls. Checking by path
+with `open` and `read` takes it from 2.32 to 1.59 CPU s and the body edit from
+4.94 to 4.84 s (medians of 6, alternating the two compilers).
 
 ## Linking
 
@@ -237,8 +243,7 @@ Found on a body edit; each is described above.
 
 1. Every reachable method is verified; one module's results are used.
 2. The methods are sorted three times and asked twice whether they are intrinsic.
-3. Every reused object is hashed without the processor's help, then read again by
-   the linker.
+3. Every reused object is read and hashed, then read again by the linker.
 4. Unchanged resources are inflated from the jar and laid out again.
 5. `clang --version` is run twice.
 6. A build of unchanged inputs to a new path runs everything again (5.5 s).
@@ -252,7 +257,7 @@ speed unless said. "Memory" is the compiler's.
 
 | # | Opportunity | Measured cost | Avoidable work | Estimated gain | Complexity | Correctness risk | Memory |
 |---|---|---|---|---|---|---|---|
-| 1 | Hash with the processor's SHA-256 instructions | 2.45 CPU s in object checks | about 80% of it; other digests too | 0.25–0.35 s wall, 2 CPU s | low | low: the digests are identical; needs vectors and a Linux path | none |
+| 1 | Check cached objects with less overhead (first listed as hardware SHA-256; see the correction above) | 2.45 CPU s in object checks | the overhead around hashing | measured: 0.1 s wall, 0.7 CPU s | low | low: the digests are identical | none |
 | 2 | Sort the methods once and classify each once | three sorts of 90,000 methods (0.14 s sampled), `isIntrinsic` over all of them twice (0.23 s sampled) | the repeats | 0.2–0.3 s | low | low: same order, same answers | slightly less |
 | 3 | Verify only the methods whose module is regenerated | 0.50 s, 6.6 CPU s | nearly all on an edit | 0.4–0.45 s | medium–high | **medium–high**: a verdict depends on the class hierarchy, which the module facts do not record. Needs its own facts and a differential check | about −0.1 GB |
 | 4 | Link unchanged modules as a few joined objects | `ld` 0.45 s, 1.9 GB | re-reading 14,900 objects | 0.18 s, 3 CPU s, −0.55 GB of peak | high: a new cached artifact, excluded for now | medium: determinism and running unverified | linker −29% |

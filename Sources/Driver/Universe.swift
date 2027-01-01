@@ -172,11 +172,11 @@ func loadLibInfo(path: String, target: String?) throws -> (meta: LibMeta, archiv
         if !libArchiveValidationCache.isValid(archiveURL.path, identity: archiveIdentity, expected: expected) {
             let bytes: Data
             do {
-                bytes = try Data(contentsOf: archiveURL)
+                bytes = try Data(contentsOf: archiveURL, options: .mappedIfSafe)
             } catch {
                 throw BuildError.io("cannot read library archive \(archiveURL.path): \(error)")
             }
-            let actual = SHA256.hex([UInt8](bytes))
+            let actual = bytes.withUnsafeBytes { SHA256.hex($0) }
             guard actual == expected else {
                 throw BuildError.io(
                     "\(archiveURL.path) is not the archive \(path) was written with "

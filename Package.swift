@@ -65,7 +65,9 @@ let package = Package(
             ],
             linkerSettings: [.unsafeFlags(["-L\(llvm)/lib"] + llvmLibraries + llvmSystemLibraries)]
         ),
-        .target(name: "Hashing"),
+        // SHA-256 with the processor's instructions, where there is no CryptoKit.
+        .target(name: "CSHA256"),
+        .target(name: "Hashing", dependencies: ["CSHA256"]),
         // zlib of the system, for compressed resources of a JDK runtime image.
         .systemLibrary(name: "CSystemZlib"),
         .target(
@@ -124,7 +126,7 @@ let package = Package(
         .testTarget(
             name: "OptimizerTests",
             dependencies: ["Optimizer", "Analysis", "ClassFile", "SpaceboundTestSupport"]),
-        .testTarget(name: "CacheTests", dependencies: ["Cache"]),
+        .testTarget(name: "CacheTests", dependencies: ["Cache", "Hashing"]),
     ],
     cxxLanguageStandard: .cxx17
 )

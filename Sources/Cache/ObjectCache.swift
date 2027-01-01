@@ -41,12 +41,17 @@ public struct ObjectCache: Sendable {
 
     /// Two-level fan-out keeps directory listings small.
     public func path(forKey key: String) -> URL {
-        URL(fileURLWithPath: "\(objects)/\(key.prefix(2))/\(key.dropFirst(2)).o")
+        // Said to be a file, or `URL` asks the file system.
+        URL(fileURLWithPath: stem(forKey: key) + ".o", isDirectory: false)
     }
 
     /// Where the digest of the object of `key` is.
     func digestPath(forKey key: String) -> URL {
-        URL(fileURLWithPath: "\(objects)/\(key.prefix(2))/\(key.dropFirst(2)).sha256")
+        URL(fileURLWithPath: stem(forKey: key) + ".sha256", isDirectory: false)
+    }
+
+    private func stem(forKey key: String) -> String {
+        "\(objects)/\(key.prefix(2))/\(key.dropFirst(2))"
     }
 
     /// An empty file is what a crash of the machine can leave of an entry, and
@@ -108,17 +113,35 @@ public struct ObjectCache: Sendable {
     /// Check that the cached object still matches its stored digest, removing
     /// a damaged entry and returning the verified read-only path. The linker
     /// can read this path directly instead of cloning it into a temp file.
+    ///
+    /// A build does this for every object that it reuses, so it goes by paths
+    /// and makes no `URL` or `Data` until the entry has passed.
     public func verifiedObject(key: String) -> URL? {
-        guard let url = lookup(key: key) else { return nil }
-        let digestFile = digestPath(forKey: key)
-        guard let stored = try? String(contentsOf: digestFile, encoding: .utf8),
-            let actual = Self.digest(of: url), actual == stored
-        else {
-            unlink(url.path)
-            unlink(digestFile.path)
+        let stem = stem(forKey: key)
+        let object = stem + ".o"
+        let digestFile = stem + ".sha256"
+        var info = stat()
+        guard stat(object, &info) == 0, info.st_size > 0 else { return nil }
+        let file = open(digestFile, O_RDONLY | O_CLOEXEC)
+        guard file >= 0 else { return nil }
+        // One byte more than a digest, so that a longer file does not pass.
+        let stored = withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 65) { buffer in
+            var count = 0
+            while count < buffer.count {
+                let taken = read(file, buffer.baseAddress! + count, buffer.count - count)
+                if taken < 0, errno == EINTR { continue }
+                if taken <= 0 { break }
+                count += taken
+            }
+            return String(decoding: buffer[..<count], as: UTF8.self)
+        }
+        close(file)
+        guard SHA256.hex(fileAt: object)?.digest == stored else {
+            unlink(object)
+            unlink(digestFile)
             return nil
         }
-        return url
+        return URL(fileURLWithPath: object, isDirectory: false)
     }
 
     /// Put a cached object at `dst` (overwriting a stale temp file). Throws
@@ -159,10 +182,7 @@ public struct ObjectCache: Sendable {
 
     /// The SHA-256 of a file's bytes.
     static func digest(of file: URL) -> String? {
-        guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
-        var digest = SHA256.Digest()
-        data.withUnsafeBytes { digest.update($0) }
-        return digest.finalize()
+        SHA256.hex(fileAt: file.path)?.digest
     }
 
     /// About how many bytes `prune` counts. The name changes with what that

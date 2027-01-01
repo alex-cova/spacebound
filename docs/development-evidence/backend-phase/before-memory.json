@@ -1,0 +1,85 @@
+{
+ "rounds": 3,
+ "scenarios": {
+  "cold": {
+   "cache_written_mb": 649.963,
+   "children_mb": 1958.085,
+   "combined_mb": 4442.98,
+   "compiler_mb": 4442.98,
+   "compiler_while_children_mb": 2424.668,
+   "modules_regenerated": 15104,
+   "modules_reused": 0,
+   "wall": 22.839
+  },
+  "unchanged": {
+   "cache_written_mb": 0.0,
+   "children_mb": 1.884,
+   "combined_mb": 29.098,
+   "compiler_mb": 29.098,
+   "compiler_while_children_mb": 20.759,
+   "modules_regenerated": 0,
+   "modules_reused": 15104,
+   "wall": 0.049
+  },
+  "same inputs, new output": {
+   "cache_written_mb": 4.431,
+   "children_mb": 1956.479,
+   "combined_mb": 3408.691,
+   "compiler_mb": 1466.253,
+   "compiler_while_children_mb": 1452.278,
+   "modules_regenerated": 0,
+   "modules_reused": 15104,
+   "wall": 5.377
+  },
+  "body edit": {
+   "cache_written_mb": 59.961,
+   "children_mb": 1956.79,
+   "combined_mb": 3452.649,
+   "compiler_mb": 1507.672,
+   "compiler_while_children_mb": 1495.859,
+   "modules_regenerated": 1,
+   "modules_reused": 15103,
+   "wall": 4.979
+  },
+  "added call already made": {
+   "cache_written_mb": 59.962,
+   "children_mb": 1957.085,
+   "combined_mb": 3563.52,
+   "compiler_mb": 1612.579,
+   "compiler_while_children_mb": 1606.435,
+   "modules_regenerated": 1,
+   "modules_reused": 15103,
+   "wall": 5.263
+  },
+  "newly reachable call": {
+   "cache_written_mb": 68.417,
+   "children_mb": 1955.643,
+   "combined_mb": 3691.758,
+   "compiler_mb": 1746.6,
+   "compiler_while_children_mb": 1735.492,
+   "modules_regenerated": 4,
+   "modules_reused": 15101,
+   "wall": 7.673
+  },
+  "added method": {
+   "cache_written_mb": 73.76,
+   "children_mb": 1956.676,
+   "combined_mb": 3678.618,
+   "compiler_mb": 1738.981,
+   "compiler_while_children_mb": 1721.942,
+   "modules_regenerated": 8,
+   "modules_reused": 15096,
+   "wall": 7.688
+  },
+  "removed method": {
+   "cache_written_mb": 34.44,
+   "children_mb": 1956.053,
+   "combined_mb": 3567.436,
+   "compiler_mb": 1650.508,
+   "compiler_while_children_mb": 1611.579,
+   "modules_regenerated": 0,
+   "modules_reused": 15104,
+   "wall": 7.125
+  }
+ }
+}

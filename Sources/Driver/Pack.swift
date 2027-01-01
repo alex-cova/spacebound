@@ -208,11 +208,11 @@ public struct PackCreateOutcome: Codable, Sendable {
 private func fileSHA256(_ path: String) throws -> String {
     let data: Data
     do {
-        data = try Data(contentsOf: URL(fileURLWithPath: path))
+        data = try Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe)
     } catch {
         throw BuildError.io("cannot read \(path): \(error)")
     }
-    return SHA256.hex([UInt8](data))
+    return data.withUnsafeBytes { SHA256.hex($0) }
 }
 
 private func safePackName(_ name: String) throws -> String {

@@ -1,5 +1,11 @@
+import CSHA256
 #if canImport(CryptoKit)
 import CryptoKit
+#endif
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
 #endif
 
 /// Minimal SHA-256 (FIPS 180-4) for cache keys. A small self-contained
@@ -27,9 +33,33 @@ public enum SHA256 {
         0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
     ]
 
+    /// Whether `sb_sha256_blocks` is there and gives what `compressPortably`
+    /// gives for one block, which is asked once.
+    static let accelerated: Bool = {
+        guard sb_sha256_available() != 0 else { return false }
+        let block = (0 ..< 64).map { UInt8($0) }
+        var fast = initial
+        var slow = initial
+        block.withUnsafeBytes { bytes in
+            sb_sha256_blocks(&fast, bytes.bindMemory(to: UInt8.self).baseAddress!, 1)
+            slow.withUnsafeMutableBufferPointer { compressPortably(blocks: bytes, state: $0.baseAddress!) }
+        }
+        return fast == slow
+    }()
+
+    /// Hash whole blocks, with the processor's instructions if it has them.
+    private static func compress(
+        blocks: UnsafeRawBufferPointer, state: UnsafeMutablePointer<UInt32>, accelerate: Bool
+    ) {
+        guard accelerate, accelerated, let base = blocks.bindMemory(to: UInt8.self).baseAddress else {
+            return compressPortably(blocks: blocks, state: state)
+        }
+        sb_sha256_blocks(state, base, blocks.count / 64)
+    }
+
     /// Hash whole blocks. Raw buffers keep this fast in a debug build of the
     /// compiler too: a build hashes hundreds of megabytes of LLVM IR.
-    private static func compress(
+    private static func compressPortably(
         blocks: UnsafeRawBufferPointer, state: UnsafeMutablePointer<UInt32>
     ) {
         k.withUnsafeBufferPointer { k in
@@ -64,8 +94,7 @@ public enum SHA256 {
 
     /// Incremental SHA-256 for large payloads without holding the full message.
     #if canImport(CryptoKit)
-    /// Use the platform implementation on Apple platforms. The fallback is
-    /// kept for other Swift hosts; both produce exactly the same wire digest.
+    /// The platform's implementation; `PortableDigest` gives the same bytes.
     public struct Digest: @unchecked Sendable {
         // CryptoKit exposes this as a value-type incremental hasher. Each
         // Digest owns its own value; mutating operations require exclusivity.
@@ -102,12 +131,23 @@ public enum SHA256 {
         }
     }
     #else
-    public struct Digest: Sendable {
+    public typealias Digest = PortableDigest
+    #endif
+
+    /// The digest of hosts without CryptoKit.
+    public struct PortableDigest: Sendable {
+        /// Tests turn this off.
+        private let accelerate: Bool
         private var state: [UInt32]
         private var buffer: [UInt8] = []
         private var totalBytes: UInt64 = 0
 
         public init() {
+            self.init(accelerate: true)
+        }
+
+        init(accelerate: Bool) {
+            self.accelerate = accelerate
             state = SHA256.initial
         }
 
@@ -135,15 +175,19 @@ public enum SHA256 {
             if whole > 0 {
                 state.withUnsafeMutableBufferPointer {
                     SHA256.compress(
-                        blocks: UnsafeRawBufferPointer(rebasing: rest.prefix(whole)), state: $0.baseAddress!)
+                        blocks: UnsafeRawBufferPointer(rebasing: rest.prefix(whole)), state: $0.baseAddress!,
+                        accelerate: accelerate)
                 }
             }
             buffer.append(contentsOf: rest.dropFirst(whole))
         }
 
         private mutating func compress(_ blocks: [UInt8]) {
+            let accelerate = accelerate
             blocks.withUnsafeBytes { bytes in
-                state.withUnsafeMutableBufferPointer { SHA256.compress(blocks: bytes, state: $0.baseAddress!) }
+                state.withUnsafeMutableBufferPointer {
+                    SHA256.compress(blocks: bytes, state: $0.baseAddress!, accelerate: accelerate)
+                }
             }
         }
 
@@ -175,10 +219,15 @@ public enum SHA256 {
         }
     }
 
-    #endif
-
     /// Hex digest of the input bytes.
     public static func hex(_ bytes: [UInt8]) -> String {
+        var digest = Digest()
+        digest.update(bytes)
+        return digest.finalize()
+    }
+
+    /// Hex digest of bytes where they are, without a copy.
+    public static func hex(_ bytes: UnsafeRawBufferPointer) -> String {
         var digest = Digest()
         digest.update(bytes)
         return digest.finalize()
@@ -189,5 +238,29 @@ public enum SHA256 {
         var digest = Digest()
         digest.update(string)
         return digest.finalize()
+    }
+
+    /// Hex digest of the bytes of a regular file, read piece by piece into one
+    /// buffer, and its size. Nil if it cannot be read.
+    public static func hex(fileAt path: String) -> (digest: String, size: Int)? {
+        let file = open(path, O_RDONLY | O_CLOEXEC)
+        guard file >= 0 else { return nil }
+        defer { close(file) }
+        var info = stat()
+        guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        let size = Int(info.st_size)
+        var digest = Digest()
+        let complete = withUnsafeTemporaryAllocation(byteCount: max(1, min(size, 256 << 10)), alignment: 16) { buffer in
+            var left = size
+            while left > 0 {
+                let count = read(file, buffer.baseAddress, min(left, buffer.count))
+                if count < 0, errno == EINTR { continue }
+                guard count > 0 else { return false }
+                digest.update(UnsafeRawBufferPointer(start: buffer.baseAddress, count: count))
+                left -= count
+            }
+            return true
+        }
+        return complete ? (digest.finalize(), size) : nil
     }
 }

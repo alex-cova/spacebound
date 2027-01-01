@@ -7,15 +7,19 @@ the JDK to build against on PATH and fixtures/boot/target/beta.jar built:
     docs/development-evidence/backend-audit/measure.py inventory OUTPUT.json
     docs/development-evidence/backend-audit/measure.py timing OUTPUT.json [rounds]
     docs/development-evidence/backend-audit/measure.py commands OUTPUT.json [runs]
+    docs/development-evidence/backend-audit/measure.py memory OUTPUT.json [rounds]
 
 `inventory` builds each scenario once and records every subprocess with its inputs
 and outputs. `timing` records the timeline of each scenario and reports medians.
 `commands` runs the Clang commands of a body edit again, on their own, and the
-linker without its driver.
+linker without its driver. `memory` samples the resident memory of the compiler
+and of the processes under it every few milliseconds, and counts the bytes that
+each build writes to the cache (macOS only).
 
 The compiler writes its timeline to the file that SPACEBOUND_TRACE names, and with
 SPACEBOUND_TRACE_KEEP_TEMP keeps its temporary directory, which this removes.
 """
+import ctypes
 import hashlib
 import json
 import os
@@ -25,6 +29,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import threading
 import time
 
 MODE, OUTPUT = sys.argv[1], pathlib.Path(sys.argv[2])
@@ -47,7 +52,36 @@ SCENARIOS = [
 ]
 
 
-def compile_once(jar, cache, output, keep):
+LIBPROC = ctypes.CDLL(None)
+
+
+def resident(pid):
+    """Resident bytes of a process now, or 0 if it has ended."""
+    usage = (ctypes.c_uint64 * 64)()
+    # RUSAGE_INFO_V4: a UUID of two words, then times, wakeups, pageins, wired and resident size.
+    return usage[8] if LIBPROC.proc_pid_rusage(pid, 4, ctypes.byref(usage)) == 0 else 0
+
+
+def descendants(pid):
+    found = (ctypes.c_int * 64)()
+    count = LIBPROC.proc_listchildpids(pid, found, ctypes.sizeof(found))
+    children = [found[i] for i in range(max(count, 0))]
+    return children + [grandchild for child in children for grandchild in descendants(child)]
+
+
+def sample_memory(pid, done, peaks):
+    """Keep the highest of the compiler, of what it started, and of both at once."""
+    while not done.is_set():
+        own = resident(pid)
+        others = sum(resident(child) for child in descendants(pid))
+        for key, value in (("compiler_mb", own), ("children_mb", others), ("combined_mb", own + others)):
+            peaks[key] = max(peaks.get(key, 0), value / 1e6)
+        if others:
+            peaks["compiler_while_children_mb"] = max(peaks.get("compiler_while_children_mb", 0), own / 1e6)
+        time.sleep(0.005)
+
+
+def compile_once(jar, cache, output, keep, peaks=None):
     """One traced build: its statistics, timeline, and temporary directory."""
     staged = output.with_suffix(".jar")
     # The same bytes keep their date, as an unchanged input of a real build does.
@@ -63,8 +97,16 @@ def compile_once(jar, cache, output, keep):
     with log.open("w") as out:
         start = time.monotonic()
         child = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT, env=environment)
+        done = threading.Event()
+        sampler = None
+        if peaks is not None:
+            sampler = threading.Thread(target=sample_memory, args=(child.pid, done, peaks))
+            sampler.start()
         _, status, usage = os.wait4(child.pid, 0)
         wall = time.monotonic() - start
+        done.set()
+        if sampler:
+            sampler.join()
     child.returncode = os.waitstatus_to_exitcode(status)
     if child.returncode:
         sys.exit(log.read_text())
@@ -242,6 +284,32 @@ def timing():
     return {"rounds": REPEATS, "scenarios": report}
 
 
+def memory():
+    samples = {}
+    for round_ in range(REPEATS):
+        where = WORK / f"memory{round_}"
+        (where / "other").mkdir(parents=True)
+        cache = where / "cache"
+        for name, jar, output in SCENARIOS:
+            before = {k: (v, (cache / k).stat().st_mtime_ns) for k, v in files(cache).items()} if cache.exists() else {}
+            peaks = {}
+            build = compile_once(jar, cache, where / output, keep=False, peaks=peaks)
+            after = {k: (v, (cache / k).stat().st_mtime_ns) for k, v in files(cache).items()}
+            # A file that only got a new date keeps its inode and was not written.
+            peaks["cache_written_mb"] = sum(
+                v[0][1] for k, v in after.items() if k not in before or before[k][0] != v[0]) / 1e6
+            peaks["wall"] = build["wall"]
+            peaks["modules_reused"] = build["stats"]["modules_reused"]
+            peaks["modules_regenerated"] = build["stats"]["modules_regenerated"]
+            samples.setdefault(name, []).append(peaks)
+        shutil.rmtree(where)
+        print("round", round_ + 1, flush=True)
+    return {"rounds": REPEATS, "scenarios": {
+        name: {key: round(statistics.median(s.get(key, 0) for s in taken), 3)
+               for key in sorted(set().union(*taken))}
+        for name, taken in samples.items()}}
+
+
 def run(command, **options):
     """Median wall and CPU seconds and peak memory of a command."""
     taken = []
@@ -347,7 +415,7 @@ def commands():
     return report
 
 
-result = {"inventory": inventory, "timing": timing, "commands": commands}[MODE]()
+result = {"inventory": inventory, "timing": timing, "commands": commands, "memory": memory}[MODE]()
 text = json.dumps(result, indent=1) + "\n"
 # Without the paths of the machine that measured.
 for path, name in ((str(WORK.resolve()), "<work>"), (str(WORK), "<work>"), (str(ROOT), "<repo>"),

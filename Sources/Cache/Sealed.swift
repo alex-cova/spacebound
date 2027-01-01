@@ -5,7 +5,10 @@ import Hashing
 /// is not as it was written is a miss, also where it still parses.
 public enum Sealed {
     public static func seal(_ bytes: [UInt8]) -> Data {
-        Data(bytes + Array(SHA256.hex(bytes).utf8))
+        var data = Data(capacity: bytes.count + 64)
+        data.append(contentsOf: bytes)
+        data.append(contentsOf: SHA256.hex(bytes).utf8)
+        return data
     }
 
     public static func write(_ text: String, to url: URL) throws {
