@@ -1,5 +1,9 @@
 # Backend optimization phase: measurements
 
+**Closed and accepted on 2027-01-01.** Deferred: verification reuse, reachability
+Stages 4.3 and 4.4, Batch 3 persistent proofs, pre-linked object artifacts, new
+cache formats and vtable changes.
+
 Measured on 2027-01-01 on an Apple M5 Max (18 cores), macOS 27.3, JDK 21.0.11,
 release compilers, on `fixtures/boot` as the
 [backend audit](../../backend-performance-audit.md) builds it (`--dev`).
