@@ -1,0 +1,347 @@
+{
+ "rounds": 3,
+ "median": {
+  "on6": {
+   "wall": 32.64,
+   "cpu": 112.53,
+   "footprint_mb": 4729.72,
+   "module_generation": 18.7,
+   "clang": 20.63,
+   "backend_cpu_wall_sum": 44.95
+  },
+  "off6": {
+   "wall": 28.96,
+   "cpu": 115.25,
+   "footprint_mb": 5041.03,
+   "module_generation": 6.27,
+   "clang": 10.43,
+   "backend_cpu_wall_sum": 46.2
+  },
+  "on10": {
+   "wall": 28.18,
+   "cpu": 128.38,
+   "footprint_mb": 4857.78,
+   "module_generation": 14.29,
+   "clang": 16.24,
+   "backend_cpu_wall_sum": 52.8
+  },
+  "off10": {
+   "wall": 24.53,
+   "cpu": 134.64,
+   "footprint_mb": 4981.79,
+   "module_generation": 4.52,
+   "clang": 7.55,
+   "backend_cpu_wall_sum": 55.08
+  },
+  "on18": {
+   "wall": 22.48,
+   "cpu": 146.72,
+   "footprint_mb": 4256.65,
+   "module_generation": 8.48,
+   "clang": 10.45,
+   "backend_cpu_wall_sum": 59.93
+  },
+  "off18": {
+   "wall": 20.32,
+   "cpu": 151.8,
+   "footprint_mb": 4890.27,
+   "module_generation": 2.86,
+   "clang": 4.98,
+   "backend_cpu_wall_sum": 63.25
+  },
+  "split9": {
+   "wall": 21.76,
+   "cpu": 146.34,
+   "footprint_mb": 4434.45,
+   "module_generation": 7.71,
+   "clang": 9.75,
+   "backend_cpu_wall_sum": 58.46
+  },
+  "over18": {
+   "wall": 22.66,
+   "cpu": 148.67,
+   "footprint_mb": 4937.42,
+   "module_generation": 8.67,
+   "clang": 10.64,
+   "backend_cpu_wall_sum": 61.32
+  },
+  "early18": {
+   "wall": 21.11,
+   "cpu": 148.92,
+   "footprint_mb": 4251.83,
+   "module_generation": 8.49,
+   "clang": 9.07,
+   "backend_cpu_wall_sum": 61.07
+  },
+  "earlyoff18": {
+   "wall": 20.41,
+   "cpu": 154.05,
+   "footprint_mb": 5105.96,
+   "module_generation": 3.22,
+   "clang": 8.39,
+   "backend_cpu_wall_sum": 63.22
+  }
+ },
+ "runs": {
+  "on6": [
+   {
+    "wall": 32.77920379099669,
+    "cpu": 112.06403,
+    "footprint_mb": 4729.7218,
+    "module_generation": 18.625065088272095,
+    "clang": 20.537532925605774,
+    "backend_cpu_wall_sum": 44.73939538002014
+   },
+   {
+    "wall": 32.63969591699424,
+    "cpu": 113.37395699999999,
+    "footprint_mb": 4694.8566,
+    "module_generation": 18.908483028411865,
+    "clang": 20.839863061904907,
+    "backend_cpu_wall_sum": 45.324856996536255
+   },
+   {
+    "wall": 32.3456104999932,
+    "cpu": 112.530677,
+    "footprint_mb": 4763.96436,
+    "module_generation": 18.69825005531311,
+    "clang": 20.630237936973572,
+    "backend_cpu_wall_sum": 44.948912382125854
+   }
+  ],
+  "off6": [
+   {
+    "wall": 28.700904291996267,
+    "cpu": 113.980351,
+    "footprint_mb": 5041.033584,
+    "module_generation": 6.182137966156006,
+    "clang": 10.372279047966003,
+    "backend_cpu_wall_sum": 45.74160861968994
+   },
+   {
+    "wall": 29.09706025000196,
+    "cpu": 115.497034,
+    "footprint_mb": 5048.29172,
+    "module_generation": 6.26652204990387,
+    "clang": 10.542895078659058,
+    "backend_cpu_wall_sum": 46.4502454996109
+   },
+   {
+    "wall": 28.96216258397908,
+    "cpu": 115.252971,
+    "footprint_mb": 4908.847328,
+    "module_generation": 6.2905659675598145,
+    "clang": 10.434924006462097,
+    "backend_cpu_wall_sum": 46.199883580207825
+   }
+  ],
+  "on10": [
+   {
+    "wall": 28.106736041023396,
+    "cpu": 128.38135400000002,
+    "footprint_mb": 4857.784616,
+    "module_generation": 14.279818892478943,
+    "clang": 16.23903501033783,
+    "backend_cpu_wall_sum": 52.83147096633911
+   },
+   {
+    "wall": 28.36232758400729,
+    "cpu": 128.96009800000002,
+    "footprint_mb": 4840.499472,
+    "module_generation": 14.447415947914124,
+    "clang": 16.40294599533081,
+    "backend_cpu_wall_sum": 52.80284225940704
+   },
+   {
+    "wall": 28.183888667001156,
+    "cpu": 128.09837,
+    "footprint_mb": 4858.931472,
+    "module_generation": 14.287602066993713,
+    "clang": 16.24220895767212,
+    "backend_cpu_wall_sum": 52.54908299446106
+   }
+  ],
+  "off10": [
+   {
+    "wall": 24.667313082987675,
+    "cpu": 135.506128,
+    "footprint_mb": 5097.11604,
+    "module_generation": 4.523743033409119,
+    "clang": 7.699056029319763,
+    "backend_cpu_wall_sum": 55.62195062637329
+   },
+   {
+    "wall": 24.528678041009698,
+    "cpu": 134.638774,
+    "footprint_mb": 4879.307,
+    "module_generation": 4.535025000572205,
+    "clang": 7.545320987701416,
+    "backend_cpu_wall_sum": 55.075302958488464
+   },
+   {
+    "wall": 24.432055957993725,
+    "cpu": 133.843691,
+    "footprint_mb": 4981.789016,
+    "module_generation": 4.458812952041626,
+    "clang": 7.500942945480347,
+    "backend_cpu_wall_sum": 55.02332842350006
+   }
+  ],
+  "on18": [
+   {
+    "wall": 22.526966583973262,
+    "cpu": 148.28182,
+    "footprint_mb": 4135.079752,
+    "module_generation": 8.532594084739685,
+    "clang": 10.51517105102539,
+    "backend_cpu_wall_sum": 60.495328307151794
+   },
+   {
+    "wall": 22.32364674998098,
+    "cpu": 146.71600800000002,
+    "footprint_mb": 4256.649128,
+    "module_generation": 8.449002981185913,
+    "clang": 10.416131973266602,
+    "backend_cpu_wall_sum": 59.928688645362854
+   },
+   {
+    "wall": 22.477378708019387,
+    "cpu": 146.506339,
+    "footprint_mb": 4262.088592,
+    "module_generation": 8.476686000823975,
+    "clang": 10.44982898235321,
+    "backend_cpu_wall_sum": 59.84424829483032
+   }
+  ],
+  "off18": [
+   {
+    "wall": 20.484162958018715,
+    "cpu": 154.298441,
+    "footprint_mb": 4890.26804,
+    "module_generation": 2.89811909198761,
+    "clang": 5.0436789989471436,
+    "backend_cpu_wall_sum": 64.50356709957123
+   },
+   {
+    "wall": 20.18111179099651,
+    "cpu": 151.042164,
+    "footprint_mb": 5003.350504,
+    "module_generation": 2.844369053840637,
+    "clang": 4.892362952232361,
+    "backend_cpu_wall_sum": 62.87574505805969
+   },
+   {
+    "wall": 20.322432917018887,
+    "cpu": 151.797049,
+    "footprint_mb": 4873.54,
+    "module_generation": 2.8644410371780396,
+    "clang": 4.977189064025879,
+    "backend_cpu_wall_sum": 63.24992215633392
+   }
+  ],
+  "split9": [
+   {
+    "wall": 21.988165416987613,
+    "cpu": 148.655064,
+    "footprint_mb": 4434.448416,
+    "module_generation": 7.903259038925171,
+    "clang": 9.986500024795532,
+    "backend_cpu_wall_sum": 59.907620549201965
+   },
+   {
+    "wall": 21.761190625024028,
+    "cpu": 146.342927,
+    "footprint_mb": 4430.794808,
+    "module_generation": 7.709153056144714,
+    "clang": 9.748320937156677,
+    "backend_cpu_wall_sum": 58.45661008358002
+   },
+   {
+    "wall": 21.694752666982822,
+    "cpu": 146.284649,
+    "footprint_mb": 4438.00372,
+    "module_generation": 7.688137054443359,
+    "clang": 9.746572017669678,
+    "backend_cpu_wall_sum": 58.04188811779022
+   }
+  ],
+  "over18": [
+   {
+    "wall": 22.663277499988908,
+    "cpu": 149.598738,
+    "footprint_mb": 4937.4188,
+    "module_generation": 8.688706994056702,
+    "clang": 10.673287987709045,
+    "backend_cpu_wall_sum": 61.344406604766846
+   },
+   {
+    "wall": 22.679158582992386,
+    "cpu": 148.671288,
+    "footprint_mb": 4355.166288,
+    "module_generation": 8.665663003921509,
+    "clang": 10.644001960754395,
+    "backend_cpu_wall_sum": 61.318000078201294
+   },
+   {
+    "wall": 22.594366208999418,
+    "cpu": 148.363816,
+    "footprint_mb": 4951.132544,
+    "module_generation": 8.599325060844421,
+    "clang": 10.585079073905945,
+    "backend_cpu_wall_sum": 60.853418707847595
+   }
+  ],
+  "early18": [
+   {
+    "wall": 21.054976125014946,
+    "cpu": 148.472878,
+    "footprint_mb": 4135.57132,
+    "module_generation": 8.465124011039734,
+    "clang": 9.049100995063782,
+    "backend_cpu_wall_sum": 61.074249029159546
+   },
+   {
+    "wall": 21.216017500002636,
+    "cpu": 148.991951,
+    "footprint_mb": 4251.832232,
+    "module_generation": 8.570947051048279,
+    "clang": 9.151965022087097,
+    "backend_cpu_wall_sum": 61.04986345767975
+   },
+   {
+    "wall": 21.111226082983194,
+    "cpu": 148.91755,
+    "footprint_mb": 4781.838416,
+    "module_generation": 8.4882230758667,
+    "clang": 9.072019934654236,
+    "backend_cpu_wall_sum": 61.587114334106445
+   }
+  ],
+  "earlyoff18": [
+   {
+    "wall": 20.390494500024943,
+    "cpu": 154.05167899999998,
+    "footprint_mb": 5105.964552,
+    "module_generation": 3.194280982017517,
+    "clang": 8.394446015357971,
+    "backend_cpu_wall_sum": 63.21854031085968
+   },
+   {
+    "wall": 20.53175866699894,
+    "cpu": 154.716421,
+    "footprint_mb": 4952.79044,
+    "module_generation": 3.228914976119995,
+    "clang": 8.40839695930481,
+    "backend_cpu_wall_sum": 63.32282221317291
+   },
+   {
+    "wall": 20.40694720801548,
+    "cpu": 153.72325899999998,
+    "footprint_mb": 5229.482808,
+    "module_generation": 3.21731698513031,
+    "clang": 8.362208008766174,
+    "backend_cpu_wall_sum": 62.952110052108765
+   }
+  ]
+ }
+}

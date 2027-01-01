@@ -1973,6 +1973,32 @@ private func compileExecutable(
     let backend = BackendExecutor(
         compiler: compiler, width: pipelineBackendJobs, pipeline: useBackendPipeline)
     backend.start()
+    // Whatever ends the build early; nothing is left after a wait.
+    defer { backend.abort() }
+    // The runtime depends on no module, and its largest unit takes longer than
+    // anything after the last module, so its units compile from the start.
+    let runtimeURL = URL(fileURLWithPath: request.runtimeDir)
+    let runtime = try RuntimeSources.load(directory: runtimeURL, targetTriple: report.targetTriple)
+    var runtimeObjects = runtime.units.map { tempDir.appendingPathComponent($0.objectName) }
+    let targetFlags = ["--target=\(report.targetTriple)"] + targetSDKFlags(report.targetTriple)
+    // A library keeps the names of its runtime to itself, so its objects
+    // are not those of a program.
+    let visibility = request.swiftLibrary != nil ? ["-fvisibility=hidden"] : []
+    for (index, unit) in runtime.units.enumerated() {
+        let digest = compiler.digest(language: .runtime, key: ["unit", unit.source, unit.digest] + visibility)
+        if let cachedURL = compiler.cachedObjectURL(digest: digest) {
+            runtimeObjects[index] = cachedURL
+            continue
+        }
+        runtimeMisses += 1
+        backend.submitSingle(
+            language: .runtime, digest: digest,
+            args: [
+                "-c", runtimeURL.appendingPathComponent(unit.source).path,
+                "-o", runtimeObjects[index].path, "-I", runtimeURL.path,
+            ] + targetFlags + visibility,
+            output: runtimeObjects[index])
+    }
     if let directory = request.emitIR {
         do {
             try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -2114,9 +2140,6 @@ private func compileExecutable(
     // Runtime + launcher go through the same cache.
     BuildTrace.shared?.phase("runtime-and-resources")
     let resourcesStarted = Date()
-    let runtimeURL = URL(fileURLWithPath: request.runtimeDir)
-    let runtime = try RuntimeSources.load(directory: runtimeURL, targetTriple: report.targetTriple)
-    var runtimeObjects = runtime.units.map { tempDir.appendingPathComponent($0.objectName) }
     let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
     let launcherC = tempDir.appendingPathComponent("_launcher.c")
     var launcherO = tempDir.appendingPathComponent("_launcher.o")
@@ -2166,26 +2189,6 @@ private func compileExecutable(
         try resources.data.write(to: resourceFile)
         resourceSeconds = Date().timeIntervalSince(resourcesStarted)
         resourcesBytes = resources.data.count
-        let targetFlags = ["--target=\(report.targetTriple)"] + targetSDKFlags(report.targetTriple)
-        // A library keeps the names of its runtime to itself, so its objects
-        // are not those of a program.
-        let visibility = request.swiftLibrary != nil ? ["-fvisibility=hidden"] : []
-        for (index, unit) in runtime.units.enumerated() {
-            let digest = compiler.digest(
-                language: .runtime, key: ["unit", unit.source, unit.digest] + visibility)
-            if let cachedURL = compiler.cachedObjectURL(digest: digest) {
-                runtimeObjects[index] = cachedURL
-                continue
-            }
-            runtimeMisses += 1
-            clangJobs.append(ClangJob(
-                language: .runtime, digest: digest,
-                args: [
-                    "-c", runtimeURL.appendingPathComponent(unit.source).path,
-                    "-o", runtimeObjects[index].path, "-I", runtimeURL.path,
-                ] + targetFlags + visibility,
-                output: runtimeObjects[index]))
-        }
         let launcherDigest = compiler.digest(
             language: .c,
             key: ["source", launcherSource, runtime.headerDigest, resourceDigest] + visibility)
@@ -2204,8 +2207,8 @@ private func compileExecutable(
             backend.submitSingle(
                 language: job.language, digest: job.digest, args: job.args, output: job.output)
         }
-        supportObjectMisses = clangJobs.count
-        objectsCompiled = modules.filter { !$0.cached }.count + clangJobs.count
+        supportObjectMisses = runtimeMisses + clangJobs.count
+        objectsCompiled = modules.filter { !$0.cached }.count + supportObjectMisses
         BuildTrace.shared?.phase("backend-wait")
         backend.finishProducing()
         backendStats = try backend.wait()
@@ -2258,7 +2261,7 @@ private func compileExecutable(
     }
     BuildTrace.shared?.phase("cache-accounting-and-prune")
     let objectFiles = modules.map(\.oURL.path)
-    let cacheMisses = clangJobs.count + modules.filter { !$0.cached }.count
+    let cacheMisses = supportObjectMisses + modules.filter { !$0.cached }.count
     let supportJobs = runtime.units.count + 1
     let cacheHits = modules.count + supportJobs - cacheMisses
     let clangInvocations = cacheMisses

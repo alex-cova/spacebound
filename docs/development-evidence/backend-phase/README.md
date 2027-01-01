@@ -109,3 +109,41 @@ The sessions alone, without the split, took the body edit only to 2,667 MB and
 the cold build to 4,250, which differs from 4,403 by how one cold peak does from
 the next. Wall times did not change. The compiler's own peak, which comes before
 the link, did not either, but for the cold build.
+
+## Batch 6: the overlap of code generation and the backend
+
+Cold builds, medians of 3, configurations in turn (`pipeline-matrix.json`).
+`SPACEBOUND_BACKEND_PIPELINE=0` turns the overlap off.
+
+| Jobs | Overlap: s | MB | Without: s | MB |
+|---|---|---|---|---|
+| 6 | 32.64 | 4,730 | 28.96 | 5,041 |
+| 10 | 28.18 | 4,858 | 24.53 | 4,982 |
+| 18 | 22.48 | 4,257 | 20.32 | 4,890 |
+
+At 18 jobs, other splits: 9 for code generation and 9 for the backend 21.76 s;
+6 and 18 22.66 s.
+
+Building without the overlap is faster at every width, with under 0.5 s between
+runs. With it, code generation has a third of the jobs and takes 8.5 s and not
+2.9 at 18 jobs, which the earlier start of the backend does not make up.
+**The default is unchanged**: the overlap bounds the IR held at once, which
+grows with the program, and this is one application on one machine with much
+memory. Dropping it, or giving code generation more of the jobs, is worth
+trying on a small machine and a larger program.
+
+### Runtime units from the start (adopted)
+
+The runtime units depend on no module but were compiled after all modules were
+generated. Cold builds, medians of 3 (`early-runtime.json`):
+
+| Jobs | Before s | After s |
+|---|---|---|
+| 6 | 33.23 | 31.94 |
+| 10 | 28.63 | 27.42 |
+| 18 | 22.83 | 21.52 |
+
+The executable and objects are the same. A build that fails in code generation
+may now wait for runtime units that are compiling. Any failure between the
+start of the backend and its wait now stops the workers, which some left
+waiting.
