@@ -142,6 +142,23 @@ at `-O2`, and each later one from 33 to 5 ms and from 4 to 1 ms.
 | On Linux, `availableProcessors` counts the processors of the machine, not those that a container limits the program to | 5 |
 | `getDeclaredMethods` can give overloaded methods in another order than HotSpot; `fixtures/feed` shows it in the order of the links of `/actuator` | 5 |
 
+## `check-spring.sh` against JDK 21.0.11 (open, 2026-12-31)
+
+Five runs of three programs fail, on `a76d992` with an empty cache as well as on the incremental work that follows
+it, so no compilation cache causes them. The gate builds with the JDK of the `java` that it compares with
+(Oracle 21.0.11+9).
+
+| Runs | Difference | Cause |
+|---|---|---|
+| `Processes`, `Processes-gc-stress` | A program that cannot be started: the JVM says `error=2, No such file or directory`, Spacebound `Exec failed, error: 2 (No such file or directory) ` | `runtime/system/exec.c` writes one form of the message for every JDK. The program passes against 25.0.5.1 |
+| `ByteViews`, `ByteViews-gc-stress` | `getAndAdd` on a short or double view: `UnsupportedOperationException` without a message on the JVM, `getAndAdd` on Spacebound | Spacebound's own exception, whose message this JDK does not have |
+| `AllLanguages-once` | The long generic name of `UTC` in `es-419` and the `es-*`, `pt-*`, `zh-*` and other locales after it | On the JVM it depends on what was asked before: after `es`, `es-419` says `tiempo universal coordinado`, and in a fresh process `hora universal coordinada`. Spacebound's `TimeZoneNameUtility` gives the second one mostly, whatever was asked before |
+
+Reproduce the last one with `AllLanguages es es-419` and compare the `UTC:` lines.
+
+Against JDK 25.0.5.1 the same gate fails in many more programs, `RawMemory` not building among them. That has not
+been looked into.
+
 ## Not probed yet
 
 `StackStreamFactory` internals,

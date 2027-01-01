@@ -33,6 +33,9 @@ for JAVA_HOME in $JDKS; do
   for jar in ab-idx-ba ba-idx-ab; do
     base=$OUT/$release/$jar
     "$JAVA_HOME/bin/java" -jar "$base.jar" >"$base.want"
+    # The loader goes by the order of the jar's entries, not by classpath.idx,
+    # which lists them the other way round. See docs/spring.md.
+    grep -qx "class lib-${jar:0:1}" "$base.want" || { echo "FAIL $jar, Java $release: the loader's order changed"; fail=1; }
     # Both jars use one cache: what one build left must not decide the other's.
     if "$SPACEBOUND" build --cache-dir "$OUT/$release/cache" --jdk "$JAVA_HOME" --reflection=app --missing-classes=runtime \
       -o "$base" "$base.jar" >"$base.log" 2>&1 && "$base" >"$base.got" 2>&1 && diff -u "$base.want" "$base.got"; then

@@ -53,6 +53,19 @@ The [v9 contract](beta-subset-v9.md) says 681. That probe was never committed, s
 
 The build accepts class files of Java 5 through 27 (major 49–71). Libraries often still compile for Java 8 or earlier: `commons-logging`, `jspecify` and the copy of Objenesis in `spring-core` do. The frozen contracts named 17 and 21 only.
 
+## Order of nested libraries
+
+When two libraries in a Spring Boot jar have the same class or file, Spacebound
+takes the one that `java -jar` takes. Spring Boot's documentation says that
+`BOOT-INF/classpath.idx` gives the order of the class path. Its loader 4.0.11,
+run as `java -jar app.jar`, was observed to go by the order of the entries in
+the jar instead, whatever the index says. Spacebound follows the loader, not
+the documentation.
+
+`scripts/check-nested-jars.sh` pins that version of the loader and asserts the
+observed order, so that a loader that reads the index shows. Check other
+versions before assuming that they do the same.
+
 ## Subclasses made at build time
 
 Spring makes subclasses of a program's classes at run time, with its copy of CGLIB:
