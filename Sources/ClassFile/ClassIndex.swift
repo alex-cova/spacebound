@@ -1,4 +1,5 @@
 import Foundation
+import Hashing
 import ZIPFoundation
 
 /// Where to read one `.class` without holding its bytes in the index.
@@ -6,9 +7,9 @@ public struct ClassLocation: Sendable, Hashable {
     public let displayName: String
     public let jarPath: String
     public let entryPath: String
-    /// Cheap identity of the archive entry's bytes (ZIP CRC-32 and
-    /// uncompressed size), or empty when unknown. Used to tell unchanged
-    /// classes from edited ones without decompressing the whole archive.
+    /// Identity of the archive entry's bytes (see `EntryDigests`), or empty
+    /// when unknown. Used to tell unchanged classes from edited ones without
+    /// decompressing the whole archive.
     public let fingerprint: String
 
     public init(
@@ -60,8 +61,9 @@ extension ClassSource {
         let archive = try InputArchive.open(url: URL(fileURLWithPath: path), location: path)
         var locations: [String: ClassLocation] = [:]
         let budget = ArchiveBudget(limits: limits)
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe)
         try indexArchive(
-            archive, jarPath: path, prefix: path + "!", archiveLocation: path, depth: 0,
+            archive, digests: EntryDigests(bytes), jarPath: path, prefix: path + "!", archiveLocation: path, depth: 0,
             into: &locations, budget: budget)
         return ClassIndex(locations: locations)
     }
@@ -158,14 +160,25 @@ extension ClassSource {
         return JarManifest(data).main
     }
 
+    private static func fingerprint(
+        of entry: Entry, in archive: Archive, digests: EntryDigests, location: String, budget: ArchiveBudget
+    ) throws -> String {
+        if let digest = digests.digest(of: entry.path) { return digest }
+        var digest = Hashing.SHA256.Digest()
+        let data = try InputArchive.extract(archive, entry, from: location, budget: budget)
+        data.withUnsafeBytes { digest.update($0) }
+        return "inflated:" + digest.finalize()
+    }
+
     static func indexArchive(
-        _ archive: Archive, jarPath: String, prefix: String, archiveLocation: String,
+        _ archive: Archive, digests: EntryDigests, jarPath: String, prefix: String, archiveLocation: String,
         depth: Int, into locations: inout [String: ClassLocation], budget: ArchiveBudget
     ) throws {
         for (binary, entry) in try classEntries(
             of: archive, location: archiveLocation, budget: budget)
         where locations[binary] == nil {
-            let fingerprint = "\(entry.checksum)-\(entry.uncompressedSize)"
+            let fingerprint = try fingerprint(
+                of: entry, in: archive, digests: digests, location: archiveLocation, budget: budget)
             locations[binary] = ClassLocation(
                 displayName: prefix + entry.path,
                 jarPath: jarPath,
@@ -179,7 +192,7 @@ extension ClassSource {
                 archive, entry, from: archiveLocation, budget: budget)
             let nested = try InputArchive.open(data: data, location: nestedLocation)
             try indexNestedArchive(
-                nested, outerJarPath: jarPath, nestedEntryPath: entry.path,
+                nested, digests: EntryDigests(data), outerJarPath: jarPath, nestedEntryPath: entry.path,
                 displayPrefix: prefix + entry.path + "!", archiveLocation: nestedLocation,
                 depth: depth + 1, into: &locations, budget: budget)
         }
@@ -188,14 +201,15 @@ extension ClassSource {
     /// Classes inside a nested jar share the outer file on disk; entry paths
     /// are recorded relative to that outer archive.
     static func indexNestedArchive(
-        _ nested: Archive, outerJarPath: String, nestedEntryPath: String,
+        _ nested: Archive, digests: EntryDigests, outerJarPath: String, nestedEntryPath: String,
         displayPrefix: String, archiveLocation: String, depth: Int,
         into locations: inout [String: ClassLocation], budget: ArchiveBudget
     ) throws {
         for (binary, entry) in try classEntries(
             of: nested, location: archiveLocation, budget: budget)
         where locations[binary] == nil {
-            let fingerprint = "\(entry.checksum)-\(entry.uncompressedSize)"
+            let fingerprint = try fingerprint(
+                of: entry, in: nested, digests: digests, location: archiveLocation, budget: budget)
             locations[binary] = ClassLocation(
                 displayName: displayPrefix + entry.path,
                 jarPath: outerJarPath,
@@ -210,7 +224,7 @@ extension ClassSource {
                 nested, entry, from: archiveLocation, budget: budget)
             let inner = try InputArchive.open(data: data, location: innerLocation)
             try indexNestedArchive(
-                inner, outerJarPath: outerJarPath,
+                inner, digests: EntryDigests(data), outerJarPath: outerJarPath,
                 nestedEntryPath: nestedEntryPath + "!" + entry.path,
                 displayPrefix: displayPrefix + entry.path + "!",
                 archiveLocation: innerLocation, depth: depth + 1, into: &locations,
