@@ -80,6 +80,7 @@ static int spacebound_random_fill(void *data, size_t length) {
 #include "internal/strings.h"
 #include "internal/builders.h"
 #include "internal/unicode.h"
+#include "internal/locale.h"
 #include "sb_jdk21_locales.h"
 
 #include "sb_gc.h"
@@ -4713,7 +4714,6 @@ static void sysprop_put_lit(const char *key, const char *value) {
     spacebound_system_set_property(k, v);
 }
 
-#include "sb_host_locale.h"
 
 static spacebound_java_release_t java_release = {"21", "21", "", "", ""};
 
@@ -4838,7 +4838,7 @@ static void sysprop_seed(void) {
     sysprop_put_lit("sun.arch.data.model", "64");
     sysprop_put_lit("sun.cpu.endian", "little");
     sysprop_put_lit("sun.io.unicode.encoding", "UnicodeLittle");
-    put_host_locale(sysprop_put_lit);
+    sb_put_host_locale(sysprop_put_lit);
     sysprop_put_java();
     sysprop_put_system();
 }
@@ -5582,7 +5582,6 @@ void *spacebound_anewarray(spacebound_class_t *elem, int length) {
     return new_objarray(elem, length, 1);
 }
 
-#include "sb_host_locale_adapter.h"
 
 void *spacebound_main_args(int argc, char **argv) {
     int count = argc > 1 ? argc - 1 : 0;
@@ -8738,52 +8737,6 @@ static int locale_table_len;
 static void *locale_instances[LOCALE_MAX];
 static void *locale_default;
 
-// The JDK's own Locale has these in its BaseLocale.
-static struct {
-    spacebound_class_t *cls;
-    long long base;
-    // The language, country, variant and script.
-    long long parts[4];
-    // Where a locale has its extensions and these their text, or 0.
-    long long extensions;
-    long long extension_text;
-} jdk_locale;
-
-void spacebound_adopt_locale(
-    spacebound_class_t *cls, long long base, long long language, long long country, long long variant,
-    long long script, long long extensions, long long extension_text) {
-    jdk_locale.cls = cls;
-    jdk_locale.base = base;
-    jdk_locale.parts[0] = language;
-    jdk_locale.parts[1] = country;
-    jdk_locale.parts[2] = variant;
-    jdk_locale.parts[3] = script;
-    jdk_locale.extensions = extensions;
-    jdk_locale.extension_text = extension_text;
-}
-
-// 0 is the language, 1 the country and 2 the variant.
-static void *locale_part(void *locale, int part) {
-    if (jdk_locale.cls && *(spacebound_class_t **)locale == jdk_locale.cls) {
-        char *base = *(char **)((char *)locale + jdk_locale.base);
-        return *(void **)(base + jdk_locale.parts[part]);
-    }
-    return ((void **)((uint8_t *)locale + 8))[part];
-}
-
-// NULL for a locale of the runtime, which has none.
-static void *locale_script(void *locale) {
-    return *(spacebound_class_t **)locale == jdk_locale.cls ? locale_part(locale, 3) : NULL;
-}
-
-// Such as "u-nu-latn", or NULL.
-static void *locale_extensions(void *locale) {
-    if (!jdk_locale.extensions || !jdk_locale.extension_text || *(spacebound_class_t **)locale != jdk_locale.cls) {
-        return NULL;
-    }
-    char *extensions = *(char **)((char *)locale + jdk_locale.extensions);
-    return extensions ? *(void **)(extensions + jdk_locale.extension_text) : NULL;
-}
 
 static int locale_index(const char *field) {
     for (int i = 0; i < locale_table_len; i++) {
@@ -9051,7 +9004,6 @@ void *spacebound_locale_resources(void *adapter, void *locale) {
     return locale;
 }
 
-#include "sb_languages.h"
 
 int spacebound_locale_static_char(const char *field_name) {
     if (!field_name) {
@@ -9073,7 +9025,7 @@ void *spacebound_locale_get_language(void *locale) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    return locale_part(locale, 0);
+    return sb_locale_part(locale, 0);
 }
 
 void *spacebound_locale_get_country(void *locale) {
@@ -9081,7 +9033,7 @@ void *spacebound_locale_get_country(void *locale) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    return locale_part(locale, 1);
+    return sb_locale_part(locale, 1);
 }
 
 void *spacebound_locale_get_variant(void *locale) {
@@ -9089,7 +9041,7 @@ void *spacebound_locale_get_variant(void *locale) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    return locale_part(locale, 2);
+    return sb_locale_part(locale, 2);
 }
 
 void *spacebound_locale_to_string(void *locale) {
