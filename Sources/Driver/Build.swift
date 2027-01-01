@@ -334,6 +334,10 @@ private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
 /// With a cache directory, a build whose inputs, options and tools are those
 /// of the last one to the same `-o` does nothing.
 public func runBuild(_ request: BuildRequest) throws {
+    try onCompilerStack { try build(request) }
+}
+
+private func build(_ request: BuildRequest) throws {
     BuildCancellation.shared.install()
     try BuildCancellation.shared.check()
     var request = request
