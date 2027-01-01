@@ -159,6 +159,12 @@ Reproduce the last one with `AllLanguages es es-419` and compare the `UTC:` line
 Against JDK 25.0.5.1 the same gate fails in many more programs, `RawMemory` not building among them. That has not
 been looked into.
 
+## The Boot fixture does not build against JDK 25.0.5.1 (open, 2026-12-31)
+
+`spacebound build --jdk <25.0.5.1> --missing-classes=runtime --reflection=app` of `fixtures/boot/target/beta.jar`
+fails in `java/lang/classfile/Annotation.classSymbol()` with `cannot compile call to unloaded class
+jdk/internal/classfile/impl/Util`, also with `--no-cache` on `a76d992`. Against JDK 21 it builds.
+
 ## Not probed yet
 
 `StackStreamFactory` internals,

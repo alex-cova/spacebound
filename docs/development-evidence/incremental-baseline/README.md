@@ -22,3 +22,14 @@ What this says about the next steps:
 - **A lazy index format is worth less than expected.** Reading and merging the shards is about 0.3 s.
 - **Replay is the larger cost**: about 2.3 s with finding the summaries, which passes the 1 s gate for delta
   reachability.
+
+## After answering the facts in parallel
+
+The same run with the facts of the index answered in one parallel pass. The same 271,319 facts are answered and the
+same modules reused.
+
+| Seconds | Cold | Body edit | Added method | Another project after it | Removed method |
+|---|---|---|---|---|---|
+| Total wall | 22.80 | 7.97 | 8.13 | 7.67 | 8.39 |
+| Module index | 0.08 | 0.59 | 0.59 | 0.60 | 0.59 |
+| – answering facts | 0 | 0.20 | 0.20 | 0.20 | 0.20 |

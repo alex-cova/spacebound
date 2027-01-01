@@ -100,19 +100,66 @@ private final class FactAnswers: @unchecked Sendable {
             count += 1
         }
         let encoded = facts[Int(number)]
+        let fact = Fact(encoded: encoded)
+        var shape: String?
+        if case .type(let name) = fact { shape = self.shape(name) }
+        let result = Self.answer(encoded, fact, shape: shape, codegen: codegen)
+        answers[Int(number)] = result
+        return result
+    }
+
+    /// Find the answers to many facts at once. A fact does not depend on the
+    /// answer to another one, and code generation shares `codegen` between
+    /// threads too.
+    func prepare(_ numbers: [Int32], width: Int) {
+        let started = Date()
+        defer { seconds += Date().timeIntervalSince(started) }
+        let needed = numbers.filter { answers[Int($0)] == nil }
+        let parsed = needed.map { Fact(encoded: facts[Int($0)]) }
+        // The digest of each class alone takes longest, and needs no other.
+        var names: [String] = []
+        var seen = Set<String>()
+        var pending = parsed.compactMap { if case .type(let name) = $0 { name } else { nil } }
+        while let name = pending.popLast() {
+            guard seen.insert(name).inserted, let file = classes[name] else { continue }
+            names.append(name)
+            pending += file.interfaces
+            if let superName = file.superClass { pending.append(superName) }
+        }
+        let classes = classes
+        let digests = (try? parallelMap(items: names, width: width) {
+            ModuleObjectIndex.metadataDigest(classes[$0]!)
+        }) ?? []
+        for (name, digest) in zip(names, digests) { own[name] = digest }
+        // Chains of supertypes, which share their upper parts.
+        var shapes: [Int: String] = [:]
+        for (index, fact) in parsed.enumerated() {
+            if case .type(let name) = fact { shapes[index] = shape(name) }
+        }
+        let size = max(1, needed.count / (width * 8))
+        let chunks = stride(from: 0, to: needed.count, by: size).map { $0..<min($0 + size, needed.count) }
+        let (facts, codegen, typeShapes) = (facts, codegen, shapes)
+        let found = (try? parallelMap(items: chunks, width: width) { chunk in
+            chunk.map { Self.answer(facts[Int(needed[$0])], parsed[$0], shape: typeShapes[$0], codegen: codegen) }
+        }) ?? []
+        for (chunk, results) in zip(chunks, found) {
+            for (index, result) in zip(chunk, results) { answers[Int(needed[index])] = result }
+        }
+        count += needed.count
+    }
+
+    private static func answer(_ encoded: String, _ fact: Fact?, shape: String?, codegen: CodegenContext) -> Answer {
         var parts: [String] = []
-        if let fact = Fact(encoded: encoded) {
+        if let fact {
             parts = [codegen.answer(fact)]
-            if case .type(let name) = fact { parts.append(shape(name)) }
+            if let shape { parts.append(shape) }
         }
         var value = parts.joined(separator: " ")
         if value.utf8.count > 32 || value.utf8.contains(where: { $0 == 9 || $0 == 10 }) {
             value = cacheKey(parts: parts)
         }
         let digest = SHA256.hex(Array("\(encoded)\t\(value)\n".utf8))
-        let result = Answer(value: value, digest: Array(digest.utf8.prefix(32)))
-        answers[Int(number)] = result
-        return result
+        return Answer(value: value, digest: Array(digest.utf8.prefix(32)))
     }
 
     /// The value of an answer that was already found.
@@ -299,6 +346,16 @@ struct ModuleObjectIndex: Sendable {
 
         metrics.mergeSeconds = lap()
         metrics.factsRecorded = old.count
+        // The records that the sources allow, whose facts decide.
+        var asked = Set<Int32>()
+        for (name, list) in records {
+            for record in list.reversed()
+            where record.sourceDigest == moduleSources[name] && record.signature == moduleSignatures[name] {
+                asked.formUnion(record.facts)
+                break
+            }
+        }
+        answers.prepare(asked.sorted(), width: ProcessInfo.processInfo.activeProcessorCount)
         var candidates: [String: String] = [:]
         var reasons: [String: ModuleMissReason] = [:]
         var facts: [String: String] = [:]
