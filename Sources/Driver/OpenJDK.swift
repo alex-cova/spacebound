@@ -194,7 +194,6 @@ let withheldJDKPackages: [(prefix: String, reason: String)] = [
     ("jdk/internal/module/", "the runtime knows the modules of the JDK by name"),
     ("jdk/internal/loader/", "a native program loads no classes"),
     ("jdk/internal/reflect/", "the runtime calls methods for reflection"),
-    ("jdk/internal/classfile/", "writes class files, and there is no JVM to load them"),
     ("jdk/internal/org/objectweb/", "writes class files, and there is no JVM to load them"),
     ("jdk/internal/jimage/", "reads the JDK's runtime image"),
     ("jdk/internal/jrtfs/", "reads the JDK's runtime image"),
