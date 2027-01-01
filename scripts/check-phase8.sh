@@ -32,10 +32,13 @@ javac --release 17 -d "$OUT" "$FIX"/src/*.java
 
 fail=0
 # 7 app modules (Main Alpha Beta Gamma Delta Epsilon Zeta) + JDK metadata
-# modules for the admitted slice's interfaces + runtime + launcher. Interface
+# modules for the admitted slice's interfaces + the runtime + the launcher. Interface
 # modules are emitted for every loaded interface, so this counts the whole
 # closure, not just app classes.
-OBJECTS=29
+# The runtime is one object for each unit that its manifest lists.
+UNITS=$(python3 -c "import json; print(len(json.load(open('runtime/manifest.json'))['units']))")
+SUPPORT=$((UNITS + 1)) # and the launcher
+OBJECTS=$((27 + SUPPORT))
 
 set +e
 java -cp "$OUT" Main >"$NATIVE_OUT/jvm.out" 2>"$NATIVE_OUT/jvm.err"
@@ -69,14 +72,14 @@ set +e
 code=$?
 set -e
 [ "$code" = 0 ] || { echo "FAIL warm: exit $code"; cat "$NATIVE_OUT/warm.log"; fail=1; }
-python3 - "$NATIVE_OUT/warm.json" "$OBJECTS" <<'EOF' || fail=1
+python3 - "$NATIVE_OUT/warm.json" "$OBJECTS" "$SUPPORT" <<'EOF' || fail=1
 import json, sys
 s = json.load(open(sys.argv[1]))
 want = int(sys.argv[2])
 assert s["cache"]["hits"] == want, s["cache"]
 assert s["cache"]["misses"] == 0, s["cache"]
 assert s["clang_invocations"] == 1, s["clang_invocations"]  # link only
-assert s["ir_cache_hits"] == want - 2 and s["ir_bytes_generated"] == 0, s
+assert s["ir_cache_hits"] == want - int(sys.argv[3]) and s["ir_bytes_generated"] == 0, s
 print("ok warm (hits=%d, link-only clang)" % want)
 EOF
 set +e
@@ -142,10 +145,11 @@ plain() { # name check [build flags...]: build, compare with the JVM, and check 
   [ "$code" = 0 ] || { echo "FAIL $name: exit $code"; cat "$NATIVE_OUT/$name.log"; fail=1; return; }
   "$NATIVE_OUT/plain" >"$NATIVE_OUT/$name.sb.out" 2>/dev/null || true
   cmp -s "$NATIVE_OUT/jvm.out" "$NATIVE_OUT/$name.sb.out" || { echo "FAIL $name: stdout differs"; fail=1; }
-  if python3 - "$NATIVE_OUT/$name.json" "$OBJECTS" "$check" <<'EOF'
+  if python3 - "$NATIVE_OUT/$name.json" "$OBJECTS" "$check" "$SUPPORT" <<'EOF'
 import json, sys
 s = json.load(open(sys.argv[1]))
 want = int(sys.argv[2])
+support = int(sys.argv[4])
 hits, misses, clang = s["cache"]["hits"], s["cache"]["misses"], s["clang_invocations"]
 # Modules that inline methods of other classes (Main and Epsilon), at -O2
 # with the Java IR.
@@ -173,14 +177,14 @@ javac --release 17 -d "$OUT" "$NATIVE_OUT/changed-src/Alpha.java"
 java -cp "$OUT" Main >"$NATIVE_OUT/jvm.out"
 # Only the edited class generates IR now, and at -O2 (cross-class inlining)
 # Main and Epsilon, which inlined Alpha.sum; the other modules are reused.
-plain body-edit 'misses == 1 + inl and hits == want - misses and s["ir_cache_hits"] == want - 2 - misses and sorted(s["changed_modules"]) == (["Alpha", "Epsilon", "Main"] if inl else ["Alpha"]) and 0 < s["ir_bytes_generated"] < 10000 + 15000 * inl'
+plain body-edit 'misses == 1 + inl and hits == want - misses and s["ir_cache_hits"] == want - support - misses and sorted(s["changed_modules"]) == (["Alpha", "Epsilon", "Main"] if inl else ["Alpha"]) and 0 < s["ir_bytes_generated"] < 10000 + 15000 * inl'
 javac --release 17 -d "$OUT" "$FIX/src/Alpha.java"
 java -cp "$OUT" Main >"$NATIVE_OUT/jvm.out"
 # With the old class back, no object is compiled. At -O2 the module index
 # still generates IR for Main and Epsilon: it keeps one record per module
 # source, which the body edit replaced with one that depends on the edited
 # body, and the old objects come from the object cache.
-plain edit-back '(hits, misses) == (want, 0) and s["ir_cache_hits"] == want - 2 - inl and sorted(s.get("changed_modules", [])) == (["Epsilon", "Main"] if inl else []) and (s["ir_bytes_generated"] == 0) == (inl == 0)'
+plain edit-back '(hits, misses) == (want, 0) and s["ir_cache_hits"] == want - support - inl and sorted(s.get("changed_modules", [])) == (["Epsilon", "Main"] if inl else []) and (s["ir_bytes_generated"] == 0) == (inl == 0)'
 "$SPACEBOUND" clean >"$NATIVE_OUT/clean3.log" 2>&1 || { echo "FAIL clean-default"; fail=1; }
 [ ! -e "$SPACEBOUND_CACHE_DIR" ] || { echo "FAIL clean-default: still there"; fail=1; }
 plain no-cache '(hits, misses, clang) == (0, want, want + 1)' --no-cache

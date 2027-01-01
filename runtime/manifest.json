@@ -10,6 +10,7 @@
         "languages/numbers.dat",
         "languages/zones.dat"
       ]
-    }
+    },
+    { "source": "crypto/aes.c" }
   ]
 }

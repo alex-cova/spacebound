@@ -73,6 +73,7 @@ static int spacebound_random_fill(void *data, size_t length) {
 #undef linux
 
 #include "spacebound_runtime.h"
+#include "internal/object.h"
 #include "sb_jdk21_char.h"
 #include "sb_jdk21_case.h"
 #include "sb_jdk21_word.h"
@@ -5715,14 +5716,6 @@ void *spacebound_system_set_property(void *key, void *value) {
 // Arrays.
 // ---------------------------------------------------------------------------
 
-typedef struct {
-    spacebound_class_t *cls; // synthesized per (element, dims)
-    int32_t length;
-    int32_t reserved;
-} array_header_t;
-
-#define ARRAY_DATA(a) ((char *)(a) + sizeof(array_header_t))
-
 // The size of an element of a primitive type, as the JVM stores it, or 0.
 static int primitive_width(int code) {
     switch (code) {
@@ -6286,10 +6279,6 @@ void *spacebound_main_args(int argc, char **argv) {
     }
     sb_publish();
     return array;
-}
-
-static int array_length_of(void *array) {
-    return ((array_header_t *)array)->length;
 }
 
 static char *normalize_class_target_alloc(const char *target) {
@@ -15260,8 +15249,6 @@ int spacebound_crc32_bytes(int crc, void *bytes, int from, int count) {
 int spacebound_crc32_memory(int crc, long long address, int from, int count) {
     return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)(intptr_t)address + from, count, &crc32_table);
 }
-
-#include "sb_aes.h"
 
 // URLConnection.guessContentTypeFromName: the types in the JDK's
 // sun/net/www/content-types.properties, sorted by file extension.

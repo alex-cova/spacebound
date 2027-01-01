@@ -3,6 +3,8 @@
 // a few megabytes a second. A processor without the instructions gets the same
 // answers from the C below.
 
+#include "internal/object.h"
+
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #ifdef __linux__

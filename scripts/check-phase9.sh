@@ -44,6 +44,8 @@ ROOTS=(
   --root 'java/util/ArrayList.toArray()[Ljava/lang/Object;'
 )
 
+# The runtime is one object for each unit that its manifest lists.
+UNITS=$(python3 -c "import json; print(len(json.load(open('runtime/manifest.json'))['units']))")
 fail=0
 
 # lib writes the archive next to the working directory.
@@ -186,14 +188,15 @@ if [ "$fail" = 0 ]; then
     echo "FAIL exit $jvm_exit (JVM) vs $sb_exit (spacebound)"; fail=1
   fi
   if [ "$fail" = 0 ]; then echo "ok parity (exit $sb_exit)"; fi
-  python3 - "$NATIVE_OUT/app/cold.json" <<'PY' || fail=1
+  python3 - "$NATIVE_OUT/app/cold.json" "$UNITS" <<'PY' || fail=1
 import json, sys
 s = json.load(open(sys.argv[1]))
+units = int(sys.argv[2])
 assert s["jdk_classes_compiled"] == [], s["jdk_classes_compiled"]
-assert s["cache"]["misses"] == 3, s["cache"]
-assert s["clang_invocations"] == 4, s["clang_invocations"]
+assert s["cache"]["misses"] == units + 2, s["cache"]
+assert s["clang_invocations"] == units + 3, s["clang_invocations"]
 assert s["link_skipped"] is False
-print("ok app cold (jdk classes 0, misses 3, clang 4, seconds %.3f)" % s["seconds"]["total"])
+print("ok app cold (jdk classes 0, misses %d, clang %d, seconds %.3f)" % (units + 2, units + 3, s["seconds"]["total"]))
 PY
 fi
 
@@ -221,12 +224,13 @@ PY
   [ "$code" = 0 ] || { echo "FAIL app edit (exit $code)"; cat "$NATIVE_OUT/app/edit.log"; fail=1; }
   mtime2=$(stat -f %m "$NATIVE_OUT/lib1/arraylist.a")
   [ "$mtime1" = "$mtime2" ] || { echo "FAIL archive was rewritten"; fail=1; }
-  python3 - "$NATIVE_OUT/app/edit.json" <<'PY' || fail=1
+  python3 - "$NATIVE_OUT/app/edit.json" "$UNITS" <<'PY' || fail=1
 import json, sys
 s = json.load(open(sys.argv[1]))
+units = int(sys.argv[2])
 assert s["jdk_classes_compiled"] == [], s["jdk_classes_compiled"]
 assert s["cache"]["misses"] == 1, s["cache"]
-assert s["cache"]["hits"] == 2, s["cache"]
+assert s["cache"]["hits"] == units + 1, s["cache"]
 assert s["clang_invocations"] == 2, s["clang_invocations"]
 assert s["link_skipped"] is False
 print("ok app edit (archive reused, misses 1, clang 2)")
@@ -240,11 +244,12 @@ PY
   code=$?
   set -e
   [ "$code" = 0 ] || { echo "FAIL app warm (exit $code)"; cat "$NATIVE_OUT/app/warm.log"; fail=1; }
-  python3 - "$NATIVE_OUT/app/warm.json" <<'PY' || fail=1
+  python3 - "$NATIVE_OUT/app/warm.json" "$UNITS" <<'PY' || fail=1
 import json, sys
 s = json.load(open(sys.argv[1]))
+units = int(sys.argv[2])
 assert s["jdk_classes_compiled"] == [], s["jdk_classes_compiled"]
-assert s["cache"]["hits"] == 3, s["cache"]
+assert s["cache"]["hits"] == units + 2, s["cache"]
 assert s["cache"]["misses"] == 0, s["cache"]
 assert s["clang_invocations"] == 0, s["clang_invocations"]
 assert s["link_skipped"] is True

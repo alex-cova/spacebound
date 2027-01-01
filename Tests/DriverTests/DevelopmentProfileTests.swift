@@ -458,8 +458,8 @@ struct DevelopmentProfileTests {
         #expect(dev.stats["backend_pipeline_enabled"] as? Bool == false)
         #expect(dev.stats["backend"] as? String == "llvm")
         #expect((dev.stats["ir_modules"] as? Int ?? 0) >= 1)
-        // The runtime and the launcher.
-        #expect(dev.stats["clang_processes"] as? Int == 2)
+        // The units of the runtime and the launcher.
+        #expect(dev.stats["clang_processes"] as? Int == (dev.stats["runtime_units"] as? Int ?? 0) + 1)
         #expect((dev.stats["backend_span_seconds"] as? Double ?? 0) > 0)
         #expect((dev.stats["seconds"] as? [String: Any])?["stack_objects"] as? Double == 0)
         #expect(try Self.run(devOutput.path, []).output == defaultExpected)
@@ -568,7 +568,7 @@ struct DevelopmentProfileTests {
             let built = try build(name: name, environment: ["SPACEBOUND_BACKEND_PIPELINE": pipeline ? "1" : "0"])
             #expect(built.stats["backend_pipeline_enabled"] as? Bool == pipeline)
             #expect(built.stats["ir_modules"] as? Int == 2)
-            #expect(built.stats["clang_processes"] as? Int == 2)
+            #expect(built.stats["clang_processes"] as? Int == (built.stats["runtime_units"] as? Int ?? 0) + 1)
             #expect((built.stats["backend_span_seconds"] as? Double ?? 0) > 0)
             #expect(((built.stats["seconds"] as? [String: Any])?["pipeline_overlap"] as? Double ?? -1) >= 0)
             for key in [
