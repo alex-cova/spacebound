@@ -609,10 +609,14 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     private var deltaEntries: [(EntryKey, [UInt8])] = []
     private var deltaIndex: [EntryKey: Int] = [:]
     private var newEntries: [EntryKey: [UInt8]] = [:]
-    /// Of what this build recorded.
-    private var decodedNew: [EntryKey: DecodedSummary] = [:]
-    /// Of the file, by payload.
-    private var decoded: [DecodedSummary?] = []
+    /// A payload of the file, decoded ahead or not. It is kept until it has
+    /// been replayed: a search scans a method once, and keeping what it read
+    /// for all of them costs memory. One asked for again is decoded again.
+    private enum Payload {
+        case encoded, used
+        case ahead(DecodedSummary)
+    }
+    private var decoded: [Payload] = []
     /// How many of each block of payloads were decoded for a lookup.
     private var asked: [Int: Int] = [:]
     /// Payloads that are near in the file are mostly of one program.
@@ -751,7 +755,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         priorOrder = order
         priorCount = payloads.count
         loadDelta()
-        decoded = Array(repeating: nil, count: payloadRanges.count)
+        decoded = Array(repeating: .encoded, count: payloadRanges.count)
         asked = [:]
     }
 
@@ -897,8 +901,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         defer { decodeSeconds += Date().timeIntervalSince(started) }
         let entry: DecodedSummary?
         if let new = newEntries[key] {
-            entry = decodedNew[key] ?? decodeEntry(new, range: 0 ..< new.count)
-            decodedNew[key] = entry
+            entry = decodeEntry(new, range: 0 ..< new.count)
         } else if let payload = priorPayloads[key], payload < payloadRanges.count {
             entry = decodedPayload(payload)
         } else {
@@ -918,19 +921,21 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     /// jobs. One that asks for a few summaries of a large file decodes at most
     /// eight times as many.
     private func decodedPayload(_ payload: Int) -> DecodedSummary? {
-        if let entry = decoded[payload] { return entry }
         let block = payload / Self.block
-        asked[block, default: 0] += 1
-        if jobs > 1, asked[block] == Self.block / 8 {
-            let first = block * Self.block
-            let end = min(first + Self.block, payloadRanges.count)
-            let missing = (first ..< end).filter { decoded[$0] == nil }
-            for (index, entry) in decode(missing.map { payloadRanges[$0] }) { decoded[missing[index]] = entry }
-            if let entry = decoded[payload] { return entry }
+        if case .encoded = decoded[payload] {
+            asked[block, default: 0] += 1
+            if jobs > 1, asked[block] == Self.block / 8 {
+                let first = block * Self.block
+                let end = min(first + Self.block, payloadRanges.count)
+                let missing = (first ..< end).filter { if case .encoded = decoded[$0] { true } else { false } }
+                for (index, entry) in decode(missing.map { payloadRanges[$0] }) {
+                    decoded[missing[index]] = .ahead(entry)
+                }
+            }
         }
-        let entry = decodeEntry(archive, range: payloadRanges[payload])
-        decoded[payload] = entry
-        return entry
+        defer { decoded[payload] = .used }
+        if case .ahead(let entry) = decoded[payload] { return entry }
+        return decodeEntry(archive, range: payloadRanges[payload])
     }
 
     /// The entries at `ranges` of the file, by position in `ranges`. Each is
@@ -976,7 +981,6 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         encoded.bytes.append(contentsOf: factWriter.bytes)
         encoded.bytes.append(contentsOf: actionWriter.bytes)
         let entry = key(ref, classDigest, variant)
-        decodedNew[entry] = nil
         newEntries[entry] = encoded.bytes
         dirty = true
         recorded += 1

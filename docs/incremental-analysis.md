@@ -155,8 +155,8 @@ instead of 3.7 s.
 
 ## Reading summaries
 
-An entry's string table and facts are decoded once and kept, and a fact is
-parsed once in a search. A search that has asked for an eighth of a block of
+An entry's string table and facts are decoded once for a lookup, an entry is
+released once it has been replayed, and a fact is parsed once in a search. A search that has asked for an eighth of a block of
 4096 entries gets the rest of the block decoded by all jobs (`-j`), so one that
 asks for little of a large shared file decodes at most eight times as much.
 Each entry is decoded from a copy of its bytes: threads that read strings out
