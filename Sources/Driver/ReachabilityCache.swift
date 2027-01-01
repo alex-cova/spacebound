@@ -66,10 +66,9 @@ final class ReachabilityCache {
         else { return nil }
         let root = URL(fileURLWithPath: cacheDir, isDirectory: true)
             .appendingPathComponent("reachability", isDirectory: true)
-        let compilerPath = Bundle.main.executablePath ?? ""
         var contextParts: [String] = [
-            "reachability-cache-v3", Toolchain.version, String(Toolchain.runtimeABIVersion),
-            compilerPath, fileIdentity(compilerPath) ?? "",
+            "reachability-cache-v4", Toolchain.version, String(Toolchain.runtimeABIVersion),
+            compilerDigest(request.digests) ?? "",
             toolchain.targetTriple, request.reflection.rawValue,
             String(request.reflectionStrict), String(request.inferApplicationReflection),
             String(request.defaultJDKAdmits), String(describing: request.missingClasses),
@@ -82,7 +81,7 @@ final class ReachabilityCache {
         contextParts.append("admits:\(request.admits.count)")
         contextParts += request.admits.map { String(describing: $0) }
         if let home = request.jdkHome {
-            contextParts += platformKeyParts(javaHome: home, source: request.platformSource)
+            contextParts += platformKeyParts(javaHome: home, source: request.platformSource, digests: request.digests)
         }
         // Library classes resolve differently when a pack or library changes,
         // even if the app inputs keep the same bytes.

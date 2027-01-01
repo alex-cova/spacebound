@@ -1747,7 +1747,7 @@ private func compileExecutable(
         String(jdkCatalog != nil),
     ]
     if let home = request.jdkHome {
-        layoutParts += platformKeyParts(javaHome: home, source: request.platformSource)
+        layoutParts += platformKeyParts(javaHome: home, source: request.platformSource, digests: request.digests)
     }
     let layoutKey = LayoutCache.key(
         classes: universe.all, reserved: universe.reserved, libraries: universe.libNames,

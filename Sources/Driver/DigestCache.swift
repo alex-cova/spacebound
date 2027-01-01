@@ -8,6 +8,12 @@ import Glibc
 import BuildSupport
 #endif
 
+/// The digest of the compiler's own executable, which is what tells one build
+/// of it from another.
+func compilerDigest(_ digests: DigestCache?) -> String? {
+    Bundle.main.executablePath.flatMap { (digests ?? DigestCache(cacheDir: nil, key: [])).digest(of: $0) }
+}
+
 /// The digests of files that builds have read, so that a file that is as it
 /// was is not read again. A file counts as unchanged if its size, inode and
 /// times of modification and status change are. Tools can set the first time

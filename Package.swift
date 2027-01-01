@@ -87,7 +87,7 @@ let package = Package(
         .target(
             name: "Driver",
             dependencies: [
-                "BuildSupport", "SpringSupport", "SwiftInterop", "CLLVMBridge",
+                "BuildSupport", "SpringSupport", "SwiftInterop", "CLLVMBridge", "CSystemZlib",
                 "Cache", "ClassFile", "Analysis", "Codegen", "Optimizer"
             ]
         ),

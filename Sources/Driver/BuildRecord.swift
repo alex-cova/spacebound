@@ -138,10 +138,10 @@ func fingerprint(
     of request: BuildRequest, toolchain: ToolchainReport,
     digests: DigestCache = DigestCache(cacheDir: nil, key: [])
 ) -> String? {
-    guard let compiler = Bundle.main.executablePath.flatMap(fileIdentity) else { return nil }
+    guard let compiler = compilerDigest(digests) else { return nil }
     var parts = [
         compiler, Toolchain.version, String(Toolchain.runtimeABIVersion),
-        toolchain.clang.path, fileIdentity(toolchain.clang.path) ?? "", toolchain.clangVersion,
+        toolchain.clang.path, digests.digest(of: toolchain.clang.path) ?? "", toolchain.clangVersion,
         toolchain.targetTriple,
         canonicalOutputPath(request.output), request.mainClass ?? "", request.inventory.rawValue,
         String(request.defaultJDKAdmits), String(request.inferApplicationReflection), String(request.reflectionStrict), "\(request.reflection)", "\(request.optimization)", request.profile.rawValue,
@@ -158,7 +158,7 @@ func fingerprint(
         parts += list
     }
     if let home = request.jdkHome {
-        parts += platformKeyParts(javaHome: home, source: request.platformSource)
+        parts += platformKeyParts(javaHome: home, source: request.platformSource, digests: digests)
     }
     var files = [request.runtimeDir] + request.inputs
     for path in files {
@@ -173,10 +173,9 @@ func fingerprint(
         let meta = info.meta
         parts.append(String(contents.count))
         parts += contents
-        // Packs can contain hundreds of megabytes of archive. The metadata
-        // already records the archive's SHA-256; its file identity catches a
-        // replacement without hashing the archive on every warm build.
-        parts += [meta.archive, fileIdentity(meta.archive) ?? "", meta.archiveSha256 ?? ""]
+        // Packs can contain hundreds of megabytes of archive, which `digests`
+        // reads only when it may have changed.
+        parts += [info.archive, digests.digest(of: info.archive) ?? "", meta.archiveSha256 ?? ""]
     }
     return cacheKey(parts: parts)
 }

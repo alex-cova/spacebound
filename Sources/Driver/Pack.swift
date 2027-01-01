@@ -516,7 +516,7 @@ private func createPack(_ request: PackCreateRequest) throws -> PackCreateOutcom
     let resolvedJDK = resolveJDKHome(explicit: request.jdkHome)
     let toolchain = try probeBuildToolchain(
         explicitClangPath: request.clang, cacheDir: request.cacheDir)
-    let compilerIdentity = Bundle.main.executablePath.flatMap(fileIdentity) ?? ""
+    let compilerIdentity = compilerDigest(nil) ?? ""
 
     var keyParts: [String] = [
         "dependency-pack-v1", Toolchain.version, String(Toolchain.runtimeABIVersion),

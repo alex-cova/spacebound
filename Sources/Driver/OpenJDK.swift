@@ -1269,16 +1269,20 @@ func openJDKPlatform(javaHome: String, source: PlatformSource) throws -> any Pla
 }
 
 /// What the classes of a JDK are identified by in a cache key: the source
-/// asked for, and each file that either source reads. The files are large, so
-/// their identity stands for their contents.
-func platformKeyParts(javaHome: String, source: PlatformSource) -> [String] {
+/// asked for, and the digest of each file that either source reads. The files
+/// are large: `digests` reads one again only if it may have changed.
+func platformKeyParts(javaHome: String, source: PlatformSource, digests: DigestCache? = nil) -> [String] {
+    let digests = digests ?? DigestCache(cacheDir: nil, key: [])
     var parts = ["platform", source.rawValue]
     let jmods = javaHome + "/jmods"
     let modules = ((try? FileManager.default.contentsOfDirectory(atPath: jmods)) ?? []).sorted()
     let data = jdkDataFiles.map(\.path).filter { !$0.hasPrefix("classes/") && $0 != packageVersionsFile }
     let files = ["release", "bin/java", "lib/modules"] + data + modules.map { "jmods/\($0)" }
-    for file in files {
-        parts += [file, fileIdentity(javaHome + "/" + file) ?? ""]
+    let contents = try? parallelMap(items: files, width: ProcessInfo.processInfo.activeProcessorCount) {
+        digests.digest(of: javaHome + "/" + $0) ?? ""
+    }
+    for (file, digest) in zip(files, contents ?? files.map { _ in "" }) {
+        parts += [file, digest]
     }
     return parts
 }
