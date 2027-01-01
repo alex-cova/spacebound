@@ -62,6 +62,71 @@
       "type": "com.example.aot.Clock"
     },
     {
+      "type": "com.example.aot.FeatureController",
+      "allDeclaredFields": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "methods": [
+        {
+          "name": "areas",
+          "parameterTypes": [
+            "java.util.List"
+          ]
+        },
+        {
+          "name": "box",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "hello",
+          "parameterTypes": [
+            "java.util.Locale"
+          ]
+        },
+        {
+          "name": "invalid",
+          "parameterTypes": [
+            "org.springframework.web.bind.MethodArgumentNotValidException"
+          ]
+        },
+        {
+          "name": "order",
+          "parameterTypes": [
+            "com.example.aot.Order"
+          ]
+        },
+        {
+          "name": "refused",
+          "parameterTypes": [
+            "java.lang.Exception"
+          ]
+        },
+        {
+          "name": "shapes",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "units",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "words",
+          "parameterTypes": [ ]
+        }
+      ]
+    },
+    {
+      "type": "com.example.aot.FeatureController$$SpringCGLIB$$0",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "com.example.aot.Greeter"
+    },
+    {
       "type": "com.example.aot.Greeting",
       "allDeclaredFields": true,
       "allDeclaredConstructors": true,
@@ -128,6 +193,26 @@
       ]
     },
     {
+      "type": "com.example.aot.Ledger",
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "methods": [
+        {
+          "name": "add",
+          "parameterTypes": [
+            "java.lang.String",
+            "int"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.example.aot.Ledger$$SpringCGLIB$$0",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true
+    },
+    {
       "type": "com.example.aot.Note",
       "allDeclaredFields": true,
       "allDeclaredConstructors": true,
@@ -158,6 +243,81 @@
       ]
     },
     {
+      "type": "com.example.aot.Order",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "methods": [
+        {
+          "name": "count",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "item",
+          "parameterTypes": [ ]
+        }
+      ]
+    },
+    {
+      "type": "com.example.aot.PoliteGreeter",
+      "allPublicMethods": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "com.example.aot.PoliteGreeter$$SpringCGLIB$$0",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "com.example.aot.ProxyController",
+      "methods": [
+        {
+          "name": "add",
+          "parameterTypes": [
+            "java.lang.String",
+            "int"
+          ]
+        },
+        {
+          "name": "async",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "cached",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "entries",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "scoped",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "traced",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.example.aot.RequestCount",
+      "allPublicMethods": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "com.example.aot.RequestCount$$SpringCGLIB$$0",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true
+    },
+    {
       "type": "com.example.aot.Settings",
       "allPublicMethods": true,
       "allDeclaredMethods": true
@@ -177,7 +337,606 @@
       "allDeclaredConstructors": true
     },
     {
+      "type": "com.example.aot.Shape",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true
+    },
+    {
       "type": "com.example.aot.Tone"
+    },
+    {
+      "type": "com.example.aot.Tracing",
+      "methods": [
+        {
+          "name": "around",
+          "parameterTypes": [
+            "org.aspectj.lang.ProceedingJoinPoint",
+            "com.example.aot.Traced"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.example.aot.Work",
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "methods": [
+        {
+          "name": "elsewhere",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "square",
+          "parameterTypes": [
+            "int"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.example.aot.Work$$SpringCGLIB$$0",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "com.example.aot.Work$$SpringCGLIB$$1",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true
+    },
+    {
+      "type": "com.fasterxml.jackson.annotation.JsonTypeInfo",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.zaxxer.hikari.HikariConfig",
+      "fields": [
+        {
+          "name": "catalog"
+        },
+        {
+          "name": "connectionInitSql"
+        },
+        {
+          "name": "connectionTestQuery"
+        },
+        {
+          "name": "connectionTimeout"
+        },
+        {
+          "name": "credentials"
+        },
+        {
+          "name": "credentialsProvider"
+        },
+        {
+          "name": "credentialsProviderClassName"
+        },
+        {
+          "name": "dataSource"
+        },
+        {
+          "name": "dataSourceClassName"
+        },
+        {
+          "name": "dataSourceProperties"
+        },
+        {
+          "name": "driverClassName"
+        },
+        {
+          "name": "exceptionOverride"
+        },
+        {
+          "name": "exceptionOverrideClassName"
+        },
+        {
+          "name": "healthCheckProperties"
+        },
+        {
+          "name": "healthCheckRegistry"
+        },
+        {
+          "name": "idleTimeout"
+        },
+        {
+          "name": "initializationFailTimeout"
+        },
+        {
+          "name": "jdbcUrl"
+        },
+        {
+          "name": "keepaliveTime"
+        },
+        {
+          "name": "leakDetectionThreshold"
+        },
+        {
+          "name": "maxLifetime"
+        },
+        {
+          "name": "metricRegistry"
+        },
+        {
+          "name": "metricsTrackerFactory"
+        },
+        {
+          "name": "poolName"
+        },
+        {
+          "name": "scheduledExecutor"
+        },
+        {
+          "name": "schema"
+        },
+        {
+          "name": "threadFactory"
+        },
+        {
+          "name": "validationTimeout"
+        }
+      ],
+      "methods": [
+        {
+          "name": "getCatalog",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getConnectionInitSql",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getConnectionTestQuery",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getConnectionTimeout",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getCredentials",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getCredentialsProvider",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getCredentialsProviderClassName",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDataSource",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDataSourceClassName",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDataSourceJNDI",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDataSourceProperties",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDriverClassName",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getExceptionOverride",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getExceptionOverrideClassName",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getHealthCheckProperties",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getHealthCheckRegistry",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getIdleTimeout",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getInitializationFailTimeout",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getJdbcUrl",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getKeepaliveTime",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getLeakDetectionThreshold",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getMaximumPoolSize",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getMaxLifetime",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getMetricRegistry",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getMetricsTrackerFactory",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getMinimumIdle",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getPassword",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getPoolName",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getScheduledExecutor",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getSchema",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getThreadFactory",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getTransactionIsolation",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getUsername",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getValidationTimeout",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isAllowPoolSuspension",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isAutoCommit",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isIsolateInternalQueries",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isReadOnly",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isRegisterMbeans",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setAllowPoolSuspension",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setAutoCommit",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setCatalog",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setConnectionInitSql",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setConnectionTestQuery",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setConnectionTimeout",
+          "parameterTypes": [
+            "long"
+          ]
+        },
+        {
+          "name": "setCredentials",
+          "parameterTypes": [
+            "com.zaxxer.hikari.util.Credentials"
+          ]
+        },
+        {
+          "name": "setCredentialsProvider",
+          "parameterTypes": [
+            "com.zaxxer.hikari.HikariCredentialsProvider"
+          ]
+        },
+        {
+          "name": "setCredentialsProviderClassName",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setDataSource",
+          "parameterTypes": [
+            "javax.sql.DataSource"
+          ]
+        },
+        {
+          "name": "setDataSourceClassName",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setDataSourceJNDI",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setDataSourceProperties",
+          "parameterTypes": [
+            "java.util.Properties"
+          ]
+        },
+        {
+          "name": "setDriverClassName",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setExceptionOverride",
+          "parameterTypes": [
+            "com.zaxxer.hikari.SQLExceptionOverride"
+          ]
+        },
+        {
+          "name": "setExceptionOverrideClassName",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setHealthCheckProperties",
+          "parameterTypes": [
+            "java.util.Properties"
+          ]
+        },
+        {
+          "name": "setHealthCheckRegistry",
+          "parameterTypes": [
+            "java.lang.Object"
+          ]
+        },
+        {
+          "name": "setIdleTimeout",
+          "parameterTypes": [
+            "long"
+          ]
+        },
+        {
+          "name": "setInitializationFailTimeout",
+          "parameterTypes": [
+            "long"
+          ]
+        },
+        {
+          "name": "setIsolateInternalQueries",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setJdbcUrl",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setKeepaliveTime",
+          "parameterTypes": [
+            "long"
+          ]
+        },
+        {
+          "name": "setLeakDetectionThreshold",
+          "parameterTypes": [
+            "long"
+          ]
+        },
+        {
+          "name": "setMaximumPoolSize",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "setMaxLifetime",
+          "parameterTypes": [
+            "long"
+          ]
+        },
+        {
+          "name": "setMetricRegistry",
+          "parameterTypes": [
+            "java.lang.Object"
+          ]
+        },
+        {
+          "name": "setMetricsTrackerFactory",
+          "parameterTypes": [
+            "com.zaxxer.hikari.metrics.MetricsTrackerFactory"
+          ]
+        },
+        {
+          "name": "setMinimumIdle",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "setPassword",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setPoolName",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setReadOnly",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setRegisterMbeans",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setScheduledExecutor",
+          "parameterTypes": [
+            "java.util.concurrent.ScheduledExecutorService"
+          ]
+        },
+        {
+          "name": "setSchema",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setThreadFactory",
+          "parameterTypes": [
+            "java.util.concurrent.ThreadFactory"
+          ]
+        },
+        {
+          "name": "setTransactionIsolation",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setUsername",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setValidationTimeout",
+          "parameterTypes": [
+            "long"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.zaxxer.hikari.HikariConfigMXBean"
+    },
+    {
+      "type": "com.zaxxer.hikari.HikariDataSource",
+      "allPublicConstructors": true,
+      "fields": [
+        {
+          "name": "pool"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "close",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getConnection",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getHikariConfigMXBean",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getHikariPoolMXBean",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getLoginTimeout",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getLogWriter",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getParentLogger",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isClosed",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isRunning",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setLoginTimeout",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "setLogWriter",
+          "parameterTypes": [
+            "java.io.PrintWriter"
+          ]
+        }
+      ]
     },
     {
       "type": "jakarta.inject.Inject"
@@ -199,6 +958,12 @@
     },
     {
       "type": "jakarta.servlet.ServletConfig"
+    },
+    {
+      "type": "jakarta.validation.Validator"
+    },
+    {
+      "type": "jakarta.validation.ValidatorFactory"
     },
     {
       "type": "java.io.Closeable",
@@ -228,6 +993,9 @@
       "type": "java.lang.constant.ConstantDesc"
     },
     {
+      "type": "java.lang.Double"
+    },
+    {
       "type": "java.lang.Enum",
       "methods": [
         {
@@ -242,6 +1010,12 @@
           ]
         }
       ]
+    },
+    {
+      "type": "java.lang.Integer"
+    },
+    {
+      "type": "java.lang.Number"
     },
     {
       "type": "java.lang.String"
@@ -283,6 +1057,13 @@
       ]
     },
     {
+      "type": "java.sql.Types",
+      "allPublicFields": true
+    },
+    {
+      "type": "java.sql.Wrapper"
+    },
+    {
       "type": "java.text.NumberFormat"
     },
     {
@@ -313,19 +1094,93 @@
       "type": "javax.money.MonetaryAmount"
     },
     {
+      "type": "javax.sql.CommonDataSource"
+    },
+    {
+      "type": "javax.sql.DataSource"
+    },
+    {
       "type": "kotlin.Metadata"
     },
     {
       "type": "kotlin.reflect.full.KClasses"
     },
     {
+      "type": "org.aopalliance.aop.Advice"
+    },
+    {
+      "type": "org.aopalliance.intercept.Interceptor"
+    },
+    {
+      "type": "org.aopalliance.intercept.MethodInterceptor"
+    },
+    {
+      "type": "org.apache.catalina.connector.Connector",
+      "allDeclaredFields": true
+    },
+    {
       "type": "org.eclipse.core.runtime.FileLocator"
+    },
+    {
+      "type": "org.h2.jdbcx.JdbcDataSource",
+      "allPublicConstructors": true
+    },
+    {
+      "type": "org.hibernate.validator.internal.constraintvalidators.bv.number.bound.MaxValidatorForBigDecimal",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.hibernate.validator.internal.constraintvalidators.bv.number.bound.MaxValidatorForBigInteger",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.hibernate.validator.internal.constraintvalidators.bv.number.bound.MaxValidatorForByte",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.hibernate.validator.internal.constraintvalidators.bv.number.bound.MaxValidatorForCharSequence",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.hibernate.validator.internal.constraintvalidators.bv.number.bound.MaxValidatorForDouble",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.hibernate.validator.internal.constraintvalidators.bv.number.bound.MaxValidatorForFloat",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.hibernate.validator.internal.constraintvalidators.bv.number.bound.MaxValidatorForInteger",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.hibernate.validator.internal.constraintvalidators.bv.number.bound.MaxValidatorForLong",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.hibernate.validator.internal.constraintvalidators.bv.number.bound.MaxValidatorForNumber",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.hibernate.validator.internal.constraintvalidators.bv.number.bound.MaxValidatorForShort",
+      "allDeclaredConstructors": true
     },
     {
       "type": "org.reactivestreams.Publisher"
     },
     {
       "type": "org.slf4j.bridge.SLF4JBridgeHandler"
+    },
+    {
+      "type": "org.springframework.aop.Advisor"
+    },
+    {
+      "type": "org.springframework.aop.aspectj.annotation.AnnotationAwareAspectJAutoProxyCreator",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.aop.aspectj.autoproxy.AspectJAwareAdvisorAutoProxyCreator",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.aop.framework.AopInfrastructureBean"
@@ -336,10 +1191,6 @@
     },
     {
       "type": "org.springframework.aop.framework.autoproxy.AbstractAutoProxyCreator",
-      "allDeclaredFields": true
-    },
-    {
-      "type": "org.springframework.aop.framework.autoproxy.InfrastructureAdvisorAutoProxyCreator",
       "allDeclaredFields": true
     },
     {
@@ -365,6 +1216,12 @@
           ]
         }
       ]
+    },
+    {
+      "type": "org.springframework.aop.PointcutAdvisor"
+    },
+    {
+      "type": "org.springframework.aop.scope.ScopedProxyFactoryBean"
     },
     {
       "type": "org.springframework.beans.factory.Aware"
@@ -534,7 +1391,10 @@
       "type": "org.springframework.boot.autoconfigure.aop.AopAutoConfiguration"
     },
     {
-      "type": "org.springframework.boot.autoconfigure.aop.AopAutoConfiguration$ClassProxyingConfiguration"
+      "type": "org.springframework.boot.autoconfigure.aop.AopAutoConfiguration$AspectJAutoProxyingConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.aop.AopAutoConfiguration$AspectJAutoProxyingConfiguration$CglibAutoProxyConfiguration"
     },
     {
       "type": "org.springframework.boot.autoconfigure.AutoConfigurationImportFilter",
@@ -592,6 +1452,112 @@
           "name": "setTimeoutPerShutdownPhase",
           "parameterTypes": [
             "java.time.Duration"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.context.MessageSourceProperties",
+      "allDeclaredFields": true,
+      "fields": [
+        {
+          "name": "alwaysUseMessageFormat"
+        },
+        {
+          "name": "basename"
+        },
+        {
+          "name": "cacheDuration"
+        },
+        {
+          "name": "commonMessages"
+        },
+        {
+          "name": "encoding"
+        },
+        {
+          "name": "fallbackToSystemLocale"
+        },
+        {
+          "name": "useCodeAsDefaultMessage"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getBasename",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getCacheDuration",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getCommonMessages",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getEncoding",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isAlwaysUseMessageFormat",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isFallbackToSystemLocale",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isUseCodeAsDefaultMessage",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setAlwaysUseMessageFormat",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setBasename",
+          "parameterTypes": [
+            "java.util.List"
+          ]
+        },
+        {
+          "name": "setCacheDuration",
+          "parameterTypes": [
+            "java.time.Duration"
+          ]
+        },
+        {
+          "name": "setCommonMessages",
+          "parameterTypes": [
+            "java.util.List"
+          ]
+        },
+        {
+          "name": "setEncoding",
+          "parameterTypes": [
+            "java.nio.charset.Charset"
+          ]
+        },
+        {
+          "name": "setFallbackToSystemLocale",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setUseCodeAsDefaultMessage",
+          "parameterTypes": [
+            "boolean"
           ]
         }
       ]
@@ -723,6 +1689,13 @@
     },
     {
       "type": "org.springframework.boot.autoconfigure.preinitialize.ConversionServiceBackgroundPreinitializer",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.service.connection.ConnectionDetails"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.service.connection.ConnectionDetailsFactory",
       "allDeclaredConstructors": true
     },
     {
@@ -1418,7 +2391,8 @@
       "type": "org.springframework.boot.autoconfigure.task.TaskExecutorConfigurations$BootstrapExecutorConfiguration"
     },
     {
-      "type": "org.springframework.boot.autoconfigure.task.TaskExecutorConfigurations$SimpleAsyncTaskExecutorBuilderConfiguration"
+      "type": "org.springframework.boot.autoconfigure.task.TaskExecutorConfigurations$SimpleAsyncTaskExecutorBuilderConfiguration",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.autoconfigure.task.TaskExecutorConfigurations$TaskExecutorConfiguration"
@@ -1430,7 +2404,8 @@
       "type": "org.springframework.boot.autoconfigure.task.TaskSchedulingAutoConfiguration"
     },
     {
-      "type": "org.springframework.boot.autoconfigure.task.TaskSchedulingConfigurations$SimpleAsyncTaskSchedulerBuilderConfiguration"
+      "type": "org.springframework.boot.autoconfigure.task.TaskSchedulingConfigurations$SimpleAsyncTaskSchedulerBuilderConfiguration",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.autoconfigure.task.TaskSchedulingConfigurations$ThreadPoolTaskSchedulerBuilderConfiguration"
@@ -2159,11 +3134,283 @@
       "type": "org.springframework.boot.availability.ApplicationAvailability"
     },
     {
-      "type": "org.springframework.boot.availability.ApplicationAvailabilityBean"
+      "type": "org.springframework.boot.availability.ApplicationAvailabilityBean",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.builder.ParentContextCloserApplicationListener",
       "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.cache.autoconfigure.CacheAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.cache.autoconfigure.CacheAutoConfiguration$CacheManagerValidator",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.boot.cache.autoconfigure.CacheManagerCustomizers",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.boot.cache.autoconfigure.CacheProperties",
+      "fields": [
+        {
+          "name": "cacheNames"
+        },
+        {
+          "name": "caffeine"
+        },
+        {
+          "name": "couchbase"
+        },
+        {
+          "name": "infinispan"
+        },
+        {
+          "name": "jcache"
+        },
+        {
+          "name": "redis"
+        },
+        {
+          "name": "type"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getCacheNames",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getCaffeine",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getCouchbase",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getInfinispan",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getJcache",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getRedis",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getType",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setCacheNames",
+          "parameterTypes": [
+            "java.util.List"
+          ]
+        },
+        {
+          "name": "setType",
+          "parameterTypes": [
+            "org.springframework.boot.autoconfigure.cache.CacheType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.cache.autoconfigure.CacheProperties$Caffeine",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getSpec",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setSpec",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.cache.autoconfigure.CacheProperties$Couchbase",
+      "fields": [
+        {
+          "name": "expiration"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getExpiration",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setExpiration",
+          "parameterTypes": [
+            "java.time.Duration"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.cache.autoconfigure.CacheProperties$Infinispan",
+      "fields": [
+        {
+          "name": "config"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getConfig",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setConfig",
+          "parameterTypes": [
+            "org.springframework.core.io.Resource"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.cache.autoconfigure.CacheProperties$JCache",
+      "fields": [
+        {
+          "name": "config"
+        },
+        {
+          "name": "provider"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getConfig",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getProvider",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setConfig",
+          "parameterTypes": [
+            "org.springframework.core.io.Resource"
+          ]
+        },
+        {
+          "name": "setProvider",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.cache.autoconfigure.CacheProperties$Redis",
+      "fields": [
+        {
+          "name": "cacheNullValues"
+        },
+        {
+          "name": "enableStatistics"
+        },
+        {
+          "name": "keyPrefix"
+        },
+        {
+          "name": "timeToLive"
+        },
+        {
+          "name": "useKeyPrefix"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getKeyPrefix",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getTimeToLive",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isCacheNullValues",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isEnableStatistics",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isUseKeyPrefix",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setCacheNullValues",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setEnableStatistics",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setKeyPrefix",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setTimeToLive",
+          "parameterTypes": [
+            "java.time.Duration"
+          ]
+        },
+        {
+          "name": "setUseKeyPrefix",
+          "parameterTypes": [
+            "boolean"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.cache.autoconfigure.SimpleCacheConfiguration"
     },
     {
       "type": "org.springframework.boot.ClearCachesApplicationListener",
@@ -2277,7 +3524,8 @@
       "allDeclaredConstructors": true
     },
     {
-      "type": "org.springframework.boot.context.properties.BoundConfigurationProperties"
+      "type": "org.springframework.boot.context.properties.BoundConfigurationProperties",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.context.properties.ConfigurationPropertiesBinder$ConfigurationPropertiesBinderFactory"
@@ -2347,6 +3595,10 @@
     },
     {
       "type": "org.springframework.boot.diagnostics.analyzer.UnboundConfigurationPropertyFailureAnalyzer",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.diagnostics.analyzer.ValidationExceptionFailureAnalyzer",
       "allDeclaredConstructors": true
     },
     {
@@ -2459,7 +3711,8 @@
       "type": "org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration$JacksonJsonMapperBuilderCustomizerConfiguration"
     },
     {
-      "type": "org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration$JacksonJsonMapperBuilderCustomizerConfiguration$StandardJsonMapperBuilderCustomizer"
+      "type": "org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration$JacksonJsonMapperBuilderCustomizerConfiguration$StandardJsonMapperBuilderCustomizer",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration$JacksonMixinConfiguration"
@@ -2476,6 +3729,7 @@
     },
     {
       "type": "org.springframework.boot.jackson.autoconfigure.JacksonProperties",
+      "allDeclaredFields": true,
       "fields": [
         {
           "name": "constructorDetector"
@@ -2702,13 +3956,394 @@
       "type": "org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer"
     },
     {
-      "type": "org.springframework.boot.jackson.JacksonComponentModule"
+      "type": "org.springframework.boot.jackson.JacksonComponentModule",
+      "allDeclaredFields": true
     },
     {
-      "type": "org.springframework.boot.jackson.JacksonMixinModule"
+      "type": "org.springframework.boot.jackson.JacksonMixinModule",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.jackson.JacksonMixinModuleEntries"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.ApplicationDataSourceScriptDatabaseInitializer"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration$PooledDataSourceConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.DataSourceBeanCreationFailureAnalyzer",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.DataSourceConfiguration$Hikari"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.DataSourceInitializationAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.DataSourcePoolMetadataProvidersConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.DataSourcePoolMetadataProvidersConfiguration$HikariPoolDataSourceMetadataProviderConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.DataSourceProperties",
+      "fields": [
+        {
+          "name": "classLoader"
+        },
+        {
+          "name": "driverClassName"
+        },
+        {
+          "name": "embeddedDatabaseConnection"
+        },
+        {
+          "name": "generateUniqueName"
+        },
+        {
+          "name": "jndiName"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "password"
+        },
+        {
+          "name": "type"
+        },
+        {
+          "name": "url"
+        },
+        {
+          "name": "username"
+        },
+        {
+          "name": "xa"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getClassLoader",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDriverClassName",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getEmbeddedDatabaseConnection",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getJndiName",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getName",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getPassword",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getType",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getUrl",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getUsername",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getXa",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isGenerateUniqueName",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setBeanClassLoader",
+          "parameterTypes": [
+            "java.lang.ClassLoader"
+          ]
+        },
+        {
+          "name": "setDriverClassName",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setEmbeddedDatabaseConnection",
+          "parameterTypes": [
+            "org.springframework.boot.jdbc.EmbeddedDatabaseConnection"
+          ]
+        },
+        {
+          "name": "setGenerateUniqueName",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setJndiName",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setName",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setPassword",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setType",
+          "parameterTypes": [
+            "java.lang.Class"
+          ]
+        },
+        {
+          "name": "setUrl",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setUsername",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setXa",
+          "parameterTypes": [
+            "org.springframework.boot.jdbc.autoconfigure.DataSourceProperties$Xa"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.DataSourceProperties$Xa",
+      "fields": [
+        {
+          "name": "dataSourceClassName"
+        },
+        {
+          "name": "properties"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDataSourceClassName",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getProperties",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setDataSourceClassName",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setProperties",
+          "parameterTypes": [
+            "java.util.Map"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration$JdbcTransactionManagerConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.HikariDriverConfigurationFailureAnalyzer",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.HikariJdbcConnectionDetailsBeanPostProcessor",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.JdbcClientAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.JdbcProperties",
+      "fields": [
+        {
+          "name": "template"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getTemplate",
+          "parameterTypes": [ ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.JdbcProperties$Template",
+      "fields": [
+        {
+          "name": "fetchSize"
+        },
+        {
+          "name": "ignoreWarnings"
+        },
+        {
+          "name": "maxRows"
+        },
+        {
+          "name": "queryTimeout"
+        },
+        {
+          "name": "resultsMapCaseInsensitive"
+        },
+        {
+          "name": "skipResultsProcessing"
+        },
+        {
+          "name": "skipUndeclaredResults"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getFetchSize",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getMaxRows",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getQueryTimeout",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isIgnoreWarnings",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isResultsMapCaseInsensitive",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isSkipResultsProcessing",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isSkipUndeclaredResults",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setFetchSize",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "setIgnoreWarnings",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setMaxRows",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "setQueryTimeout",
+          "parameterTypes": [
+            "java.time.Duration"
+          ]
+        },
+        {
+          "name": "setResultsMapCaseInsensitive",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setSkipResultsProcessing",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setSkipUndeclaredResults",
+          "parameterTypes": [
+            "boolean"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.JdbcTemplateConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.NamedParameterJdbcTemplateConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.autoconfigure.PropertiesJdbcConnectionDetails"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.init.DataSourceScriptDatabaseInitializerDetector",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.jdbc.metadata.DataSourcePoolMetadataProvider"
+    },
+    {
+      "type": "org.springframework.boot.jdbc.SpringJdbcDependsOnDatabaseInitializationDetector",
+      "allDeclaredConstructors": true
     },
     {
       "type": "org.springframework.boot.logging.java.JavaLoggingSystem$Factory",
@@ -2838,6 +4473,9 @@
           ]
         }
       ]
+    },
+    {
+      "type": "org.springframework.boot.persistence.autoconfigure.PersistenceExceptionTranslationAutoConfiguration"
     },
     {
       "type": "org.springframework.boot.servlet.autoconfigure.HttpEncodingAutoConfiguration"
@@ -3025,7 +4663,154 @@
       "allDeclaredConstructors": true
     },
     {
-      "type": "org.springframework.boot.ssl.DefaultSslBundleRegistry"
+      "type": "org.springframework.boot.sql.autoconfigure.init.ApplicationScriptDatabaseInitializer"
+    },
+    {
+      "type": "org.springframework.boot.sql.autoconfigure.init.SqlInitializationProperties",
+      "fields": [
+        {
+          "name": "continueOnError"
+        },
+        {
+          "name": "dataLocations"
+        },
+        {
+          "name": "encoding"
+        },
+        {
+          "name": "mode"
+        },
+        {
+          "name": "password"
+        },
+        {
+          "name": "platform"
+        },
+        {
+          "name": "schemaLocations"
+        },
+        {
+          "name": "separator"
+        },
+        {
+          "name": "username"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDataLocations",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getEncoding",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getMode",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getPassword",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getPlatform",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getSchemaLocations",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getSeparator",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getUsername",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isContinueOnError",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setContinueOnError",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "setDataLocations",
+          "parameterTypes": [
+            "java.util.List"
+          ]
+        },
+        {
+          "name": "setEncoding",
+          "parameterTypes": [
+            "java.nio.charset.Charset"
+          ]
+        },
+        {
+          "name": "setMode",
+          "parameterTypes": [
+            "org.springframework.boot.sql.init.DatabaseInitializationMode"
+          ]
+        },
+        {
+          "name": "setPassword",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setPlatform",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setSchemaLocations",
+          "parameterTypes": [
+            "java.util.List"
+          ]
+        },
+        {
+          "name": "setSeparator",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "setUsername",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.sql.init.dependency.AnnotationDependsOnDatabaseInitializationDetector",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.sql.init.dependency.DatabaseInitializationDependencyConfigurer$DependsOnDatabaseInitializationPostProcessor"
+    },
+    {
+      "type": "org.springframework.boot.sql.init.dependency.DatabaseInitializerDetector",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitializationDetector",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.ssl.DefaultSslBundleRegistry",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.ssl.SslBundleRegistry"
@@ -3054,16 +4839,20 @@
       "allDeclaredConstructors": true
     },
     {
-      "type": "org.springframework.boot.task.SimpleAsyncTaskExecutorBuilder"
+      "type": "org.springframework.boot.task.SimpleAsyncTaskExecutorBuilder",
+      "allDeclaredFields": true
     },
     {
-      "type": "org.springframework.boot.task.SimpleAsyncTaskSchedulerBuilder"
+      "type": "org.springframework.boot.task.SimpleAsyncTaskSchedulerBuilder",
+      "allDeclaredFields": true
     },
     {
-      "type": "org.springframework.boot.task.ThreadPoolTaskExecutorBuilder"
+      "type": "org.springframework.boot.task.ThreadPoolTaskExecutorBuilder",
+      "allDeclaredFields": true
     },
     {
-      "type": "org.springframework.boot.task.ThreadPoolTaskSchedulerBuilder"
+      "type": "org.springframework.boot.task.ThreadPoolTaskSchedulerBuilder",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration"
@@ -3885,7 +5674,78 @@
       "allDeclaredConstructors": true
     },
     {
-      "type": "org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory"
+      "type": "org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.boot.transaction.autoconfigure.ExecutionListenersTransactionManagerCustomizer",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration$EnableTransactionManagementConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration$EnableTransactionManagementConfiguration$CglibAutoProxyConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration$TransactionTemplateConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizationAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizer"
+    },
+    {
+      "type": "org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizers",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.boot.transaction.autoconfigure.TransactionProperties",
+      "fields": [
+        {
+          "name": "defaultTimeout"
+        },
+        {
+          "name": "rollbackOnCommitFailure"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getDefaultTimeout",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getRollbackOnCommitFailure",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "setDefaultTimeout",
+          "parameterTypes": [
+            "java.time.Duration"
+          ]
+        },
+        {
+          "name": "setRollbackOnCommitFailure",
+          "parameterTypes": [
+            "java.lang.Boolean"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.boot.validation.autoconfigure.JakartaValidationBackgroundPreinitializer",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration"
     },
     {
       "type": "org.springframework.boot.validation.autoconfigure.ValidatorAdapter"
@@ -3905,7 +5765,8 @@
       "type": "org.springframework.boot.web.error.ErrorPageRegistrar"
     },
     {
-      "type": "org.springframework.boot.web.error.ErrorPageRegistrarBeanPostProcessor"
+      "type": "org.springframework.boot.web.error.ErrorPageRegistrarBeanPostProcessor",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.web.error.ErrorPageRegistry"
@@ -4221,7 +6082,8 @@
       "type": "org.springframework.boot.web.server.autoconfigure.servlet.ServletWebServerConfiguration"
     },
     {
-      "type": "org.springframework.boot.web.server.autoconfigure.servlet.ServletWebServerFactoryCustomizer"
+      "type": "org.springframework.boot.web.server.autoconfigure.servlet.ServletWebServerFactoryCustomizer",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.web.server.Compression",
@@ -4887,7 +6749,8 @@
       "type": "org.springframework.boot.web.server.WebServerFactoryCustomizer"
     },
     {
-      "type": "org.springframework.boot.web.server.WebServerFactoryCustomizerBeanPostProcessor"
+      "type": "org.springframework.boot.web.server.WebServerFactoryCustomizerBeanPostProcessor",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.web.servlet.ServletContextInitializer"
@@ -4913,6 +6776,7 @@
     },
     {
       "type": "org.springframework.boot.webmvc.autoconfigure.error.BasicErrorController",
+      "allDeclaredFields": true,
       "methods": [
         {
           "name": "error",
@@ -4936,7 +6800,8 @@
       ]
     },
     {
-      "type": "org.springframework.boot.webmvc.autoconfigure.error.DefaultErrorViewResolver"
+      "type": "org.springframework.boot.webmvc.autoconfigure.error.DefaultErrorViewResolver",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.webmvc.autoconfigure.error.ErrorMvcAutoConfiguration"
@@ -4964,10 +6829,12 @@
       "type": "org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration"
     },
     {
-      "type": "org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration$EnableWebMvcConfiguration"
+      "type": "org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration$EnableWebMvcConfiguration",
+      "allDeclaredFields": true
     },
     {
-      "type": "org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration$WebMvcAutoConfigurationAdapter"
+      "type": "org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration$WebMvcAutoConfigurationAdapter",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.webmvc.autoconfigure.WebMvcProperties",
@@ -5541,10 +7408,12 @@
       ]
     },
     {
-      "type": "org.springframework.boot.webmvc.autoconfigure.WelcomePageHandlerMapping"
+      "type": "org.springframework.boot.webmvc.autoconfigure.WelcomePageHandlerMapping",
+      "allDeclaredFields": true
     },
     {
-      "type": "org.springframework.boot.webmvc.autoconfigure.WelcomePageNotAcceptableHandlerMapping"
+      "type": "org.springframework.boot.webmvc.autoconfigure.WelcomePageNotAcceptableHandlerMapping",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.boot.webmvc.error.DefaultErrorAttributes"
@@ -5560,11 +7429,40 @@
       "allDeclaredConstructors": true
     },
     {
+      "type": "org.springframework.cache.annotation.AbstractCachingConfiguration"
+    },
+    {
+      "type": "org.springframework.cache.annotation.ProxyCachingConfiguration"
+    },
+    {
+      "type": "org.springframework.cache.CacheManager"
+    },
+    {
+      "type": "org.springframework.cache.concurrent.ConcurrentMapCacheManager",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.cache.interceptor.BeanFactoryCacheOperationSourceAdvisor"
+    },
+    {
+      "type": "org.springframework.cache.interceptor.CacheInterceptor",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.cache.interceptor.CacheOperationSource"
+    },
+    {
+      "type": "org.springframework.context.annotation.ImportAware"
+    },
+    {
       "type": "org.springframework.context.ApplicationContextAware"
     },
     {
       "type": "org.springframework.context.ApplicationContextInitializer",
       "allDeclaredConstructors": true
+    },
+    {
+      "type": "org.springframework.context.ApplicationEventPublisherAware"
     },
     {
       "type": "org.springframework.context.ApplicationListener",
@@ -5583,13 +7481,17 @@
       "type": "org.springframework.context.event.EventListenerFactory"
     },
     {
-      "type": "org.springframework.context.event.EventListenerMethodProcessor"
+      "type": "org.springframework.context.event.EventListenerMethodProcessor",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.context.Lifecycle"
     },
     {
       "type": "org.springframework.context.LifecycleProcessor"
+    },
+    {
+      "type": "org.springframework.context.MessageSource"
     },
     {
       "type": "org.springframework.context.Phased"
@@ -5623,6 +7525,31 @@
       "allDeclaredConstructors": true
     },
     {
+      "type": "org.springframework.core.io.Resource",
+      "methods": [
+        {
+          "name": "getContentAsByteArray",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "getFilePath",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isFile",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isOpen",
+          "parameterTypes": [ ]
+        },
+        {
+          "name": "isReadable",
+          "parameterTypes": [ ]
+        }
+      ]
+    },
+    {
       "type": "org.springframework.core.io.ResourceEditor",
       "allDeclaredConstructors": true
     },
@@ -5639,10 +7566,14 @@
       "type": "org.springframework.core.task.TaskExecutor"
     },
     {
+      "type": "org.springframework.dao.annotation.PersistenceExceptionTranslationPostProcessor"
+    },
+    {
       "type": "org.springframework.format.FormatterRegistry"
     },
     {
-      "type": "org.springframework.format.support.FormattingConversionService"
+      "type": "org.springframework.format.support.FormattingConversionService",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.http.codec.support.DefaultClientCodecConfigurer",
@@ -5823,13 +7754,105 @@
       ]
     },
     {
+      "type": "org.springframework.jdbc.core.JdbcOperations"
+    },
+    {
+      "type": "org.springframework.jdbc.core.JdbcTemplate"
+    },
+    {
+      "type": "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations"
+    },
+    {
+      "type": "org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate"
+    },
+    {
+      "type": "org.springframework.jdbc.core.simple.JdbcClient"
+    },
+    {
+      "type": "org.springframework.jdbc.datasource.DataSourceTransactionManager",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseFactory$EmbeddedDataSourceProxy",
+      "condition": {
+        "typeReached": "org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseFactory"
+      },
+      "methods": [
+        {
+          "name": "shutdown",
+          "parameterTypes": [ ]
+        }
+      ]
+    },
+    {
+      "type": "org.springframework.jdbc.datasource.SimpleDriverDataSource",
+      "allPublicConstructors": true
+    },
+    {
+      "type": "org.springframework.scheduling.annotation.AbstractAsyncConfiguration"
+    },
+    {
+      "type": "org.springframework.scheduling.annotation.AsyncAnnotationBeanPostProcessor"
+    },
+    {
       "type": "org.springframework.scheduling.annotation.AsyncConfigurer"
+    },
+    {
+      "type": "org.springframework.scheduling.annotation.ProxyAsyncConfiguration"
     },
     {
       "type": "org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor"
     },
     {
       "type": "org.springframework.scheduling.SchedulingTaskExecutor"
+    },
+    {
+      "type": "org.springframework.transaction.annotation.AbstractTransactionManagementConfiguration"
+    },
+    {
+      "type": "org.springframework.transaction.annotation.Isolation",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.transaction.annotation.Propagation",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.transaction.annotation.ProxyTransactionManagementConfiguration"
+    },
+    {
+      "type": "org.springframework.transaction.ConfigurableTransactionManager"
+    },
+    {
+      "type": "org.springframework.transaction.event.TransactionalEventListenerFactory"
+    },
+    {
+      "type": "org.springframework.transaction.interceptor.BeanFactoryTransactionAttributeSourceAdvisor"
+    },
+    {
+      "type": "org.springframework.transaction.interceptor.TransactionAttributeSource"
+    },
+    {
+      "type": "org.springframework.transaction.interceptor.TransactionInterceptor",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.transaction.PlatformTransactionManager"
+    },
+    {
+      "type": "org.springframework.transaction.support.ResourceTransactionManager"
+    },
+    {
+      "type": "org.springframework.transaction.support.TransactionOperations"
+    },
+    {
+      "type": "org.springframework.transaction.support.TransactionTemplate"
+    },
+    {
+      "type": "org.springframework.transaction.TransactionDefinition"
+    },
+    {
+      "type": "org.springframework.transaction.TransactionManager"
     },
     {
       "type": "org.springframework.util.MimeType",
@@ -5883,16 +7906,27 @@
       "type": "org.springframework.util.PathMatcher"
     },
     {
+      "type": "org.springframework.validation.beanvalidation.LocalValidatorFactoryBean"
+    },
+    {
+      "type": "org.springframework.validation.beanvalidation.MethodValidationPostProcessor"
+    },
+    {
+      "type": "org.springframework.validation.SmartValidator"
+    },
+    {
       "type": "org.springframework.validation.Validator"
     },
     {
       "type": "org.springframework.web.accept.ApiVersionStrategy"
     },
     {
-      "type": "org.springframework.web.accept.ContentNegotiationManager"
+      "type": "org.springframework.web.accept.ContentNegotiationManager",
+      "allDeclaredFields": true
     },
     {
-      "type": "org.springframework.web.accept.ContentNegotiationStrategy"
+      "type": "org.springframework.web.accept.ContentNegotiationStrategy",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.web.accept.MediaTypeFileExtensionResolver"
@@ -5906,6 +7940,10 @@
     },
     {
       "type": "org.springframework.web.context.ServletContextAware"
+    },
+    {
+      "type": "org.springframework.web.cors.CorsConfiguration",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.web.cors.CorsConfigurationSource"
@@ -6049,7 +8087,8 @@
       "type": "org.springframework.web.servlet.config.annotation.WebMvcConfigurer"
     },
     {
-      "type": "org.springframework.web.servlet.DispatcherServlet"
+      "type": "org.springframework.web.servlet.DispatcherServlet",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.web.servlet.FlashMapManager"
@@ -6058,16 +8097,23 @@
       "type": "org.springframework.web.servlet.function.support.HandlerFunctionAdapter"
     },
     {
-      "type": "org.springframework.web.servlet.function.support.RouterFunctionMapping"
+      "type": "org.springframework.web.servlet.function.support.RouterFunctionMapping",
+      "allDeclaredFields": true
     },
     {
-      "type": "org.springframework.web.servlet.handler.BeanNameUrlHandlerMapping"
+      "type": "org.springframework.web.servlet.handler.BeanNameUrlHandlerMapping",
+      "allDeclaredFields": true
     },
     {
-      "type": "org.springframework.web.servlet.handler.HandlerMappingIntrospector"
+      "type": "org.springframework.web.servlet.handler.HandlerMappingIntrospector",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.web.servlet.handler.MatchableHandlerMapping"
+    },
+    {
+      "type": "org.springframework.web.servlet.handler.PathPatternMatchableHandlerMapping",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.web.servlet.HandlerAdapter"
@@ -6085,10 +8131,12 @@
       "type": "org.springframework.web.servlet.mvc.HttpRequestHandlerAdapter"
     },
     {
-      "type": "org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter"
+      "type": "org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter",
+      "allDeclaredFields": true
     },
     {
-      "type": "org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping"
+      "type": "org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.web.servlet.mvc.SimpleControllerHandlerAdapter"
@@ -6097,7 +8145,12 @@
       "type": "org.springframework.web.servlet.RequestToViewNameTranslator"
     },
     {
-      "type": "org.springframework.web.servlet.resource.ResourceUrlProvider"
+      "type": "org.springframework.web.servlet.resource.ResourceHttpRequestHandler",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.springframework.web.servlet.resource.ResourceUrlProvider",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.web.servlet.View"
@@ -6106,10 +8159,12 @@
       "type": "org.springframework.web.servlet.view.BeanNameViewResolver"
     },
     {
-      "type": "org.springframework.web.servlet.view.ContentNegotiatingViewResolver"
+      "type": "org.springframework.web.servlet.view.ContentNegotiatingViewResolver",
+      "allDeclaredFields": true
     },
     {
-      "type": "org.springframework.web.servlet.view.InternalResourceViewResolver"
+      "type": "org.springframework.web.servlet.view.InternalResourceViewResolver",
+      "allDeclaredFields": true
     },
     {
       "type": "org.springframework.web.servlet.ViewResolver"
@@ -6133,10 +8188,12 @@
       "type": "tools.jackson.core.Versioned"
     },
     {
-      "type": "tools.jackson.databind.json.JsonMapper"
+      "type": "tools.jackson.databind.json.JsonMapper",
+      "allDeclaredFields": true
     },
     {
-      "type": "tools.jackson.databind.json.JsonMapper$Builder"
+      "type": "tools.jackson.databind.json.JsonMapper$Builder",
+      "allDeclaredFields": true
     },
     {
       "type": "tools.jackson.databind.PropertyNamingStrategies",
@@ -6191,6 +8248,30 @@
       "glob": "banner.txt"
     },
     {
+      "glob": "com"
+    },
+    {
+      "glob": "com\/example"
+    },
+    {
+      "glob": "com\/example\/aot"
+    },
+    {
+      "glob": "com\/example\/aot\/AotApplication.class"
+    },
+    {
+      "glob": "data-*.sql"
+    },
+    {
+      "glob": "data.sql"
+    },
+    {
+      "glob": "messages.properties"
+    },
+    {
+      "glob": "messages_*.properties"
+    },
+    {
       "glob": "org"
     },
     {
@@ -6210,6 +8291,15 @@
     },
     {
       "glob": "org\/springframework\/boot\/logging\/java\/logging.properties"
+    },
+    {
+      "glob": "org\/springframework\/boot\/transaction"
+    },
+    {
+      "glob": "org\/springframework\/boot\/transaction\/autoconfigure"
+    },
+    {
+      "glob": "org\/springframework\/boot\/transaction\/autoconfigure\/TransactionAutoConfiguration$EnableTransactionManagementConfiguration$CglibAutoProxyConfiguration.class"
     },
     {
       "glob": "org\/springframework\/boot\/web"
@@ -6233,6 +8323,15 @@
       "glob": "org\/springframework\/http\/mime.types"
     },
     {
+      "glob": "org\/springframework\/mail"
+    },
+    {
+      "glob": "org\/springframework\/mail\/javamail"
+    },
+    {
+      "glob": "org\/springframework\/mail\/javamail\/mime.types"
+    },
+    {
       "glob": "org\/springframework\/web"
     },
     {
@@ -6240,6 +8339,12 @@
     },
     {
       "glob": "org\/springframework\/web\/util\/HtmlCharacterEntityReferences.properties"
+    },
+    {
+      "glob": "schema-*.sql"
+    },
+    {
+      "glob": "schema.sql"
     },
     {
       "glob": "spring.properties"

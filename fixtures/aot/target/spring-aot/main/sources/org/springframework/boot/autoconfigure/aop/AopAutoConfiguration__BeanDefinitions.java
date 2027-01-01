@@ -1,9 +1,7 @@
 package org.springframework.boot.autoconfigure.aop;
 
 import org.springframework.aot.generate.Generated;
-import org.springframework.beans.factory.aot.BeanInstanceSupplier;
 import org.springframework.beans.factory.config.BeanDefinition;
-import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.support.RootBeanDefinition;
 
 /**
@@ -21,27 +19,32 @@ public class AopAutoConfiguration__BeanDefinitions {
   }
 
   /**
-   * Bean definitions for {@link AopAutoConfiguration.ClassProxyingConfiguration}.
+   * Bean definitions for {@link AopAutoConfiguration.AspectJAutoProxyingConfiguration}.
    */
   @Generated
-  public static class ClassProxyingConfiguration {
+  public static class AspectJAutoProxyingConfiguration {
     /**
-     * Get the bean definition for 'classProxyingConfiguration'.
+     * Get the bean definition for 'aspectJAutoProxyingConfiguration'.
      */
-    public static BeanDefinition getClassProxyingConfigurationBeanDefinition() {
-      RootBeanDefinition beanDefinition = new RootBeanDefinition(AopAutoConfiguration.ClassProxyingConfiguration.class);
-      beanDefinition.setInstanceSupplier(AopAutoConfiguration.ClassProxyingConfiguration::new);
+    public static BeanDefinition getAspectJAutoProxyingConfigurationBeanDefinition() {
+      RootBeanDefinition beanDefinition = new RootBeanDefinition(AopAutoConfiguration.AspectJAutoProxyingConfiguration.class);
+      beanDefinition.setInstanceSupplier(AopAutoConfiguration.AspectJAutoProxyingConfiguration::new);
       return beanDefinition;
     }
 
     /**
-     * Get the bean definition for 'forceAutoProxyCreatorToUseClassProxying'.
+     * Bean definitions for {@link AopAutoConfiguration.AspectJAutoProxyingConfiguration.CglibAutoProxyConfiguration}.
      */
-    public static BeanDefinition getForceAutoProxyCreatorToUseClassProxyingBeanDefinition() {
-      RootBeanDefinition beanDefinition = new RootBeanDefinition(AopAutoConfiguration.ClassProxyingConfiguration.class);
-      beanDefinition.setTargetType(BeanFactoryPostProcessor.class);
-      beanDefinition.setInstanceSupplier(BeanInstanceSupplier.<BeanFactoryPostProcessor>forFactoryMethod(AopAutoConfiguration.ClassProxyingConfiguration.class, "forceAutoProxyCreatorToUseClassProxying").withGenerator((registeredBean) -> AopAutoConfiguration.ClassProxyingConfiguration.forceAutoProxyCreatorToUseClassProxying()));
-      return beanDefinition;
+    @Generated
+    public static class CglibAutoProxyConfiguration {
+      /**
+       * Get the bean definition for 'cglibAutoProxyConfiguration'.
+       */
+      public static BeanDefinition getCglibAutoProxyConfigurationBeanDefinition() {
+        RootBeanDefinition beanDefinition = new RootBeanDefinition(AopAutoConfiguration.AspectJAutoProxyingConfiguration.CglibAutoProxyConfiguration.class);
+        beanDefinition.setInstanceSupplier(AopAutoConfiguration.AspectJAutoProxyingConfiguration.CglibAutoProxyConfiguration::new);
+        return beanDefinition;
+      }
     }
   }
 }
