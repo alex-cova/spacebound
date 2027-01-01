@@ -528,7 +528,13 @@ private func decodeFacts(_ reader: inout SummaryReader) -> [(fact: String, answe
     return facts
 }
 
-private func decodeEntryFacts(_ bytes: [UInt8], range: Range<Int>) -> [(fact: String, answer: String)]? {
+/// One method's summary, decoded.
+struct DecodedSummary: Sendable {
+    let facts: [(fact: String, answer: String)]
+    let actions: [ScanAction]
+}
+
+private func decodeEntry(_ bytes: [UInt8], range: Range<Int>) -> DecodedSummary? {
     var header = SummaryReader(bytes: bytes, start: range.lowerBound, end: range.upperBound)
     guard let count = header.u32(), let count = Int(exactly: count), count <= header.remaining / 4
     else { return nil }
@@ -539,29 +545,44 @@ private func decodeEntryFacts(_ bytes: [UInt8], range: Range<Int>) -> [(fact: St
         table.append(value)
     }
     var reader = SummaryReader(bytes: bytes, start: header.position, end: range.upperBound, stringTable: table)
-    return decodeFacts(&reader)
-}
-
-private func decodeEntryActions(_ bytes: [UInt8], range: Range<Int>) -> [ScanAction]? {
-    var header = SummaryReader(bytes: bytes, start: range.lowerBound, end: range.upperBound)
-    guard let count = header.u32(), let count = Int(exactly: count),
-        count <= header.remaining / 4
-    else { return nil }
-    var table: [String] = []
-    table.reserveCapacity(count)
-    for _ in 0 ..< count {
-        guard let value = header.rawString() else { return nil }
-        table.append(value)
-    }
-    var reader = SummaryReader(
-        bytes: bytes, start: header.position, end: range.upperBound, stringTable: table)
-    guard decodeFacts(&reader) != nil else { return nil }
+    guard let facts = decodeFacts(&reader) else { return nil }
     var actions: [ScanAction] = []
     while reader.position < reader.end {
         guard let action = decodeAction(&reader) else { return nil }
         actions.append(action)
     }
-    return actions
+    return DecodedSummary(facts: facts, actions: actions)
+}
+
+/// `work` for each of `count` indices on at most `workers` threads. Each
+/// worker takes a run of indices and has its own results.
+private func inParallel<T>(_ count: Int, workers: Int, _ work: (Int) -> T?) -> [(Int, T)] {
+    let workers = max(1, min(workers, count))
+    if workers == 1 { return (0 ..< count).compactMap { index in work(index).map { (index, $0) } } }
+    let results = Results<T>(workers: workers)
+    withoutActuallyEscaping(work) { work in
+        let work = Unchecked(work)
+        DispatchQueue.concurrentPerform(iterations: workers) { worker in
+            var found: [(Int, T)] = []
+            for index in (count * worker / workers) ..< (count * (worker + 1) / workers) {
+                if let value = work.value(index) { found.append((index, value)) }
+            }
+            results.set(worker, found)
+        }
+    }
+    return results.values.flatMap { $0 }
+}
+
+private struct Unchecked<Value>: @unchecked Sendable {
+    let value: Value
+    init(_ value: Value) { self.value = value }
+}
+
+private final class Results<T>: @unchecked Sendable {
+    var values: [[(Int, T)]]
+    private let lock = NSLock()
+    init(workers: Int) { values = Array(repeating: [], count: workers) }
+    func set(_ worker: Int, _ found: [(Int, T)]) { lock.withLock { values[worker] = found } }
 }
 
 // MARK: - Persistent store
@@ -588,7 +609,16 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     private var deltaEntries: [(EntryKey, [UInt8])] = []
     private var deltaIndex: [EntryKey: Int] = [:]
     private var newEntries: [EntryKey: [UInt8]] = [:]
-    private var decodedCache: [EntryKey: [ScanAction]] = [:]
+    /// Of what this build recorded.
+    private var decodedNew: [EntryKey: DecodedSummary] = [:]
+    /// Of the file, by payload.
+    private var decoded: [DecodedSummary?] = []
+    /// How many of each block of payloads were decoded for a lookup.
+    private var asked: [Int: Int] = [:]
+    /// Payloads that are near in the file are mostly of one program.
+    private static let block = 4096
+    /// The threads that decode, as `-j` has it.
+    public var jobs = 1
     private var dirty = false
     public private(set) var hits = 0
     public private(set) var misses = 0
@@ -721,6 +751,8 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         priorOrder = order
         priorCount = payloads.count
         loadDelta()
+        decoded = Array(repeating: nil, count: payloadRanges.count)
+        asked = [:]
     }
 
     private static let deltaMagic: [UInt8] = Array("SBRD".utf8)
@@ -786,6 +818,8 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         payloadRanges = []
         priorPayloads = [:]
         priorOrder = []
+        decoded = []
+        asked = [:]
         deltaEntries = []
         deltaIndex = [:]
         priorCount = 0
@@ -828,41 +862,31 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         performing needed: [ScanAction], of methods: [(ref: MethodRef, digest: String, variants: [String])],
         usesThreadPool: Bool
     ) -> [(performed: [ScanAction], facts: [(fact: String, answer: String)])] {
-        let payloads: [([UInt8], Range<Int>, withoutPool: Bool)?] = methods.map { method in
+        let payloads: [([UInt8]?, Range<Int>, withoutPool: Bool)?] = methods.map { method in
             for variant in method.variants {
                 let key = key(method.ref, method.digest, variant)
                 // The last of the variants is the one without the pool.
                 let withoutPool = variant == method.variants.last
                 if let new = newEntries[key] { return (new, 0 ..< new.count, withoutPool) }
                 if let payload = priorPayloads[key], payload < payloadRanges.count {
-                    return (archive, payloadRanges[payload], withoutPool)
+                    return (nil, payloadRanges[payload], withoutPool)
                 }
             }
             return nil
         }
-        let found = Holders(count: payloads.count)
-        DispatchQueue.concurrentPerform(iterations: payloads.count) { index in
-            guard let (bytes, range, withoutPool) = payloads[index],
-                let actions = decodeEntryActions(bytes, range: range)
-            else { return }
-            // A search that uses the pool scans a method that names it again.
-            if usesThreadPool, withoutPool, actions.contains(where: {
-                if case .poolScan = $0 { return true } else { return false }
-            }) { return }
-            let performed = needed.filter(actions.contains)
-            guard !performed.isEmpty, let facts = decodeEntryFacts(bytes, range: range) else { return }
-            found.set(index, (performed, facts))
-        }
-        return found.values.compactMap { $0 }
-    }
-
-    private final class Holders: @unchecked Sendable {
-        var values: [(performed: [ScanAction], facts: [(fact: String, answer: String)])?]
-        private let lock = NSLock()
-        init(count: Int) { values = Array(repeating: nil, count: count) }
-        func set(_ index: Int, _ value: (performed: [ScanAction], facts: [(fact: String, answer: String)])) {
-            lock.withLock { values[index] = value }
-        }
+        return archive.withUnsafeBufferPointer { archive in
+            inParallel(payloads.count, workers: jobs) { index in
+                guard let (new, range, withoutPool) = payloads[index] else { return nil }
+                let own = new ?? Array(archive[range])
+                guard let entry = decodeEntry(own, range: 0 ..< own.count) else { return nil }
+                // A search that uses the pool scans a method that names it again.
+                if usesThreadPool, withoutPool, entry.actions.contains(where: {
+                    if case .poolScan = $0 { return true } else { return false }
+                }) { return nil }
+                let performed = needed.filter(entry.actions.contains)
+                return performed.isEmpty ? nil : (performed: performed, facts: entry.facts)
+            }
+        }.map(\.1)
     }
 
     func lookup(
@@ -871,34 +895,54 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         let key = key(ref, classDigest, variant)
         let started = Date()
         defer { decodeSeconds += Date().timeIntervalSince(started) }
-        let bytes: [UInt8]
-        let range: Range<Int>
+        let entry: DecodedSummary?
         if let new = newEntries[key] {
-            (bytes, range) = (new, 0 ..< new.count)
+            entry = decodedNew[key] ?? decodeEntry(new, range: 0 ..< new.count)
+            decodedNew[key] = entry
         } else if let payload = priorPayloads[key], payload < payloadRanges.count {
-            (bytes, range) = (archive, payloadRanges[payload])
+            entry = decodedPayload(payload)
         } else {
-            misses += 1
-            return nil
+            entry = nil
         }
         // Checked each time: a later pass can have another answer.
-        guard let facts = decodeEntryFacts(bytes, range: range),
-            facts.allSatisfy({ answer($0.fact) == $0.answer })
-        else {
-            misses += 1
-            return nil
-        }
-        if let cached = decodedCache[key] {
-            hits += 1
-            return cached
-        }
-        guard let actions = decodeEntryActions(bytes, range: range) else {
+        guard let entry, entry.facts.allSatisfy({ answer($0.fact) == $0.answer }) else {
             misses += 1
             return nil
         }
         hits += 1
-        decodedCache[key] = actions
-        return actions
+        return entry.actions
+    }
+
+    /// A summary of the file. A search that asks for a good part of a block
+    /// will ask for most of it, so the rest of it is decoded then, by all
+    /// jobs. One that asks for a few summaries of a large file decodes at most
+    /// eight times as many.
+    private func decodedPayload(_ payload: Int) -> DecodedSummary? {
+        if let entry = decoded[payload] { return entry }
+        let block = payload / Self.block
+        asked[block, default: 0] += 1
+        if jobs > 1, asked[block] == Self.block / 8 {
+            let first = block * Self.block
+            let end = min(first + Self.block, payloadRanges.count)
+            let missing = (first ..< end).filter { decoded[$0] == nil }
+            for (index, entry) in decode(missing.map { payloadRanges[$0] }) { decoded[missing[index]] = entry }
+            if let entry = decoded[payload] { return entry }
+        }
+        let entry = decodeEntry(archive, range: payloadRanges[payload])
+        decoded[payload] = entry
+        return entry
+    }
+
+    /// The entries at `ranges` of the file, by position in `ranges`. Each is
+    /// decoded from a copy of its bytes: threads that read strings out of one
+    /// array spend their time on its reference count.
+    private func decode(_ ranges: [Range<Int>]) -> [(Int, DecodedSummary)] {
+        archive.withUnsafeBufferPointer { bytes in
+            inParallel(ranges.count, workers: jobs) { index in
+                let own = Array(bytes[ranges[index]])
+                return decodeEntry(own, range: 0 ..< own.count)
+            }
+        }
     }
 
     /// Save one method's scan in order. Repeated actions are kept because a
@@ -932,7 +976,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         encoded.bytes.append(contentsOf: factWriter.bytes)
         encoded.bytes.append(contentsOf: actionWriter.bytes)
         let entry = key(ref, classDigest, variant)
-        decodedCache[entry] = nil
+        decodedNew[entry] = nil
         newEntries[entry] = encoded.bytes
         dirty = true
         recorded += 1

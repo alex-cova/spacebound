@@ -105,4 +105,43 @@ struct ReachabilitySummaryStoreTests {
         #expect(store.priorCount == 0)
     }
 
+    @Test("Summaries decoded by several jobs are the ones recorded, for any number of jobs")
+    func decodedAhead() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-summary-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let base = dir.appendingPathComponent("summary.bin")
+        // Two blocks, so that lookups go past the point where a block is decoded.
+        let count = 6000
+        let first = ReachabilitySummaryStore(fileURL: base)
+        for i in 0 ..< count {
+            first.record(
+                ref("m\(i)"), classDigest: "d", variant: "v", facts: [(fact: "f\(i)", answer: "a")],
+                actions: [.noteClass("C\(i)"), .noteCall(ref("n\(i)"))])
+        }
+        first.save()
+
+        for jobs in [1, 4] {
+            let store = ReachabilitySummaryStore(fileURL: base)
+            store.jobs = jobs
+            var wrong: [Int] = []
+            for i in 0 ..< count {
+                let actions = store.lookup(ref("m\(i)"), classDigest: "d", variant: "v") { _ in "a" }
+                if actions != [.noteClass("C\(i)"), .noteCall(ref("n\(i)"))] { wrong.append(i) }
+            }
+            #expect(wrong.isEmpty, "jobs \(jobs)")
+            // A fact is checked at each lookup, also of what is decoded.
+            #expect(store.lookup(ref("m7"), classDigest: "d", variant: "v") { _ in "other" } == nil)
+        }
+
+        // One changed byte, and nothing of the file is read.
+        var bytes = try Data(contentsOf: base)
+        bytes[bytes.count / 2] ^= 1
+        try bytes.write(to: base)
+        let damaged = ReachabilitySummaryStore(fileURL: base)
+        damaged.jobs = 4
+        #expect(damaged.unreadable)
+        #expect(damaged.lookup(ref("m7"), classDigest: "d", variant: "v") { _ in "a" } == nil)
+    }
 }

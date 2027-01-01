@@ -189,6 +189,7 @@ final class ReachabilityCache {
         let summaryURL = root.appendingPathComponent("summaries", isDirectory: true)
             .appendingPathComponent(contextKey + ".bin")
         let store = ReachabilitySummaryStore(fileURL: summaryURL)
+        store.jobs = request.jobs ?? ProcessInfo.processInfo.activeProcessorCount
         let locations = lazyCatalog?.indexedLocations() ?? [:]
         let inputs = request.inputs
         store.classToken = { [tokens] name in

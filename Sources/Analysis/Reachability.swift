@@ -279,7 +279,7 @@ public final class ReachabilitySession {
     private var loadable: [String: Bool] = [:]
     /// Set while a live scan records what it reads.
     private var reads: FactRecorder?
-    private var factAnswers: [String: String] = [:]
+    private var factAnswers: [String: KnownFact] = [:]
     /// The key of the calls that a proof drops from each method. A summary is
     /// the scan of a method without them, so it holds only for the same ones.
     private var summaryDeadByCaller: [MethodRef: String]
@@ -503,32 +503,66 @@ public final class ReachabilitySession {
         return sameArchive?(first, second)
     }
 
+    /// What of a fact does not change during a search, and the answers made of
+    /// it. A search checks hundreds of thousands, most of them many times.
+    private final class KnownFact {
+        /// The class of a `.type` fact.
+        let typeName: String?
+        /// The answer, or the part of it that does not depend on what is loaded.
+        let fixed: String
+        var notFound: String?
+        var notLoadedBefore: String?
+        var loadedBefore: String?
+
+        init(typeName: String?, fixed: String) {
+            self.typeName = typeName
+            self.fixed = fixed
+        }
+    }
+
+    private func knownFact(_ encoded: String) -> KnownFact {
+        if let known = factAnswers[encoded] { return known }
+        let known: KnownFact
+        switch Fact(encoded: encoded) {
+        case .type(let name):
+            let token = summaryStore?.classToken?(name)
+                ?? hierarchy.classes.all[name].map(reachabilityMemberShape) ?? "-"
+            known = KnownFact(
+                typeName: name,
+                fixed: "\(namedTextClasses?.contains(name) == true) "
+                    + "\(inferenceClasses?.contains(name) == true) \(token)")
+        case .names(let prefix):
+            known = KnownFact(typeName: nil, fixed: cacheKey(parts: findClasses(prefix).sorted()))
+        default:
+            known = KnownFact(typeName: nil, fixed: "?")
+        }
+        factAnswers[encoded] = known
+        return known
+    }
+
     /// What an encoded `Fact` is in this program, where the search is now.
     private func answer(_ encoded: String) -> String {
-        let fact = Fact(encoded: encoded)
-        let result: String
-        if let known = factAnswers[encoded] {
-            result = known
-        } else {
-            switch fact {
-            case .type(let name):
-                let token = summaryStore?.classToken?(name)
-                    ?? hierarchy.classes.all[name].map(reachabilityMemberShape) ?? "-"
-                result = "\(namedTextClasses?.contains(name) == true) "
-                    + "\(inferenceClasses?.contains(name) == true) \(token)"
-            case .names(let prefix):
-                result = cacheKey(parts: findClasses(prefix).sorted())
-            default:
-                result = "?"
-            }
-            factAnswers[encoded] = result
-        }
-        guard case .type(let name) = fact else { return result }
+        let known = knownFact(encoded)
+        guard let name = known.typeName else { return known.fixed }
         // A scan goes by whether the class is there, and by whether loading it
         // finds one. Both can differ in another program with the same classes.
         let isLoaded = hierarchy.classes.all[name] != nil
-        let wasLoaded = isLoaded && !loadedByScan.contains(name)
-        return "\(wasLoaded) \(isLoaded || canLoad(name)) \(result)"
+        if isLoaded, !loadedByScan.contains(name) {
+            if let answer = known.loadedBefore { return answer }
+            let answer = "true true \(known.fixed)"
+            known.loadedBefore = answer
+            return answer
+        }
+        if isLoaded || canLoad(name) {
+            if let answer = known.notLoadedBefore { return answer }
+            let answer = "false true \(known.fixed)"
+            known.notLoadedBefore = answer
+            return answer
+        }
+        if let answer = known.notFound { return answer }
+        let answer = "false false \(known.fixed)"
+        known.notFound = answer
+        return answer
     }
 
     private func canLoad(_ name: String) -> Bool {
