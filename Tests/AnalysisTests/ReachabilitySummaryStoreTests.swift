@@ -105,15 +105,14 @@ struct ReachabilitySummaryStoreTests {
         #expect(store.priorCount == 0)
     }
 
-    @Test("Summaries decoded by several jobs are the ones recorded, for any number of jobs")
-    func decodedAhead() throws {
+    @Test("The summaries that perform an action are found by any number of jobs")
+    func performersFound() throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-summary-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let base = dir.appendingPathComponent("summary.bin")
-        // Two blocks, so that lookups go past the point where a block is decoded.
-        let count = 6000
+        let count = 2000
         let first = ReachabilitySummaryStore(fileURL: base)
         for i in 0 ..< count {
             first.record(
@@ -125,13 +124,15 @@ struct ReachabilitySummaryStoreTests {
         for jobs in [1, 4] {
             let store = ReachabilitySummaryStore(fileURL: base)
             store.jobs = jobs
-            var wrong: [Int] = []
-            for i in 0 ..< count {
-                let actions = store.lookup(ref("m\(i)"), classDigest: "d", variant: "v") { _ in "a" }
-                if actions != [.noteClass("C\(i)"), .noteCall(ref("n\(i)"))] { wrong.append(i) }
-            }
-            #expect(wrong.isEmpty, "jobs \(jobs)")
-            // A fact is checked at each lookup, also of what is decoded.
+            let methods = (0 ..< count).map { (ref: ref("m\($0)"), digest: "d", variants: ["v"]) }
+            let found = store.entries(
+                performing: [.noteClass("C7"), .noteClass("C1999"), .noteClass("D")], of: methods,
+                usesThreadPool: false)
+            #expect(found.map(\.performed) == [[.noteClass("C7")], [.noteClass("C1999")]], "jobs \(jobs)")
+            #expect(found.map { $0.facts.map(\.fact) } == [["f7"], ["f1999"]])
+            // A fact is checked at each lookup.
+            #expect(store.lookup(ref("m7"), classDigest: "d", variant: "v") { _ in "a" }
+                == [.noteClass("C7"), .noteCall(ref("n7"))])
             #expect(store.lookup(ref("m7"), classDigest: "d", variant: "v") { _ in "other" } == nil)
         }
 

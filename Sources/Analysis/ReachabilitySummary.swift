@@ -609,19 +609,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     private var deltaEntries: [(EntryKey, [UInt8])] = []
     private var deltaIndex: [EntryKey: Int] = [:]
     private var newEntries: [EntryKey: [UInt8]] = [:]
-    /// A payload of the file, decoded ahead or not. It is kept until it has
-    /// been replayed: a search scans a method once, and keeping what it read
-    /// for all of them costs memory. One asked for again is decoded again.
-    private enum Payload {
-        case encoded, used
-        case ahead(DecodedSummary)
-    }
-    private var decoded: [Payload] = []
-    /// How many of each block of payloads were decoded for a lookup.
-    private var asked: [Int: Int] = [:]
-    /// Payloads that are near in the file are mostly of one program.
-    private static let block = 4096
-    /// The threads that decode, as `-j` has it.
+    /// The threads that `entries(performing:)` decodes with, as `-j` has it.
     public var jobs = 1
     private var dirty = false
     public private(set) var hits = 0
@@ -755,8 +743,6 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         priorOrder = order
         priorCount = payloads.count
         loadDelta()
-        decoded = Array(repeating: .encoded, count: payloadRanges.count)
-        asked = [:]
     }
 
     private static let deltaMagic: [UInt8] = Array("SBRD".utf8)
@@ -822,8 +808,6 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         payloadRanges = []
         priorPayloads = [:]
         priorOrder = []
-        decoded = []
-        asked = [:]
         deltaEntries = []
         deltaIndex = [:]
         priorCount = 0
@@ -899,11 +883,13 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         let key = key(ref, classDigest, variant)
         let started = Date()
         defer { decodeSeconds += Date().timeIntervalSince(started) }
+        // Decoded each time: a search scans a method once, and keeping what it
+        // read for all of them costs memory.
         let entry: DecodedSummary?
         if let new = newEntries[key] {
             entry = decodeEntry(new, range: 0 ..< new.count)
         } else if let payload = priorPayloads[key], payload < payloadRanges.count {
-            entry = decodedPayload(payload)
+            entry = decodeEntry(archive, range: payloadRanges[payload])
         } else {
             entry = nil
         }
@@ -914,40 +900,6 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         }
         hits += 1
         return entry.actions
-    }
-
-    /// A summary of the file. A search that asks for a good part of a block
-    /// will ask for most of it, so the rest of it is decoded then, by all
-    /// jobs. One that asks for a few summaries of a large file decodes at most
-    /// eight times as many.
-    private func decodedPayload(_ payload: Int) -> DecodedSummary? {
-        let block = payload / Self.block
-        if case .encoded = decoded[payload] {
-            asked[block, default: 0] += 1
-            if jobs > 1, asked[block] == Self.block / 8 {
-                let first = block * Self.block
-                let end = min(first + Self.block, payloadRanges.count)
-                let missing = (first ..< end).filter { if case .encoded = decoded[$0] { true } else { false } }
-                for (index, entry) in decode(missing.map { payloadRanges[$0] }) {
-                    decoded[missing[index]] = .ahead(entry)
-                }
-            }
-        }
-        defer { decoded[payload] = .used }
-        if case .ahead(let entry) = decoded[payload] { return entry }
-        return decodeEntry(archive, range: payloadRanges[payload])
-    }
-
-    /// The entries at `ranges` of the file, by position in `ranges`. Each is
-    /// decoded from a copy of its bytes: threads that read strings out of one
-    /// array spend their time on its reference count.
-    private func decode(_ ranges: [Range<Int>]) -> [(Int, DecodedSummary)] {
-        archive.withUnsafeBufferPointer { bytes in
-            inParallel(ranges.count, workers: jobs) { index in
-                let own = Array(bytes[ranges[index]])
-                return decodeEntry(own, range: 0 ..< own.count)
-            }
-        }
     }
 
     /// Save one method's scan in order. Repeated actions are kept because a

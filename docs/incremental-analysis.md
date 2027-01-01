@@ -155,18 +155,18 @@ instead of 3.7 s.
 
 ## Reading summaries
 
-An entry's string table and facts are decoded once for a lookup, an entry is
-released once it has been replayed, and a fact is parsed once in a search. A search that has asked for an eighth of a block of
-4096 entries gets the rest of the block decoded by all jobs (`-j`), so one that
-asks for little of a large shared file decodes at most eight times as much.
-Each entry is decoded from a copy of its bytes: threads that read strings out
-of one array spend their time on its reference count, and with that two jobs
-were barely faster than one and more were slower.
+A lookup decodes an entry's string table and facts once, and a search parses
+each fact once. A full replaying search of the Boot fixture spends 0.59 s in
+lookups, 0.88 s before.
 
-A full replaying search of the Boot fixture, same compiler before and after,
-on 18 cores: build 8.43 to 8.02 s, reachability 3.68 to 3.30 s, peak memory and
-CPU time unchanged. The facts are checked on one thread, in the order of the
-search, because the answer depends on what is loaded.
+The scan for the performers of added actions decodes with all jobs (`-j`),
+each entry from a copy of its bytes: threads that read strings out of one array
+spend their time on its reference count.
+
+Decoding ahead of lookups by several threads was tried and left out. It took
+about 0.04 s more off a build and needed thresholds so that a large shared file
+would not be decoded for a small program. The facts are checked on one thread,
+in the order of the search, because the answer depends on what is loaded.
 
 ## Loading classes ahead
 
