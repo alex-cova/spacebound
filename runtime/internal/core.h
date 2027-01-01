@@ -119,6 +119,18 @@ int sb_primitive_width(int code);
 
 void sb_throw_negative_array_size(int length);
 
+void *sb_alloc_immortal(size_t size);
+
+int32_t sb_box_i32(void *obj);
+
+int64_t sb_box_i64(void *obj);
+
+void sb_spacebound_clear_pending(void);
+
+void sb_spacebound_throw_builtin_len(const char *class_name, const char *message, int len);
+
+void sb_throw_field_npe(const char *field, const char *who);
+
 #pragma GCC visibility pop
 
 #endif

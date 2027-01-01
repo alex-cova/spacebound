@@ -73,6 +73,7 @@
         "languages/numbers.dat",
         "languages/zones.dat"
       ]
-    }
+    },
+    { "source": "lang/boxes.c" }
   ]
 }

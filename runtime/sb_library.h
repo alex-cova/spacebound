@@ -353,7 +353,7 @@ void spacebound_library_leave(spacebound_library_error_t *error) {
             thrown.classes.data = library_class_names(exception, &thrown.classes.length);
             thrown.object = library_types ? spacebound_library_reference(exception) : NULL;
         }
-        spacebound_clear_pending();
+        sb_spacebound_clear_pending();
     }
     if (error) {
         *error = thrown;
