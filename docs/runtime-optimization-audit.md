@@ -79,3 +79,24 @@ All on 2027-01-01: macOS 27.3 on an Apple M5 Max (18 cores), JDK and HotSpot 27.
 | of those, with a body that can be inlined | 338 | 2,523 |
 
 These are counts of sites, not of how often they run. A release build of the Boot program takes 43 s, peaks at 5.2 GB and gives a binary of 112 MB.
+
+## ThinLTO: rejected for now
+
+An experiment outside the product: the IR of a `--release` build (`--emit-ir`), compiled and linked again with LLVM 22 and `lld`, three ways. `plain` makes the same objects as today, `thin` uses ThinLTO for the Java modules, and `thin-rt` for the C runtime as well. The driver's link command and runtime objects were taken with a wrapper given to `--clang`.
+
+| | plain | thin | thin-rt |
+|---|---|---|---|
+| Boot: link (s) / linker peak (GB) | 1.2 / 1.2 | 25.1 / 2.9 | 46.5 / 3.1 |
+| Boot: binary (MB) | 111.8 | 114.2 | 113.3 |
+| Boot: functions inlined at link time | 0 | 26,949 | 74,271 |
+| LangCore: link (s) / run (ms) | 0.3 / 8.1 | 4.6 / 8.3 | 8.0 / 8.2 |
+| `Calls`, interface with one receiver (ns) | 0.85 | 0.70 | 0.70 |
+| `AllocLoop`, escaping 16 B / 24 B (ns) | 4.22 / 4.86 | 4.75 / 4.71 | 3.73 / 4.65 |
+
+`Calls` static and virtual cases, `StringOps`, and the boxing, record and iterator programs changed by less than their noise or less than 10%. LangCore's run is mostly start, so it shows little either way.
+
+Decision: no `--lto=thin` prototype. The measured gains are small, the link of the Boot program takes 20 times as long, and a product would also have to rebuild the line tables.
+
+Not measured: the run time of the Boot program. The relinked binaries have no line tables, which `LineTableFiller` writes into each object, so a caller-sensitive method finds no caller and the program does not start. `spacebound_alloc` was not inlined in `thin-rt`, so the table says nothing about an inline allocation path.
+
+Worth another look if methods that call something can be inlined: today their `noinline` limits what LTO can do.
