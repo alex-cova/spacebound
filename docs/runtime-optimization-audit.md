@@ -133,6 +133,23 @@ The other programs of `bench-runtime.py` did not change, boxing among them. Coll
 
 Keep it as an option and don't turn it on by default. It takes about 30% off small allocations in loops, but the Spring Boot program shows no difference beyond noise, and its binary grows by 1.2%. Reconsider after boxing and array work, or limit it to loops once there are profiles. The next costs in these loops are the array store check and the constructor.
 
+## Where the Spring Boot program spends its time
+
+`sample` for 8 s under `POST /orders` with 10 connections, `--release` without `--inline-alloc`, symbols kept, JDK 27.0.1, macOS arm64. Shares of the samples of running threads, counting only functions with 5 or more:
+
+| | |
+|---|---|
+| compiled Java | 22% |
+| collector and zeroing | 21% |
+| locks and monitors, not counting waits | 13% |
+| `_tlv_get_addr` (thread-local lookups) | 11% |
+| socket writes | 8% |
+| other runtime C, allocation, strings and reflection, the rest | 26% |
+
+Besides those 8,319 samples there were 4,638 of threads blocked on a mutex. Most of them took it in `sb_gc_enter_safe` or `sb_gc_leave_safe`, around `read`, `write`, `kqueue` and park, and about a tenth in `spacebound_gc_poll`, stopping for a collection. Both functions lock the one `sb_gc_world_mu` and broadcast its condition variable, for every blocking call of every thread.
+
+This says where the native program waits and works, not why it uses more CPU than HotSpot, and no change to the lock has been measured.
+
 ## ThinLTO: rejected for now
 
 An experiment outside the product: the IR of a `--release` build (`--emit-ir`), compiled and linked again with LLVM 22 and `lld`, three ways. `plain` makes the same objects as today, `thin` uses ThinLTO for the Java modules, and `thin-rt` for the C runtime as well. The driver's link command and runtime objects were taken with a wrapper given to `--clang`.
