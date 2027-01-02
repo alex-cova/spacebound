@@ -1479,6 +1479,7 @@ private func compileExecutable(
     var javaIRFallbacks = 0
     var crossClassInlines = 0
     var javaIRSummaries: [String: Any] = [:]
+    var optimizationCounters: [String: Any] = [:]
     var stackObjectsSeconds = 0.0
     var stackObjectsPlaced = 0
     var stackObjectsMethods = 0
@@ -1572,6 +1573,7 @@ private func compileExecutable(
             // Methods of other classes that modules were given to inline.
             "cross_class_inlines": crossClassInlines,
             "java_ir_summaries": javaIRSummaries,
+            "optimization_counters": optimizationCounters,
             "output": request.output,
             "main_class": dotted(mainBinaryName),
             "classes_loaded": universe.indexedClassCount ?? universe.all.count,
@@ -1943,6 +1945,9 @@ private func compileExecutable(
     layoutLookupTiming = layoutLookupSeconds
     layoutComputeTiming = layoutComputeSeconds
     layoutDataTiming = layoutDataSeconds
+    // Extra statistics about what was and was not optimized. They are about
+    // the modules that this build generates, so use them with `--no-cache`.
+    let countsOptimizations = ProcessInfo.processInfo.environment["SPACEBOUND_OPT_COUNTERS"] != nil
     // A precompiled library has no code to look at.
     if request.profile.runsStackAllocationAnalysis, universe.libNames.isEmpty, !request.recordsCoverage {
         let stackStarted = Date()
@@ -1952,7 +1957,7 @@ private func compileExecutable(
         let uses = try parallelMap(items: names, width: jobs) { name in
             objectUses(allClasses[name]!, methods: methods[name] ?? [], context: plain)
         }
-        context.stackObjects = StackObjects(uses, context: plain)
+        context.stackObjects = StackObjects(uses, context: plain, countsRejections: countsOptimizations)
         stackObjectsSeconds = Date().timeIntervalSince(stackStarted)
         stackObjectsPlaced = context.stackObjects.placedObjectCount
         stackObjectsMethods = context.stackObjects.placedMethodCount
@@ -2042,6 +2047,7 @@ private func compileExecutable(
         var javaIRFallbacks = 0
         var facts: Set<Fact>?
         var inlines = 0
+        var callSites = CallSiteCounts()
         var oURL: URL
     }
     let moduleMethods = byClass
@@ -2143,6 +2149,7 @@ private func compileExecutable(
                 allClasses[className]!, methods: methods, unsupported: unsupported, context: moduleContext)
             (text, result.diagnostics, result.viaJavaIR) = (generated.module, generated.diagnostics, generated.viaJavaIR)
             result.javaIRFallbacks = generated.javaIRFallbacks
+            result.callSites = generated.callSites
             consulted = generated.consultedInlines
             layouts = generated.consultedLayouts
             result.reflectionMetadataBytes = generated.reflectionMetadataBytes
@@ -2207,6 +2214,17 @@ private func compileExecutable(
     methodsViaJavaIR = modules.reduce(0) { $0 + $1.viaJavaIR }
     javaIRFallbacks = modules.reduce(0) { $0 + $1.javaIRFallbacks }
     crossClassInlines = modules.reduce(0) { $0 + $1.inlines }
+    if countsOptimizations {
+        var calls = CallSiteCounts()
+        for module in modules { calls.merge(module.callSites) }
+        optimizationCounters = [
+            "allocation_sites_in_heap": codegenContext.stackObjects.rejections,
+            "allocation_sites_in_frames": codegenContext.stackObjects.placedObjectCount,
+            "call_sites": Dictionary(uniqueKeysWithValues: calls.kinds.map { ($0.key.rawValue, $0.value) }),
+            "dispatch_sites_by_receivers": codegenContext.receiverCounts(
+                of: calls.virtual, classes: reachability.classesWithObjects),
+        ]
+    }
     irCacheHits = modules.filter(\.skippedIR).count
     modulesReused = irCacheHits
     modulesRegenerated = modules.count - modulesReused

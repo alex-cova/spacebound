@@ -50,6 +50,9 @@ public struct StackObjects: Sendable {
     var places: [MethodRef: Places] = [:]
     /// The methods that have a second version, and its places.
     var into: [MethodRef: Places] = [:]
+    /// Why the objects that stay in the heap do, by a name for the reason.
+    /// For build statistics.
+    public internal(set) var rejections: [String: Int] = [:]
 
     static let intoSuffix = ".into"
     /// Larger objects are rare, and a method that calls itself needs all of
@@ -151,6 +154,24 @@ struct ObjectUse: Sendable {
     /// What the heap, a thread or code without a summary can have.
     var escaped: UInt64 = 0
     var returned: UInt64 = 0
+    /// For build statistics: every `new` that has an origin, the first thing
+    /// in this method that let an origin escape, and the allocations that no
+    /// origin stands for.
+    var sites: [(origin: Int, offset: Int)] = []
+    var reasons: [Int: String] = [:]
+    var untracked: [String: Int] = [:]
+    /// Nothing here to follow: the solver leaves the method out, as if it had
+    /// no record.
+    var isOnlyCounted = false
+
+    mutating func escape(_ origins: UInt64, _ reason: String) {
+        var added = origins & ~escaped & ~(1 << 63)
+        while added != 0 {
+            reasons[added.trailingZeroBitCount] = reason
+            added &= added - 1
+        }
+        escaped |= origins
+    }
 }
 
 /// What is known about the calls of one class, by their constants. The methods
@@ -207,18 +228,30 @@ extension MethodEmitter {
             if let name = newClassName(insn),
                 finalizeOverride(of: name, hierarchy: context.hierarchy) != nil
             {
-                use.escaped |= 1 << UInt64(origins)
+                use.escape(1 << UInt64(origins), "finalizer")
             }
+            use.sites.append((origins, insn.offset))
             origins += 1
+        }
+        for insn in code.instructions {
+            switch insn.opcode {
+            case .new_ where originAt[insn.offset] == nil: use.untracked["over_origin_limit", default: 0] += 1
+            case .newarray, .anewarray, .multianewarray: use.untracked["array", default: 0] += 1
+            default: break
+            }
         }
         for insn in code.instructions where origins < 63 && insn.opcode != .invokedynamic {
             guard let target = calledMethod(insn, &calls), let returns = target.returns, canLiveInFrame(returns) else { continue }
             originAt[insn.offset] = origins
             origins += 1
         }
-        if origins == 0 { return nil }
+        // Arrays alone are nothing to follow, but they are counted.
+        if origins == 0 {
+            use.isOnlyCounted = true
+            return use.untracked.isEmpty ? nil : use
+        }
         // A monitor belongs to the threads.
-        if !isStatic, method.accessFlags & 0x0020 != 0 { use.escaped |= 1 }
+        if !isStatic, method.accessFlags & 0x0020 != 0 { use.escape(1, "monitor") }
 
         var entry: [Int: (locals: [Origins], stack: [Origins])] = [first.start: (locals, [])]
         let ranges = instructionRanges()
@@ -275,14 +308,17 @@ extension MethodEmitter {
                 guard let frame = analysis.frames[insn.offset] else { return nil }
                 while stack.count < frame.stack.count { stack.append(0) }
                 switch insn.opcode {
-                case .putfield, .putstatic, .aastore, .athrow, .monitorenter, .monitorexit:
-                    use.escaped |= stack.last ?? 0
+                case .putfield: use.escape(stack.last ?? 0, "stored_in_field")
+                case .putstatic: use.escape(stack.last ?? 0, "stored_in_static")
+                case .aastore: use.escape(stack.last ?? 0, "stored_in_array")
+                case .athrow: use.escape(stack.last ?? 0, "thrown")
+                case .monitorenter, .monitorexit: use.escape(stack.last ?? 0, "monitor")
                 case .areturn:
                     use.returned |= stack.last ?? 0
                 case .invokedynamic:
                     if onlyReads(insn) { break }
                     let count = calledMethod(insn, &calls)?.parameters.count ?? stack.count
-                    use.escaped |= stack.suffix(count).reduce(0, |)
+                    use.escape(stack.suffix(count).reduce(0, |), "invokedynamic")
                 case .new_, .invokevirtual, .invokespecial, .invokestatic, .invokeinterface:
                     makers.append((insn, frame, stack, liveOrigins(locals, live[insn.offset])))
                 default: break
@@ -300,7 +336,7 @@ extension MethodEmitter {
                 newObject = nil
                 var pre = frame
                 guard (try? emitInsn(insn, frame: &pre)) != nil, let made = newObject else {
-                    use.escaped |= 1 << UInt64(origin)
+                    use.escape(1 << UInt64(origin), "unsupported_type")
                     continue
                 }
                 use.new.append(ObjectUse.New(
@@ -333,7 +369,7 @@ extension MethodEmitter {
                 calls.targets[key] = .some(found)
             }
             guard let reached = found else {
-                use.escaped |= all
+                use.escape(all, "unknown_callee")
                 // The object is not one of those that this follows.
                 if let origin { use.escaped |= 1 << UInt64(origin) }
                 continue
@@ -656,11 +692,16 @@ public struct ObjectUses: Sendable {
 }
 extension StackObjects {
     /// The part that puts the methods together.
-    public init(_ classes: [ObjectUses], context: CodegenContext) {
-        var solver = Solver(uses: classes.flatMap(\.uses), context: context)
+    public init(_ classes: [ObjectUses], context: CodegenContext, countsRejections: Bool = false) {
+        let all = classes.flatMap(\.uses)
+        var solver = Solver(uses: all.filter { !$0.isOnlyCounted }, context: context)
         solver.solveArguments()
         solver.solveResults()
         (places, into) = solver.place()
+        if countsRejections {
+            rejections = solver.rejections(places: places, into: into)
+            for use in all where use.isOnlyCounted { rejections.merge(use.untracked, uniquingKeysWith: +) }
+        }
     }
 
     /// What becomes of an argument, from best to worst.
@@ -1031,6 +1072,43 @@ extension StackObjects {
             guard let result else { return nil }
             let all = aliases(method, sites, result.className)
             return usable & all == 0 && fate(method, of: all, result.className) != .escapes ? result : nil
+        }
+
+        /// See `StackObjects.rejections`.
+        func rejections(places: [MethodRef: Places], into: [MethodRef: Places]) -> [String: Int] {
+            var counts: [String: Int] = [:]
+            for (method, use) in uses.enumerated() {
+                counts.merge(use.untracked, uniquingKeysWith: +)
+                for site in use.sites
+                where places[use.ref]?.new[site.offset] == nil && into[use.ref]?.new[site.offset] == nil {
+                    counts[rejection(of: site.origin, in: method), default: 0] += 1
+                }
+            }
+            return counts
+        }
+
+        private func rejection(of origin: Int, in method: Int) -> String {
+            let use = uses[method]
+            if use.escaped & 1 << UInt64(origin) != 0 { return use.reasons[origin] ?? "other" }
+            guard let new = use.new.first(where: { $0.origin == origin }) else { return "other" }
+            let all = aliases(method, 1 << UInt64(origin), new.className)
+            if use.escaped & all != 0 {
+                return use.reasons.filter { all & 1 << UInt64($0.key) != 0 }.min { $0.key < $1.key }?.value ?? "other"
+            }
+            for (number, call) in use.calls.enumerated() {
+                for (position, values) in call.arguments.enumerated() where values & all != 0 {
+                    let fate = fate(method, number, position, new.className)
+                    guard fate == .escapes || fate == .returned && call.origin == nil else { continue }
+                    switch callees[method][number] {
+                    case .method: return "escapes_in_callee"
+                    case .virtual: return "escapes_in_virtual_callee"
+                    case .reader, .other: return "unknown_callee"
+                    }
+                }
+            }
+            if use.returned & all != 0 { return "returned" }
+            if new.live & all != 0 { return "live_across_loop" }
+            return new.size > largestObject ? "too_large" : "frame_full"
         }
 
         /// The method that the call most likely runs, where it is worth to ask.

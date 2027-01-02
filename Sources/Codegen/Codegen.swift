@@ -440,7 +440,7 @@ public func generateModule(
     methods: [(method: MethodInfo, analysis: MethodAnalysis)],
     context: CodegenContext
 ) throws -> String {
-    let (module, diagnostics, _, _, _, _, _) = generateModuleLenient(classFile, methods: methods, context: context)
+    let (module, diagnostics, _, _, _, _, _, _) = generateModuleLenient(classFile, methods: methods, context: context)
     if let first = diagnostics.first {
         throw first
     }
@@ -459,7 +459,8 @@ public func generateModuleLenient(
     context: CodegenContext
 ) -> (
     module: [UInt8], diagnostics: [UnsupportedDiagnostic], viaJavaIR: Int, javaIRFallbacks: Int,
-    consultedInlines: Set<String>, consultedLayouts: Set<String>, reflectionMetadataBytes: Int
+    consultedInlines: Set<String>, consultedLayouts: Set<String>, reflectionMetadataBytes: Int,
+    callSites: CallSiteCounts
 ) {
     var gen = ModuleGen(classFile: classFile, methods: methods, context: context)
     gen.unsupported = unsupported
@@ -467,7 +468,7 @@ public func generateModuleLenient(
     let module = context.hidesInternalSymbols ? hidingInternalSymbols(result.module) : result.module
     return (
         module, result.diagnostics, gen.viaJavaIR, gen.loweringFallbacks, gen.consultedInlines, gen.consultedLayouts,
-        gen.reflectionMetadataBytes)
+        gen.reflectionMetadataBytes, gen.callSites)
 }
 
 /// Emit a metadata-only module for a loaded superclass with no reachable
@@ -559,6 +560,7 @@ struct ModuleGen {
     /// failed, which the direct emitter compiled instead.
     var viaJavaIR = 0
     var loweringFallbacks = 0
+    var callSites = CallSiteCounts()
     /// The methods of other classes that this module calls directly, and the
     /// bodies to inline for some of them.
     var consultedInlines: Set<String> = []
@@ -681,6 +683,7 @@ struct ModuleGen {
                 }
                 lambdas.append(contentsOf: emitter.emittedLambdas)
                 consultedInlines.formUnion(emitter.consultedInlines)
+                callSites.merge(emitter.callSites)
                 consultedLayouts.formUnion(emitter.consultedLayouts)
                 inlined.merge(emitter.inlined) { first, _ in first }
                 emitted.append(symbol)
@@ -1718,6 +1721,7 @@ struct MethodEmitter {
     /// (RT-009).
     var droppedPolls = 0
     var stripMinedLoops = 0
+    var callSites = CallSiteCounts()
     /// What the last instructions did, for `objectUse`.
     var directCalls: [(ref: MethodRef, isStatic: Bool)] = []
     var virtualCalls: [(owner: String, slot: String, descriptor: String, isObjectMethod: Bool)] = []
@@ -4798,6 +4802,7 @@ struct MethodEmitter {
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
                     isStatic: true, depth: &depth)
                 directTargets[insn.offset] = MethodRef(className: cls, name: name, descriptor: descriptor)
+                callSites.add(.direct)
             } else if insn.opcode == .invokespecial || target.accessFlags & 0x0002 != 0
                 || isRuntimeAtomic(cls)
             {
@@ -4825,6 +4830,7 @@ struct MethodEmitter {
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
                     isStatic: false, depth: &depth)
                 directTargets[insn.offset] = MethodRef(className: cls, name: name, descriptor: descriptor)
+                callSites.add(.direct)
             } else if insn.opcode == .invokevirtual,
                 context.onlyTarget(owner: owner, declaredBy: cls, method: target)
             {
@@ -4832,6 +4838,7 @@ struct MethodEmitter {
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
                     isStatic: false, depth: &depth)
                 directTargets[insn.offset] = MethodRef(className: cls, name: name, descriptor: descriptor)
+                callSites.add(.devirtualized)
             } else if let receiver = context.hierarchy.classes[owner],
                 receiver.accessFlags & 0x0400 == 0, receiver.accessFlags & 0x0200 == 0,
                 !concreteSlotProvided(
@@ -5205,6 +5212,7 @@ struct MethodEmitter {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         if let target = places.targets[insn.offset] {
+            callSites.add(.devirtualizedReceiver)
             try emitDirectCall(
                 insn: insn, definingClass: target.className, name: name, descriptor: descriptor, parsed: parsed,
                 isStatic: false, depth: &depth)
@@ -5216,6 +5224,10 @@ struct MethodEmitter {
         if isLooking {
             virtualCalls.append((owner, context.slotName(ofMethodIn: owner, name: name, descriptor: descriptor), descriptor, false))
         }
+        callSites.add(context.needsDispatchFunction(owner) ? .interfaceDispatch : .virtualTable)
+        callSites.add(VirtualSite(
+            owner: owner, name: context.slotName(ofMethodIn: owner, name: name, descriptor: descriptor),
+            descriptor: descriptor))
         // Pop arguments, then the receiver.
         var argValues: [String] = []
         for want in parsed.parameters.reversed() {

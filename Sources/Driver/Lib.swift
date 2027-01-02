@@ -700,7 +700,7 @@ private func compileLibrary(_ request: LibRequest) throws {
                         diagnostics: [error])
                 }
             } else {
-                let (text, moduleDiagnostics, _, _, _, _, _) = generateModuleLenient(
+                let (text, moduleDiagnostics, _, _, _, _, _, _) = generateModuleLenient(
                     classFile, methods: methods, context: codegenContext)
                 if !moduleDiagnostics.isEmpty {
                     return LibModuleResult(
