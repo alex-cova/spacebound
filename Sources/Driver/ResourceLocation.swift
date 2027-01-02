@@ -11,6 +11,31 @@ import Compression
 import BuildSupport
 #endif
 
+/// Raw DEFLATE (window bits -15), or nil when zlib cannot encode it.
+func rawDeflate(_ bytes: Data) -> Data? {
+    guard !bytes.isEmpty else { return nil }
+    var stream = z_stream()
+    guard deflateInit2_(
+        &stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY,
+        ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK
+    else { return nil }
+    defer { deflateEnd(&stream) }
+    var input = [UInt8](bytes)
+    let bound = Int(compressBound(uLong(input.count)))
+    var output = [UInt8](repeating: 0, count: bound)
+    let status = input.withUnsafeMutableBufferPointer { input in
+        output.withUnsafeMutableBufferPointer { output in
+            stream.next_in = input.baseAddress
+            stream.avail_in = uInt(input.count)
+            stream.next_out = output.baseAddress
+            stream.avail_out = uInt(output.count)
+            return deflate(&stream, Z_FINISH)
+        }
+    }
+    guard status == Z_STREAM_END else { return nil }
+    return Data(output.prefix(Int(stream.total_out)))
+}
+
 /// Whether raw deflate data expands to exactly `bytes`.
 func expands(_ compressed: Data, to bytes: Data) -> Bool {
     var stream = z_stream()

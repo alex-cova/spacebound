@@ -46,6 +46,8 @@ public struct BuildRequest: Sendable {
     public var reflectionStrict: Bool
     /// Directories with reachability metadata that the inputs do not have.
     public var reflectionConfig: [String] = []
+    /// How resources of the inputs are retained and stored.
+    public var resourceMode: ResourceMode = .compatible
     public var springAot: SpringAotMode = .disabled
     /// Whether `reflection` and `missingClasses` were chosen, so that a Spring
     /// application keeps them.
@@ -97,8 +99,10 @@ public struct BuildRequest: Sendable {
         verifyReachability: Bool = false,
         swiftLibrary: SwiftLibrary? = nil, javaIR: Bool? = nil,
         profile: CompilationProfile = .standard,
-        packs: [String] = [], shadowLibs: [String] = [], targetTriple: String? = nil
+        packs: [String] = [], shadowLibs: [String] = [], targetTriple: String? = nil,
+        resourceMode: ResourceMode = .compatible
     ) {
+        self.resourceMode = resourceMode
         self.profile = profile
         self.sharedPackages = sharedPackages
         self.javaIR = javaIR ?? (optimization != .none)
@@ -1514,6 +1518,7 @@ private func compileExecutable(
     var missReasonCounts: [String: Int] = [:]
     var missFacts: [String: String] = [:]
     var resourcesBytes = 0
+    var resourceReport = ResourceSelectionReport()
     var objectsCompiled = 0
     var changedModules: [String] = []
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
@@ -1652,7 +1657,9 @@ private func compileExecutable(
             "stack_objects_placed": stackObjectsPlaced,
             "stack_objects_methods": stackObjectsMethods,
             "input_bytes": inputBytes,
+            "resource_mode": request.resourceMode.rawValue,
             "resources_bytes": resourcesBytes,
+            "resources": resourceReport.jsonObject(),
             "cache_layers": [
                 "module_index": ["hits": moduleIndexHits, "misses": moduleIndexMisses],
                 "object": ["hits": objectHits, "misses": objectMisses],
@@ -2238,13 +2245,50 @@ private func compileExecutable(
     // Library/pack classes are part of the program even though this build
     // does not scan their bodies; class resources named from them must stay
     // available to ClassLoader.getResource.
-    let resourceClasses = reachability.classes.union(applicationClasses).union(universe.libNames)
+    var resourceClasses = reachability.classes.union(applicationClasses).union(universe.libNames)
+    let resourcePatterns = request.resourceMode == .compact
+        ? hints.flatMap(\.resourcePatterns) : []
+    if request.resourceMode == .compact {
+        let allInputClasses = resourceCatalog?.indexedBinaryNames() ?? Array(workingClasses.keys)
+        for name in allInputClasses where resourcePatterns.contains(where: {
+            resourcePatternMatches($0, name + ".class")
+        }) {
+            resourceClasses.insert(name)
+        }
+    }
+    let roots = inputRoots(request.inputs)
+    var resourceApplicationRoots = Set(roots)
+    for root in roots { resourceApplicationRoots.insert(root + "/BOOT-INF/classes") }
     var resourceInputs: [Resource] = reachability.findsResources
         ? try inputResources(request.inputs, classes: resourceClasses, catalog: resourceCatalog) : []
     if reachability.findsResources, let jdkCatalog {
         resourceInputs += try jdkCatalog.classResources(for: universe.all)
     }
-    let resources = ResourceImage(resourceInputs, classes: resourceClasses)
+    let selection = selectResources(
+        resourceInputs, mode: request.resourceMode, patterns: resourcePatterns,
+        applicationRoots: resourceApplicationRoots)
+    let resources = ResourceImage(
+        selection.resources, classes: resourceClasses, compress: request.resourceMode == .compact)
+    var resourceStats = selection.report
+    resourceStats.selectedEntries = resources.stats.selectedEntries
+    resourceStats.payloadBytes = resources.stats.payloadBytes
+    resourceStats.deduplicatedBytes = resources.stats.deduplicatedBytes
+    resourceStats.compressedBytesSaved = resources.stats.compressedBytesSaved
+    resourceStats.compressedEntries = resources.stats.compressedEntries
+    resourceReport = resourceStats
+    if request.resourceMode == .compact {
+        let summary = [
+            "spacebound: resource mode: compact",
+            "\(resourceStats.selectedEntries) entries selected",
+            "\(resourceStats.omittedEntries) omitted",
+            "\(resourceStats.fullArchiveRoots) full archive roots",
+            "\(resourceStats.virtualRoots) virtual roots",
+            "payload \(resourceStats.payloadBytes) bytes",
+            "\(resourceStats.compressedBytesSaved) saved by compression",
+            "\(resourceStats.deduplicatedBytes) deduplicated",
+        ].joined(separator: "; ")
+        writeStandardError(summary + "\n")
+    }
     let resourceFile = tempDir.appendingPathComponent("_resources.bin")
     let launcherSource = launcherSource(
         library: request.swiftLibrary, exports: exports,
@@ -2289,7 +2333,10 @@ private func compileExecutable(
         resourcesBytes = resources.data.count
         let launcherDigest = compiler.digest(
             language: .c,
-            key: ["source", launcherSource, runtime.headerDigest, resourceDigest] + visibility)
+            key: [
+                "source", launcherSource, runtime.headerDigest, resourceDigest,
+                request.resourceMode.rawValue,
+            ] + visibility)
         if let cachedURL = compiler.cachedObjectURL(digest: launcherDigest) {
             launcherO = cachedURL
         } else {
@@ -2429,7 +2476,7 @@ private func compileExecutable(
         request: request, report: report, scratch: scratch, archives: universe.archives, exports: exports,
         modules: modules.map(\.digest), objects: objectFiles + runtimeObjects.map(\.path) + [launcherO.path],
         runtime: runtime.units.map { "\($0.source) \($0.digest)" }.joined(separator: "\n"),
-        launcher: launcherSource + runtime.headerDigest + resourceDigest,
+        launcher: launcherSource + runtime.headerDigest + resourceDigest + request.resourceMode.rawValue,
         methodCount: reachability.methods.count, classCount: byClass.count,
         clangInvocations: clangInvocations, codegenSeconds: codegenSeconds, warnings: warnings,
         reachSnapshot: reachSnapshot, started: started,
@@ -2779,14 +2826,22 @@ private let suppressedServiceResources: Set<String> = [
     "META-INF/services/org.hibernate.bytecode.spi.BytecodeProvider"
 ]
 
-private func inputResources(
-    _ inputs: [String], classes: Set<String>, catalog: LazyClassCatalog?
-) throws -> [Resource] {
+private func inputRoots(_ inputs: [String]) -> [String] {
     var roots = Set<String>()
-    return try inputs.enumerated().flatMap { index, path in
+    return inputs.enumerated().map { index, path in
         let name = URL(fileURLWithPath: path).standardizedFileURL.lastPathComponent
         let root = roots.contains(name) ? "\(index)/\(name)" : name
         roots.insert(root)
+        return root
+    }
+}
+
+private func inputResources(
+    _ inputs: [String], classes: Set<String>, catalog: LazyClassCatalog?
+) throws -> [Resource] {
+    let roots = inputRoots(inputs)
+    return try inputs.enumerated().flatMap { index, path in
+        let root = roots[index]
         let resources: [Resource]
         if let catalog {
             resources = try catalog.resources(path: path, root: root, includeClassBytes: classes)
@@ -2861,10 +2916,19 @@ struct ResourceImage {
         func hash(into hasher: inout Hasher) { hasher.combine(digest) }
     }
 
+    struct Stats: Sendable {
+        var selectedEntries = 0
+        var payloadBytes = 0
+        var deduplicatedBytes = 0
+        var compressedBytesSaved = 0
+        var compressedEntries = 0
+    }
+
     private(set) var entries: [Entry] = []
     private(set) var data = Data()
+    private(set) var stats = Stats()
 
-    init(_ resources: [Resource], classes: Set<String>) {
+    init(_ resources: [Resource], classes: Set<String>, compress: Bool = false) {
         var seen = Set<String>()
         var locations = [DataKey: ResourceLocation]()
         var members = [String: ResourceLocation]()
@@ -2875,21 +2939,33 @@ struct ResourceImage {
             var location = ResourceLocation(offset: data.count)
             if size > 0, let bytes = resource.data {
                 let key = DataKey(bytes)
+                let isArchive = resource.isArchive || path.hasSuffix(".jar") || path.hasSuffix(".zip")
                 if let existing = locations[key] {
                     location = existing
+                    stats.deduplicatedBytes += bytes.count
                 } else if let member = members[path], member.matches(bytes, in: data) {
                     location = member
+                    stats.deduplicatedBytes += bytes.count
+                } else if compress, !isArchive, bytes.count >= 256,
+                    let compressed = rawDeflate(bytes), compressed.count < bytes.count
+                {
+                    location = ResourceLocation(offset: data.count, compressedSize: compressed.count)
+                    data.append(compressed)
+                    stats.compressedEntries += 1
+                    stats.compressedBytesSaved += bytes.count - compressed.count
                 } else {
                     data.append(bytes)
                 }
                 locations[key] = location
-                if location.compressedSize == 0 && (path.hasSuffix(".jar") || path.hasSuffix(".zip")) {
+                if location.compressedSize == 0 && isArchive {
                     indexArchive(bytes, root: path, base: location.offset, members: &members)
                 }
             }
             entries.append(Entry(root: resource.root, name: resource.name, offset: location.offset,
                                  size: size, compressedSize: location.compressedSize))
         }
+        stats.selectedEntries = entries.count
+        stats.payloadBytes = data.count
     }
 }
 

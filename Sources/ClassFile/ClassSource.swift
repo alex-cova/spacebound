@@ -15,11 +15,15 @@ public struct Resource: Sendable {
     public let name: String
     /// Nil for a directory.
     public let data: Data?
+    /// Whether this resource is a nested jar/zip whose members are exposed
+    /// under `root/name`.
+    public let isArchive: Bool
 
-    public init(root: String, name: String, data: Data?) {
+    public init(root: String, name: String, data: Data?, isArchive: Bool = false) {
         self.root = root
         self.name = name
         self.data = data
+        self.isArchive = isArchive
     }
 }
 
@@ -215,7 +219,9 @@ public enum ClassSource {
                     archive, entry, from: archiveLocation, budget: budget)
             }
             if included {
-                out.append(Resource(root: isInClasses ? "\(root)/BOOT-INF/classes" : root, name: name, data: data))
+                out.append(Resource(
+                    root: isInClasses ? "\(root)/BOOT-INF/classes" : root, name: name,
+                    data: data, isArchive: isArchive))
             }
             if isArchive {
                 let inner: Archive

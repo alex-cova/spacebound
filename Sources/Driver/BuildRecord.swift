@@ -148,7 +148,10 @@ func fingerprint(
         "\(request.missingClasses)", String(request.springClasses), String(request.recordsCoverage), String(request.javaIR), request.jdkHome ?? "",
     ]
     // Apart, because one literal is too much for the type checker of Swift 6.2.
-    parts += [llvmVersion, request.emitIR ?? "", request.springAot.rawValue, request.springAotApplication ?? ""]
+    parts += [
+        llvmVersion, request.emitIR ?? "", request.springAot.rawValue,
+        request.springAotApplication ?? "", request.resourceMode.rawValue,
+    ]
     parts.append(ProcessInfo.processInfo.environment[InstructionSelector.variable] ?? "")
     for list in [
         clangEnvironment, [String(loopStripLength)], request.sharedPackages.map { "\($0)" }, request.admits, request.libs, request.shadowLibs, request.inputs, request.reflectionConfig,

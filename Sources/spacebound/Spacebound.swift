@@ -103,6 +103,17 @@ enum PlatformSourceChoice: String, ExpressibleByArgument, CaseIterable {
     case auto, jimage, jmod
 }
 
+enum ResourceModeChoice: String, ExpressibleByArgument, CaseIterable {
+    case compatible, compact
+
+    var mode: ResourceMode {
+        switch self {
+        case .compatible: return .compatible
+        case .compact: return .compact
+        }
+    }
+}
+
 func requireExperimentalReflection(_ mode: ReflectionMode?, allowed: Bool) throws {
     if let mode, mode.isExperimental, !allowed {
         throw ValidationError(
@@ -158,6 +169,10 @@ struct BuildOptions: ParsableArguments {
     var reflection: ReflectionOption?
     @Option(name: .customLong("spring-aot"), help: "Start from what Spring generated ahead of time: auto (default, when the inputs have it), enabled (fail without it) or disabled.")
     var springAot: SpringAotOption = .auto
+    @Option(
+        name: .customLong("resource-mode"),
+        help: "Resource retention: compatible (default, preserve existing behavior) or compact (opt-in closed-world selection and compact storage).")
+    var resourceMode: ResourceModeChoice = .compatible
     @Flag(name: .customLong("reflection-strict"), help: "With --reflection=inferred, reject unresolved reflection sites instead of applying a bounded fallback.")
     var reflectionStrict: Bool = false
     @Flag(
@@ -268,7 +283,8 @@ struct BuildOptions: ParsableArguments {
             javaIR: javaIR,
             profile: selectedProfile,
             packs: packs,
-            targetTriple: target)
+            targetTriple: target,
+            resourceMode: resourceMode.mode)
         request.platformSource = platformOption.source
         request.reflectionConfig = reflectionConfig
         request.springAot = springAot.mode
