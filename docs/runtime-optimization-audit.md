@@ -107,7 +107,11 @@ Each allocation made a call, then a second one through the TLS descriptor of `sb
 
 ### What the option does
 
-For a `new` of at most 256 bytes, compiled code bumps the thread's run of that size class and stores the class pointer. It reaches the runs through `spacebound_tls_block`, which methods already address. `spacebound_alloc` stays the slow path: a used-up run, which is where collections and `OutOfMemoryError` come from, and every allocation under `SPACEBOUND_MAX_HEAP` or `SPACEBOUND_GC_STRESS` or on a thread the collector doesn't know. Zeroing, alignment, cell sizes, the publication fence and the collector are unchanged. The TLS block grew at its end, so code compiled before still fits and `runtimeABIVersion` is the same.
+For a `new` of at most 256 bytes, compiled code bumps the thread's run of that size class and stores the class pointer. It reaches the runs through `spacebound_tls_block`, which methods already address. The runtime stays the slow path: a used-up run, which is where collections and `OutOfMemoryError` come from, and every allocation under `SPACEBOUND_MAX_HEAP` or `SPACEBOUND_GC_STRESS` or on a thread the collector doesn't know. Zeroing, alignment, cell sizes, the publication fence and the collector are unchanged. Compatibility, checked in both directions:
+
+- **Older compiled code with this runtime** (a `--lib` or a pack built before): the TLS block grew at its end and no function changed, so it still fits. `runtimeABIVersion` stays 27, and such libraries need no rebuild.
+- **Code with the option and an older runtime** (`PACKAGE_RESOURCE_BUNDLE_PATH` can name one): appending a field is not enough here. Such a program linked and read beyond its TLS block. The slow path is now `spacebound_alloc_inline_v1`, which only a runtime with this layout defines, so the link fails. A change of the layout needs a new name.
+- **Caches:** the option is part of the codegen and build record keys, and a runtime object is keyed on its source and everything it includes.
 
 Not covered: arrays, boxes, strings, lambdas, runtime allocations, classes with finalizers, Thread subclasses, and `new` inside a method holding a builder's lock. It has no effect at `-O0` or with `--dev`.
 

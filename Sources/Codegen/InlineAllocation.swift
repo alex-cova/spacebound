@@ -5,7 +5,7 @@
 /// block, and leaves it null where every allocation has to reach the runtime:
 /// with `SPACEBOUND_MAX_HEAP`, with `SPACEBOUND_GC_STRESS` and on a thread
 /// that the collector doesn't know. Then, and when the run is used up, this
-/// calls `spacebound_alloc`, which is where memory comes from, the thread
+/// calls the runtime as `new` does otherwise, which is where memory comes from, the thread
 /// stops for a collection and `OutOfMemoryError` is thrown.
 ///
 /// There is no safepoint between taking a cell and storing its class, so the
@@ -13,6 +13,12 @@
 enum InlineAllocation {
     /// The smallest entries of `sb_gc_sizes`. A test compares them.
     static let cellSizes = [16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256]
+    /// The slow path, under a name that says which layout of the TLS block, of
+    /// a run and of the size classes the code around the call has. Code built
+    /// this way then cannot link with a runtime that lacks it, which would
+    /// have the code read beyond its TLS block. A change of the layout needs a
+    /// new name here and in the runtime.
+    static let slowPath = "spacebound_alloc_inline_v1"
     /// `offsetof(spacebound_tls_block_t, alloc_runs)`.
     static let runsOffset = 16
     /// `sizeof(sb_gc_run_t)`: the next cell and the end of the run.
@@ -62,7 +68,8 @@ extension MethodEmitter {
         emit("  store ptr \(meta), ptr \(next)")
         emit("  br label \(join)")
         emit("\(call.dropFirst()):")
-        emit("  \(slow) = call ptr @spacebound_alloc(i64 \(size)) cold")
+        declares.insert("declare ptr @\(InlineAllocation.slowPath)(i64)")
+        emit("  \(slow) = call ptr @\(InlineAllocation.slowPath)(i64 \(size)) cold")
         emit("  store ptr \(meta), ptr \(slow)")
         emitPendingCheck(at: offset)
         // The check ends in a block of its own. This one has a known name.

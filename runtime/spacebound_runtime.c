@@ -1032,6 +1032,13 @@ void *spacebound_alloc(int64_t size) {
     return alloc_kind(size, SB_GC_OBJECT);
 }
 
+// The same for compiled code that takes cells from the thread's run itself
+// (`--inline-alloc`). The name stands for the layout that code relies on:
+// see `InlineAllocation.slowPath`.
+void *spacebound_alloc_inline_v1(int64_t size) {
+    return alloc_kind(size, SB_GC_OBJECT);
+}
+
 // For values without references: strings and primitive arrays.
 void *sb_alloc_atomic(int64_t size) {
     return alloc_kind(size, SB_GC_ATOMIC);
