@@ -104,6 +104,22 @@ if [ -x "$NATIVE_OUT/FinalizerTest" ]; then
   run "FinalizerTest stress=1000" FinalizerTest SPACEBOUND_GC_STRESS=1000
 fi
 
+# Allocation without a call (`--inline-alloc`), which needs -O2. The stress
+# and heap limit runs take the runtime's path from the same code.
+"$SPACEBOUND" build --inline-alloc -O2 -o "$NATIVE_OUT/InlineAlloc" --main-class InlineAlloc \
+  --jdk "$JAVA_HOME" "$CLASSES" >"$NATIVE_OUT/InlineAlloc.build.log" 2>&1 || {
+  echo "FAIL InlineAlloc: spacebound build failed"; tail -5 "$NATIVE_OUT/InlineAlloc.build.log"; fail=1
+}
+if [ -x "$NATIVE_OUT/InlineAlloc" ]; then
+  java -cp "$CLASSES" InlineAlloc >"$NATIVE_OUT/InlineAlloc.jvm.out" 2>&1
+  run on InlineAlloc SPACEBOUND_GC=1
+  # Young collections while the fast path is in use, and then the slow path only.
+  run verify InlineAlloc SPACEBOUND_GC_VERIFY=1
+  run "stress=1000" InlineAlloc SPACEBOUND_GC_STRESS=1000 SPACEBOUND_GC_VERIFY=1
+  java -Xmx32m -cp "$CLASSES" InlineAlloc >"$NATIVE_OUT/InlineAlloc.jvm.out" 2>&1
+  run "heap limit" InlineAlloc SPACEBOUND_MAX_HEAP=32M
+fi
+
 # A heap limit raises a catchable OutOfMemoryError and collection recovers.
 "$SPACEBOUND" build -o "$NATIVE_OUT/HeapLimit" --main-class HeapLimit \
   --jdk "$JAVA_HOME" "$CLASSES" >"$NATIVE_OUT/HeapLimit.build.log" 2>&1 || {

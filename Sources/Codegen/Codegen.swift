@@ -1727,7 +1727,7 @@ struct MethodEmitter {
     var virtualCalls: [(owner: String, slot: String, descriptor: String, isObjectMethod: Bool)] = []
     var callsObjectDefault = false
     /// Whether the code is only looked at.
-    private var isLooking = false
+    private(set) var isLooking = false
     var newObject: (name: String, size: Int)?
     /// The `StringBuffer` whose monitor the code emitted next still holds.
     /// The next `emitPendingCheck` releases it.
@@ -6490,6 +6490,12 @@ struct MethodEmitter {
             declares.insert("declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)")
             emit("  call void @llvm.memset.p0.i64(ptr align 8 \(mem), i8 0, i64 \(layout.size), i1 false)")
             emit("  store ptr @\(meta), ptr \(mem)")
+        } else if context.inlinesAllocation, !isLooking, heldBuilderLock == nil,
+            finalizeOverride(of: name, hierarchy: context.hierarchy) == nil,
+            let sizeClass = InlineAllocation.sizeClass(layout.size)
+        {
+            mem = emitInlineAllocation(size: layout.size, sizeClass: sizeClass, meta: "@\(meta)", at: insn.offset)
+            emitPublicationFence(for: name)
         } else {
             if !extendsReference(name) { newObject = (name, layout.size) }
             emit("  \(mem) = call ptr @spacebound_alloc(i64 \(layout.size))")

@@ -14,7 +14,11 @@
 typedef struct spacebound_tls_block {
     int pending;
     _Atomic(const char *) stack_limit;
+    // The thread's runs of cells for objects, which compiled code allocates
+    // from without a call (`--inline-alloc`). Null where it must not.
+    void *alloc_runs;
 } spacebound_tls_block_t;
+_Static_assert(offsetof(spacebound_tls_block_t, alloc_runs) == 16, "compiled code has this offset");
 extern _Thread_local spacebound_tls_block_t spacebound_tls_block;
 #define spacebound_pending (spacebound_tls_block.pending)
 #define spacebound_stack_limit (spacebound_tls_block.stack_limit)

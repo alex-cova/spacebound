@@ -145,7 +145,7 @@ func fingerprint(
         toolchain.targetTriple,
         canonicalOutputPath(request.output), request.mainClass ?? "", request.inventory.rawValue,
         String(request.defaultJDKAdmits), String(request.inferApplicationReflection), String(request.reflectionStrict), "\(request.reflection)", "\(request.optimization)", request.profile.rawValue,
-        "\(request.missingClasses)", String(request.springClasses), String(request.recordsCoverage), String(request.javaIR), request.jdkHome ?? "",
+        "\(request.missingClasses)", String(request.springClasses), String(request.recordsCoverage), String(request.javaIR), String(request.inlinesAllocation), request.jdkHome ?? "",
     ]
     // Apart, because one literal is too much for the type checker of Swift 6.2.
     parts += [llvmVersion, request.emitIR ?? "", request.springAot.rawValue, request.springAotApplication ?? ""]

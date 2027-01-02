@@ -84,6 +84,7 @@ static int spacebound_random_fill(void *data, size_t length) {
 #include "internal/locale.h"
 #include "sb_jdk21_locales.h"
 
+#define SB_GC_PUBLISH_RUNS(runs) (spacebound_tls_block.alloc_runs = (runs))
 #include "sb_gc.h"
 
 // Exception and shadow-stack state is per-thread: workers run Java code
@@ -91,7 +92,7 @@ static int spacebound_random_fill(void *data, size_t length) {
 // another's frames. LLVM references @spacebound_pending as a threadlocal
 // global (see the module header); everything else here stays in this TU,
 // so plain _Thread_local suffices.
-_Thread_local spacebound_tls_block_t spacebound_tls_block = {0, NULL};
+_Thread_local spacebound_tls_block_t spacebound_tls_block = {0, NULL, NULL};
 
 int spacebound_pending_load(void) {
     return spacebound_tls_block.pending;

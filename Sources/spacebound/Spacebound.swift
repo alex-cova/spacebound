@@ -194,6 +194,10 @@ struct BuildOptions: ParsableArguments {
         help: "Compile the methods that the optimization IR covers through it (default: with -O2, not with -O0).")
     var javaIR: Bool?
     @Flag(
+        name: .customLong("inline-alloc"),
+        help: ArgumentHelp("Experimental: allocate objects without a call where the thread has room (-O2 only).", visibility: .hidden))
+    var inlineAlloc = false
+    @Flag(
         name: .customLong("dev"),
         help: "Development profile: fast iterative native builds (heap objects, no whole-program stack-allocation pass; -O0 unless -O overrides)."
     )
@@ -270,6 +274,7 @@ struct BuildOptions: ParsableArguments {
             packs: packs,
             targetTriple: target)
         request.platformSource = platformOption.source
+        request.inlineAllocation = inlineAlloc
         request.reflectionConfig = reflectionConfig
         request.springAot = springAot.mode
         request.reflectionGiven = reflection != nil

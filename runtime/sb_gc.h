@@ -124,6 +124,13 @@ typedef struct {
     char *next;
     char *end;
 } sb_gc_run_t;
+_Static_assert(sizeof(sb_gc_run_t) == 16, "compiled code has this size");
+
+// Where compiled code finds the calling thread's runs, if the including file
+// has compiled code.
+#ifndef SB_GC_PUBLISH_RUNS
+#define SB_GC_PUBLISH_RUNS(runs) ((void)(runs))
+#endif
 
 // The cells of one chunk that a thread owns and has not made a run of yet.
 typedef struct {
@@ -1745,6 +1752,8 @@ static void sb_gc_thread_begin(sb_gc_thread_t *t, void *stack_base) {
         sb_gc_caches = cache;
     }
     t->cache = sb_gc_own_cache = cache;
+    // With a heap limit or in stress mode, every allocation has to come here.
+    SB_GC_PUBLISH_RUNS(sb_gc_max_heap || sb_gc_stress ? NULL : (void *)cache->runs[SB_GC_OBJECT]);
     sb_gc_set_stopped(t, 0);
     pthread_mutex_unlock(&sb_gc_world_mu);
 }
@@ -1762,6 +1771,7 @@ static void sb_gc_remove_thread(sb_gc_thread_t *t) {
     if (sb_gc_self == t) {
         sb_gc_self = NULL;
         sb_gc_own_cache = NULL;
+        SB_GC_PUBLISH_RUNS(NULL);
     }
     for (sb_gc_thread_t **link = &sb_gc_threads; *link; link = &(*link)->next) {
         if (*link == t) {

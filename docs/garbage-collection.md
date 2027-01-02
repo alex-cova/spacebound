@@ -26,6 +26,14 @@ When the system maps no more memory (for example under `ulimit -v` on Linux), th
 
 `java.lang.ref.Cleaner` actions run when their registered object is collected, on the cleaner's own thread (created by the supplied thread factory, or the JDK default; verified by `fixtures/spring/java21/Cleaners.java` on JDK 21 and 27). A class that overrides `finalize()V` gets a finalizer registered for objects created by `new`: when the object is no longer reachable, the collector resurrects it and queues it once for its finalizer, which runs asynchronously on the reference handler thread; exceptions thrown by a finalizer are ignored, as in the JDK. Finalizers are not promised to run before exit, and objects made by reflection/serialization allocation helpers are not registered. An unreachable socket is closed when it is freed; open file streams are not closed by the collector. Cleared reference frame slots no longer retain objects in `fixtures/gc/src/StackSlots.java` (matching the JVM in normal and GC-stress modes; baseline kept `cleared=false`); residual register/C-frame/dead-local scanning can still keep a stale reference alive longer than a JVM would (`fixtures/gc/src/FinalizerTest.java`, `scripts/check-gc.sh`).
 
+With `--inline-alloc` (experimental, off by default), compiled code takes cells
+from the thread's run of objects itself (`Codegen/InlineAllocation.swift`). The
+runtime puts the address of those runs into `spacebound_tls_block` when a thread
+starts, and leaves it null with `SPACEBOUND_MAX_HEAP` or `SPACEBOUND_GC_STRESS`,
+so that every allocation then reaches the runtime. Code that adds a reason for
+the runtime to see each allocation must leave it null too. Compiled code has no
+safepoint between taking a cell and storing its class.
+
 ## Settings
 
 Environment variables of the compiled program:

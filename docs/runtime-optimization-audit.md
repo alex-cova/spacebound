@@ -88,6 +88,51 @@ The counts below cannot say what that is worth. One receiver class with an inlin
 
 Revisit it when profiles are available (PGO): they say which sites are hot and which receivers they see.
 
+## Inline allocation (`--inline-alloc`, experimental, off by default)
+
+### Where the time went
+
+Samples of `AllocLoop` on macOS arm64, as shares of the samples that are not waits:
+
+| | escape16 before | escape16 after | escape24 before | escape24 after |
+|---|---|---|---|---|
+| `spacebound_alloc` | 40% | 1% | 29% | 0% |
+| `_tlv_get_addr` (finding the thread's cache) | 17% | 1% | 12% | 1% |
+| the loop, with the inline path | 16% | 62% | 12% | 29% |
+| array store check | 17% | 24% | 11% | 21% |
+| constructor | inlined | inlined | 15% | 21% |
+| collector | 10% | 13% | 21% | 27% |
+
+Each allocation made a call, then a second one through the TLS descriptor of `sb_gc_own_cache`, read the heap limit, looked the size class up in a table and read the alarm flag of the collector.
+
+### What the option does
+
+For a `new` of at most 256 bytes, compiled code bumps the thread's run of that size class and stores the class pointer. It reaches the runs through `spacebound_tls_block`, which methods already address. `spacebound_alloc` stays the slow path: a used-up run, which is where collections and `OutOfMemoryError` come from, and every allocation under `SPACEBOUND_MAX_HEAP` or `SPACEBOUND_GC_STRESS` or on a thread the collector doesn't know. Zeroing, alignment, cell sizes, the publication fence and the collector are unchanged. The TLS block grew at its end, so code compiled before still fits and `runtimeABIVersion` is the same.
+
+Not covered: arrays, boxes, strings, lambdas, runtime allocations, classes with finalizers, Thread subclasses, and `new` inside a method holding a builder's lock. It has no effect at `-O0` or with `--dev`.
+
+### Results
+
+`scripts/bench-runtime.py` and `scripts/bench-boot.py`, JDK 27.0.1 on an Apple M5 Max, macOS 27.3, medians of runs alternating between the variants. "Baseline" is the compiler before this change.
+
+| | Baseline | Option off | Option on | HotSpot |
+|---|---|---|---|---|
+| AllocLoop escape16, ns per allocation | 4.26 | 4.07 | 2.90 | 2.29 |
+| AllocLoop escape24, ns per allocation | 4.79 | 4.77 | 3.41 | 2.25 |
+| LiveSet, ns per garbage allocation | 8.01 | 8.00 | 6.58 | 4.73 |
+| Spring Boot startup, ms | 81 | 82 | 81 | 684 |
+| Spring Boot GET, requests/s | 49,864 | 50,321 | 50,300 | 94,294 |
+| Spring Boot POST, requests/s | 37,906 | 38,074 | 38,216 | 90,501 |
+| Spring Boot POST, server CPU s per 60,000 | 7.35 | 7.33 | 7.24 | 1.81 |
+| Spring Boot binary, bytes | 111,913,112 | 111,913,104 | 113,234,288 | |
+| Spring Boot release build, s (one build) | 41.0 | 41.9 | 44.0 | |
+
+The other programs of `bench-runtime.py` did not change, boxing among them. Collections and allocated bytes are the same with and without the option.
+
+### Recommendation
+
+Keep it as an option and don't turn it on by default. It takes about 30% off small allocations in loops, but the Spring Boot program shows no difference beyond noise, and its binary grows by 1.2%. Reconsider after boxing and array work, or limit it to loops once there are profiles. The next costs in these loops are the array store check and the constructor.
+
 ## ThinLTO: rejected for now
 
 An experiment outside the product: the IR of a `--release` build (`--emit-ir`), compiled and linked again with LLVM 22 and `lld`, three ways. `plain` makes the same objects as today, `thin` uses ThinLTO for the Java modules, and `thin-rt` for the C runtime as well. The driver's link command and runtime objects were taken with a wrapper given to `--clang`.

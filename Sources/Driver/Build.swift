@@ -65,6 +65,10 @@ public struct BuildRequest: Sendable {
     /// Compile what the optimizer's IR covers through it. Without a choice
     /// (`--java-ir`, `--no-java-ir`), with `-O2` and not with `-O0`.
     public var javaIR: Bool
+    /// `--inline-alloc`, which is off unless asked for. It has no effect at
+    /// `-O0` or in the development profile.
+    public var inlineAllocation = false
+    var inlinesAllocation: Bool { inlineAllocation && optimization != .none && profile != .development }
     /// Packages of the JDK that `--add-exports` and `--add-opens` name.
     public var sharedPackages: [SharedPackage]
     /// Methods to explain, as `java.util.HashMap.put`: which calls lead there.
@@ -1938,6 +1942,7 @@ private func compileExecutable(
         reflectionTablesForReflectedOnly: request.reflection == .app || request.reflection == .inferred
             || request.inferApplicationReflection,
         usesJavaIR: request.javaIR,
+        inlinesAllocation: request.inlinesAllocation,
         hidesInternalSymbols: request.swiftLibrary != nil)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
     layoutCacheHit = cachedLayout != nil

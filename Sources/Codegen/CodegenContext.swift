@@ -99,6 +99,9 @@ public struct CodegenContext: Sendable {
     public let recordsCoverage: Bool
     /// Whether methods that the optimizer's IR covers are compiled through it.
     public let usesJavaIR: Bool
+    /// Whether `new` takes cells from the thread's run without a call. See
+    /// `InlineAllocation`.
+    public let inlinesAllocation: Bool
     /// Whether the inputs supply a `java.net.spi.InetAddressResolverProvider`.
     /// Then `InetAddress.resolver()` runs the JDK's ServiceLoader path instead
     /// of the built-in resolver hook.
@@ -140,11 +143,13 @@ public struct CodegenContext: Sendable {
         hasHostResolverProvider: Bool = false,
         reflectionTablesForReflectedOnly: Bool = false,
         usesJavaIR: Bool = false,
+        inlinesAllocation: Bool = false,
         hidesInternalSymbols: Bool = false,
         isClosedProgram: Bool = true
     ) {
         self.hidesInternalSymbols = hidesInternalSymbols
         self.usesJavaIR = usesJavaIR
+        self.inlinesAllocation = inlinesAllocation
         self.recordsCoverage = recordsCoverage
         self.hasHostResolverProvider = hasHostResolverProvider
         self.reflectionTablesForReflectedOnly = reflectionTablesForReflectedOnly
@@ -359,7 +364,7 @@ extension CodegenContext {
         return [
             one("calls-exactly", callsExactly), one("nest-names", nestNames), one("call-classes", hasCallClasses),
             one("member-classes", hasMemberClasses), one("proxies", makesProxies), one("coverage", recordsCoverage),
-            one("java-ir", usesJavaIR), one("host-resolver", hasHostResolverProvider),
+            one("java-ir", usesJavaIR), one("inline-alloc", inlinesAllocation), one("host-resolver", hasHostResolverProvider),
             one("reflected-tables-only", reflectionTablesForReflectedOnly),
             one("hidden-symbols", hidesInternalSymbols), one("shared-vtable-numbers", sharesVtableNumbers),
             one("known-overrides", knowsOverrides), one("all-compiled", compiledMethods == nil),
