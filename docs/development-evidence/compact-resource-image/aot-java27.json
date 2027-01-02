@@ -1,0 +1,57 @@
+{
+  "compact": {
+    "executable_bytes": 187207064,
+    "peak_rss_bytes": 7503970304,
+    "resource_summary": {
+      "compressed_bytes_saved": 6925516,
+      "compressed_entries": 975,
+      "conservative_fallbacks": 0,
+      "deduplicated_bytes": 1621906,
+      "full_archive_roots": 1,
+      "image_payload_bytes": 2537705,
+      "mode": "compact",
+      "omitted_entries": 34287,
+      "raw_archive_bytes_retained": 688559,
+      "selected_entries": 3407,
+      "virtual_logical_roots": 74
+    },
+    "resources_bytes": 2537705,
+    "root_reasons": {
+      "compact-root: logical entries selected; original archive structure not required": 74,
+      "complete-root: application root preserves all entries": 2,
+      "complete-root: runtime or unclassified root retained": 2,
+      "full-archive: explicitly included whole-root override": 1
+    },
+    "seconds_resources_and_launcher": 16.508442997932434,
+    "seconds_total": 121.10661196708679
+  },
+  "compatible": {
+    "executable_bytes": 257036480,
+    "peak_rss_bytes": 8179761152,
+    "resource_summary": {
+      "compressed_bytes_saved": 0,
+      "compressed_entries": 0,
+      "conservative_fallbacks": 0,
+      "deduplicated_bytes": 104699117,
+      "full_archive_roots": 0,
+      "image_payload_bytes": 68073000,
+      "mode": "compatible",
+      "omitted_entries": 0,
+      "raw_archive_bytes_retained": 0,
+      "selected_entries": 37694,
+      "virtual_logical_roots": 0
+    },
+    "resources_bytes": 68073000,
+    "root_reasons": {},
+    "seconds_resources_and_launcher": 1.5929789543151855,
+    "seconds_total": 106.49211502075195
+  },
+  "difference": {
+    "executable_bytes": 69829416,
+    "resource_bytes": 65535295
+  },
+  "fixture": "fixtures/aot/target/aot.jar",
+  "jdk": "27.0.1",
+  "options": "--spring-aot=enabled --reflection=app --missing-classes=runtime",
+  "profile": "release"
+}
