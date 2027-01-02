@@ -84,6 +84,9 @@ The post-change `scripts/ci.sh` run passed 20 of 21 regression scripts. The only
 
 ## Phases 4–5: bytecode inference, metadata hints and CLI
 
+**Experimental:** `--reflection=inferred` needs `--experimental-reflection` and is not part of the Beta; its known wrong
+behaviors are in [compatibility.md](compatibility.md#experimental).
+
 The public `--reflection=inferred` mode now uses the requirement graph for
 Spring rules, metadata hints and bounded bytecode inference. The previous
 `--reflection=app` and `--reflection=full` behavior is unchanged. Inferred

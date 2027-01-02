@@ -1,7 +1,8 @@
 # Portability
 
-The compiler and generated binaries build and run on macOS 26+ arm64 and on
-Linux (x86_64 and arm64). The release CI platform is macOS arm64; Linux CI
+The Beta supports macOS 26+ arm64 and Linux arm64 ([compatibility.md](compatibility.md)). The
+compiler and generated binaries also build on Linux x86_64 and macOS x86_64, which the Beta does
+not cover. The records below describe earlier ports to them. The release CI platform is macOS arm64; Linux CI
 runs the same unit tests and portable parity gates on both architectures. The
 Linux CI image uses Swift 6.2 because `spacebound swift` emits SwiftPM
 static-library artifact bundles (SE-0482); the compiler itself still builds on
