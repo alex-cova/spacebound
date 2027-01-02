@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 NAMES = {b"ZzParam": b"P" * 600, b"ZzIface": b"I" * 600, b"ZzEnum": b"E" * 600, b"ZzConst": b"C" * 600, b"ZzMethod": b"m" * 600,
          b"ZzField": b"f" * 600, b"ZzOuter": b"O" * 600}
 MODES = [("default", []), ("release", ["--release"]), ("javair-release", ["--java-ir", "--release"]),
-         ("full", ["--reflection=full"]), ("app", ["--reflection=app"]), ("dev-full", ["--dev", "--reflection=full"])]
+         ("full", ["--reflection=full", "--experimental-reflection"]), ("app", ["--reflection=app"]), ("dev-full", ["--dev", "--reflection=full", "--experimental-reflection"])]
 
 
 def rename(data):

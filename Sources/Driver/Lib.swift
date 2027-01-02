@@ -367,6 +367,11 @@ private func compileLibrary(_ request: LibRequest) throws {
                 makesProxies: reachability.makesProxies))
         }
         try throwInputLoadFailures(universe.lazyCatalog)
+        if request.reflection == .full, !request.exactRoots, let catalog = universe.lazyCatalog {
+            try requireAllClasses(indexed: catalog.indexedBinaryNames()) {
+                universe.all[$0] != nil || universe.libNames.contains($0)
+            }
+        }
         var analyzed: [MethodRef: MethodAnalysis] = [:]
         var diagnostics: [UnsupportedDiagnostic] = []
         for ref in reachableMethods.sorted(by: methodRefLess) {

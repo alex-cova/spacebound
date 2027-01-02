@@ -131,10 +131,10 @@
         "programs": [
           {"main": "EnumBasics", "core": true},
           "EnumDispatch", "EnumInit", "EnumToken",
-          {"main": "EnumBasics", "name": "EnumBasics-reflection", "flags": ["--reflection=full"]},
-          {"main": "EnumDispatch", "name": "EnumDispatch-reflection", "flags": ["--reflection=full"]},
-          {"main": "EnumInit", "name": "EnumInit-reflection", "flags": ["--reflection=full"]},
-          {"main": "EnumToken", "name": "EnumToken-reflection", "flags": ["--reflection=full"]}
+          {"main": "EnumBasics", "name": "EnumBasics-reflection", "flags": ["--reflection=full", "--experimental-reflection"]},
+          {"main": "EnumDispatch", "name": "EnumDispatch-reflection", "flags": ["--reflection=full", "--experimental-reflection"]},
+          {"main": "EnumInit", "name": "EnumInit-reflection", "flags": ["--reflection=full", "--experimental-reflection"]},
+          {"main": "EnumToken", "name": "EnumToken-reflection", "flags": ["--reflection=full", "--experimental-reflection"]}
         ]
       }
     ],
@@ -146,11 +146,11 @@
         "programs": [
           {"main": "RecordValues", "core": true},
           "ClassPrint", {"main": "ClassUse", "exit": 1}, "BuiltinInterfaces", "InitRace",
-          {"main": "RecordValues", "name": "RecordValues-reflection", "flags": ["--reflection=full"]},
-          {"main": "ClassPrint", "name": "ClassPrint-reflection", "flags": ["--reflection=full"]},
-          {"main": "ClassUse", "name": "ClassUse-reflection", "exit": 1, "flags": ["--reflection=full"]},
-          {"main": "BuiltinInterfaces", "name": "BuiltinInterfaces-reflection", "flags": ["--reflection=full"]},
-          {"main": "InitRace", "name": "InitRace-reflection", "flags": ["--reflection=full"]}
+          {"main": "RecordValues", "name": "RecordValues-reflection", "flags": ["--reflection=full", "--experimental-reflection"]},
+          {"main": "ClassPrint", "name": "ClassPrint-reflection", "flags": ["--reflection=full", "--experimental-reflection"]},
+          {"main": "ClassUse", "name": "ClassUse-reflection", "exit": 1, "flags": ["--reflection=full", "--experimental-reflection"]},
+          {"main": "BuiltinInterfaces", "name": "BuiltinInterfaces-reflection", "flags": ["--reflection=full", "--experimental-reflection"]},
+          {"main": "InitRace", "name": "InitRace-reflection", "flags": ["--reflection=full", "--experimental-reflection"]}
         ]
       }
     ],
@@ -158,7 +158,7 @@
       {
         "gate": "check-reflection.sh",
         "sources": ["fixtures/reflection/src/**/*.java"],
-        "flags": ["--reflection=full"],
+        "flags": ["--reflection=full", "--experimental-reflection"],
         "programs": [
           {"main": "ReflectCalls", "core": true},
           "ReflFields", "ReflLookups", "ReflManyParameters", "ReflInvoke"
@@ -169,7 +169,7 @@
       {
         "gate": "check-fwprobe.sh",
         "sources": ["fixtures/fwprobe/src/*.java"],
-        "flags": ["--reflection=full"],
+        "flags": ["--reflection=full", "--experimental-reflection"],
         "isolate": true,
         "programs": [
           {"main": "FwProxy", "core": true},

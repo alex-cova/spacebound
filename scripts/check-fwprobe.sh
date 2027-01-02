@@ -38,7 +38,7 @@ check() { # name main-class
   java -cp "$dir" "$main" >"$NATIVE_OUT/$name.jvm.out" 2>"$NATIVE_OUT/$name.jvm.err"
   local jvm_exit=$?
   set -e
-  "$SPACEBOUND" build -o "$NATIVE_OUT/$name" --main-class "$main" --reflection=full \
+  "$SPACEBOUND" build -o "$NATIVE_OUT/$name" --main-class "$main" --reflection=full --experimental-reflection \
     --jdk "$JAVA_HOME" "$dir" >"$NATIVE_OUT/$name.build.log" 2>&1 || {
     echo "FAIL $name: spacebound build failed (exit $?)"; tail -5 "$NATIVE_OUT/$name.build.log"; fail=1; return
   }
@@ -71,7 +71,7 @@ check proxyclass FwProxyClass
 # TypeNotPresentException when it is read.
 isolate missingmember FwAnnoMissingMember
 set +e
-"$SPACEBOUND" build -o "$NATIVE_OUT/missingmember" --main-class FwAnnoMissingMember --reflection=full \
+"$SPACEBOUND" build -o "$NATIVE_OUT/missingmember" --main-class FwAnnoMissingMember --reflection=full --experimental-reflection \
   --jdk "$JAVA_HOME" "$NATIVE_OUT/iso-missingmember" >"$NATIVE_OUT/missingmember.build.log" 2>&1
 code=$?
 set -e

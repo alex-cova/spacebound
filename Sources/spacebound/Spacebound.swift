@@ -103,6 +103,14 @@ enum PlatformSourceChoice: String, ExpressibleByArgument, CaseIterable {
     case auto, jimage, jmod
 }
 
+func requireExperimentalReflection(_ mode: ReflectionMode?, allowed: Bool) throws {
+    if let mode, mode.isExperimental, !allowed {
+        throw ValidationError(
+            "--reflection=\(mode.rawValue) is experimental: pass --experimental-reflection too, "
+                + "or use --reflection=app")
+    }
+}
+
 struct BuildOptions: ParsableArguments {
     @Option(name: .shortAndLong, help: "Output executable path.")
     var output: String = "a.out"
@@ -146,12 +154,16 @@ struct BuildOptions: ParsableArguments {
         help: "Do not admit the built-in OpenJDK slice (e.g. java.util.ArrayList) on this build."
     )
     var noDefaultJDK: Bool = false
-    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app (the input with the main class), inferred (framework and bytecode rules) or full.")
+    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app (the input with the main class), or the experimental inferred (framework and bytecode rules) and full.")
     var reflection: ReflectionOption?
     @Option(name: .customLong("spring-aot"), help: "Start from what Spring generated ahead of time: auto (default, when the inputs have it), enabled (fail without it) or disabled.")
     var springAot: SpringAotOption = .auto
     @Flag(name: .customLong("reflection-strict"), help: "With --reflection=inferred, reject unresolved reflection sites instead of applying a bounded fallback.")
     var reflectionStrict: Bool = false
+    @Flag(
+        name: .customLong("experimental-reflection"),
+        help: "Allow the experimental modes --reflection=inferred and full.")
+    var experimentalReflection: Bool = false
     @Option(
         name: .customLong("reflection-config"),
         help: "A directory with reachability metadata that the inputs do not have (repeatable).")
@@ -203,6 +215,7 @@ struct BuildOptions: ParsableArguments {
         if reflectionStrict && reflection != .inferred {
             throw ValidationError("--reflection-strict requires --reflection=inferred")
         }
+        try requireExperimentalReflection(reflection?.mode, allowed: experimentalReflection)
         if dev && release {
             throw ValidationError("--dev and --release cannot be combined")
         }
@@ -321,7 +334,7 @@ struct SwiftLibraryCommand: ParsableCommand {
     var jdk: String?
     @Flag(name: .customLong("no-default-jdk"), help: "Do not admit the built-in OpenJDK slice on this build.")
     var noDefaultJDK: Bool = false
-    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app, inferred or full.")
+    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app, or the experimental inferred and full.")
     var reflection: ReflectionOption = .minimal
     @Option(
         name: .customLong("missing-classes"),
@@ -452,10 +465,14 @@ struct Lib: ParsableCommand {
     var packs: [String] = []
     @Option(name: .customLong("include-class"), help: "Class whose metadata shell is kept even without a root. May repeat.")
     var includeClass: [String] = []
-    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app, inferred or full.")
+    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app, or the experimental inferred and full.")
     var reflection: ReflectionOption = .minimal
     @Flag(name: .customLong("reflection-strict"), help: "With --reflection=inferred, reject unresolved reflection sites.")
     var reflectionStrict: Bool = false
+    @Flag(
+        name: .customLong("experimental-reflection"),
+        help: "Allow the experimental modes --reflection=inferred and full.")
+    var experimentalReflection: Bool = false
     @Option(
         name: .customLong("missing-classes"),
         help: "Classes no input provides: error (default) or runtime (throw NoClassDefFoundError when used)."
@@ -503,6 +520,7 @@ struct Lib: ParsableCommand {
         if reflectionStrict && reflection != .inferred {
             throw ValidationError("--reflection-strict requires --reflection=inferred")
         }
+        try requireExperimentalReflection(reflection.mode, allowed: experimentalReflection)
     }
 
     func run() throws {
@@ -530,6 +548,7 @@ struct Lib: ParsableCommand {
             defaultJDKAdmits: defaultJDK,
             targetTriple: target)
         request.platformSource = platformOption.source
+        reflection.mode.experimentalWarning.map { FileHandle.standardError.write(Data($0.utf8)) }
         try runLib(request)
     }
 }
@@ -588,10 +607,14 @@ struct PackCreate: ParsableCommand {
     var root: [String] = []
     @Option(name: .customLong("include-class"), help: "Class whose metadata shell is always kept. May repeat.")
     var includeClass: [String] = []
-    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app, inferred or full.")
+    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app, or the experimental inferred and full.")
     var reflection: ReflectionOption = .minimal
     @Flag(name: .customLong("reflection-strict"), help: "With --reflection=inferred, reject unresolved reflection sites.")
     var reflectionStrict: Bool = false
+    @Flag(
+        name: .customLong("experimental-reflection"),
+        help: "Allow the experimental modes --reflection=inferred and full.")
+    var experimentalReflection: Bool = false
     @Option(
         name: .customLong("missing-classes"),
         help: "Classes no input provides: error (default) or runtime."
@@ -625,6 +648,7 @@ struct PackCreate: ParsableCommand {
         if reflectionStrict && reflection != .inferred {
             throw ValidationError("--reflection-strict requires --reflection=inferred")
         }
+        try requireExperimentalReflection(reflection.mode, allowed: experimentalReflection)
         if inputs.isEmpty && admit.isEmpty && fromProject.isEmpty && !defaultJDK && !noDefaultJDK {
             throw ValidationError("need at least one input JAR/directory, --from-project, or --admit")
         }
@@ -658,6 +682,7 @@ struct PackCreate: ParsableCommand {
             verbose: verbose,
             statsJson: statsJson)
         request.platformSource = platformOption.source
+        reflection.mode.experimentalWarning.map { FileHandle.standardError.write(Data($0.utf8)) }
         let outcome = try runPackCreate(request)
         let action = outcome.reused ? "reused" : "created"
         print("spacebound: \(action) dependency pack \(outcome.name) "

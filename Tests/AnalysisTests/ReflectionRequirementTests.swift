@@ -96,6 +96,27 @@ struct ReflectionRequirementTests {
         #expect(result.reflection[ReflectionRequirement(.method(unused), .invocation)] == nil)
     }
 
+    @Test func jacksonMappingOfAClassLiteralIsReportedUnresolved() {
+        let asm = Asm()
+        let read = asm.methodref(
+            owner: "com/fasterxml/jackson/databind/ObjectMapper", name: "readValue",
+            desc: "(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;")
+        let json = asm.string("{}")
+        let dto = asm.klass("Dto")
+        func hi(_ value: Int) -> UInt8 { UInt8((value >> 8) & 0xFF) }
+        func lo(_ value: Int) -> UInt8 { UInt8(value & 0xFF) }
+        let code: [UInt8] = [0x01, 0x12, UInt8(json), 0x12, UInt8(dto), 0xb6, hi(read), lo(read), 0x57, 0xb1]
+        let main = asm.build(thisClass: "Main", methods: [
+            .init(access: 0x0009, name: "main", desc: "([Ljava/lang/String;)V",
+                  maxStack: 3, maxLocals: 1, code: code, handlers: []),
+        ])
+        let target = asm.build(thisClass: "Dto", methods: [])
+        let entry = MethodRef(className: "Main", name: "main", descriptor: "([Ljava/lang/String;)V")
+        let result = computeReachability(
+            entries: [entry], classes: ["Main": main, "Dto": target], inferReflection: true)
+        #expect(result.unresolvedReflection.contains { $0.operation == "Jackson.readValue" })
+    }
+
     @Test func dynamicClassNameIsReportedUnresolved() {
         let asm = Asm()
         let forName = asm.methodref(

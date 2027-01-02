@@ -41,7 +41,7 @@ check() { # name main-class [build flags...]
 
 for main in EnumBasics EnumDispatch EnumInit EnumToken; do
   check "$main" "$main"
-  check "$main-reflection" "$main" --reflection=full
+  check "$main-reflection" "$main" --reflection=full --experimental-reflection
 done
 
 if [ "$fail" = 0 ]; then echo "ENUMS PASSED"; else echo "ENUMS FAILED"; exit 1; fi

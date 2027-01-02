@@ -54,7 +54,7 @@ stress() { # name
 
 for main in ClassPrint ClassUse BuiltinInterfaces RecordValues InitRace InitOrder ClassDescriptors; do
   check "$main" "$main"
-  check "$main-reflection" "$main" --reflection=full
+  check "$main-reflection" "$main" --reflection=full --experimental-reflection
 done
 for name in ClassPrint BuiltinInterfaces InitRace InitOrder; do
   stress "$name"

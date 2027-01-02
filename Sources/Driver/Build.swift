@@ -707,8 +707,8 @@ private func computedClassNameWarning(_ sites: [ReflectionUnresolvedSite]) -> St
     }
     let more = sites.count > 10 ? "\n  and \(sites.count - 10) more" : ""
     return "spacebound: warning: \(sites.count) reflection site(s) load a class by a computed name; "
-        + "the class may be missing from the image. Use a constant name, add reachability metadata, "
-        + "or pass --reflection=full.\n" + shown.joined(separator: "\n") + more + "\n"
+        + "the class may be missing from the image. Use a constant name, or add reachability metadata "
+        + "(--reflection-config).\n" + shown.joined(separator: "\n") + more + "\n"
 }
 
 /// The build succeeds without these classes, so say which code cannot work.
@@ -1257,6 +1257,11 @@ private func compileExecutable(
             findClasses: classesNamed, summaryStore: reachCache?.summaryStore,
             verifyIncremental: verifyReachability)
         reachability = extra
+        if let catalog = universe.lazyCatalog {
+            try requireAllClasses(indexed: catalog.indexedBinaryNames()) {
+                workingClasses[$0] != nil || universe.libNames.contains($0)
+            }
+        }
     }
     reflectedClasses.formUnion(reachability.namedClasses.union(reachability.setterClasses))
     reflectedClasses.formUnion(reachability.serviceProviders)
@@ -1777,6 +1782,16 @@ private func compileExecutable(
     }
     BuildTrace.shared?.phase("warnings-and-missing-classes")
     var warnings = exportWarnings
+    var reflectionWarnings = [request.reflection.experimentalWarning]
+    if request.reflection == .inferred {
+        reflectionWarnings.append(droppedAnnotationsWarning(mainInputClasses.sorted().compactMap {
+            reachability.classes.contains($0) && !reflectedClasses.contains($0) ? workingClasses[$0] : nil
+        }))
+    }
+    for warning in reflectionWarnings.compactMap({ $0 }) {
+        writeStandardError(warning)
+        warnings.append(warning)
+    }
     if request.reflection != .full {
         let sites = computedClassNameReflectionSites(
             methods: sortedMethods,

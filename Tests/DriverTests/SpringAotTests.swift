@@ -77,6 +77,18 @@ import Testing
         #expect(off.springAotApplication == nil && off.reflection == .minimal && nothing.isEmpty)
     }
 
+    /// Detection may choose options for the user, but never an experimental reflection mode.
+    @Test func neverChoosesAnExperimentalReflectionMode() throws {
+        for files in [classes, ["a/App.class": ""], classes.merging(["spring.properties": "spring.aot.enabled=false\n"]) { a, _ in a }] {
+            let root = try directory(files)
+            defer { try? FileManager.default.removeItem(at: root) }
+            for mode in [SpringAotMode.auto, .enabled, .disabled] {
+                guard let (request, _) = try? resolve(root, mode) else { continue }
+                #expect(!request.reflection.isExperimental)
+            }
+        }
+    }
+
     @Test func refusesEnabledWithoutGeneratedClasses() throws {
         let root = try directory(["a/App.class": ""])
         defer { try? FileManager.default.removeItem(at: root) }

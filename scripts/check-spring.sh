@@ -187,7 +187,7 @@ for main in ConcurrentMaps CollectionViews BeanProperties Members TypeAnnotation
   classes=$FIX/build/$main
   mkdir -p "$classes"
   javac --release 17 -d "$classes" "$FIX/src/$main.java"
-  CHECKS+=("$main-reflection $main $classes --reflection=full")
+  CHECKS+=("$main-reflection $main $classes --reflection=full --experimental-reflection")
 done
 
 # A build keeps about one core busy for most of its time, so JOBS of them run at

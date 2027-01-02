@@ -44,7 +44,7 @@ sb_build
 fail=0
 native() { # name main-class input-dir; leaves $name.sb.{out,err,exit}
   local name=$1 main=$2 dir=$3 code
-  "$SPACEBOUND" build -o "$NATIVE_OUT/$name" --main-class "$main" --reflection=full \
+  "$SPACEBOUND" build -o "$NATIVE_OUT/$name" --main-class "$main" --reflection=full --experimental-reflection \
     --jdk "$JAVA_HOME" "$dir" >"$NATIVE_OUT/$name.build.log" 2>&1 || {
     echo "FAIL $name: spacebound build failed"; tail -20 "$NATIVE_OUT/$name.build.log"; return 1
   }

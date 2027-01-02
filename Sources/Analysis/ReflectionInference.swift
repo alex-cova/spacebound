@@ -1001,6 +1001,20 @@ private final class Engine {
                 }
             }
         }
+        // A class given as `X.class` says nothing of what the mapper does with it, its subtypes included.
+        if owner.hasPrefix("com/fasterxml/jackson/") || owner.hasPrefix("tools/jackson/"),
+            ["read", "convert", "treeTo", "construct"].contains(where: name.hasPrefix)
+        {
+            for operand in operands {
+                guard case .classType(let typeName) = operand, !typeName.hasPrefix("java/"),
+                    !typeName.hasPrefix("com/fasterxml/"), !typeName.hasPrefix("tools/jackson/"),
+                    dependencies.load(typeName) != nil
+                else { continue }
+                unresolved(offset, operation: "Jackson.\(name)",
+                    reason: "mapping of a class given as a class literal is not analyzed",
+                    scope: "members of \(typeName)", hint: "a reachability-metadata reflection entry")
+            }
+        }
         // Anonymous TypeReference subclasses initialize their generic type token.
         if name == "<init>", let file = dependencies.load(owner), let token = jacksonTokenType(file) {
             addJacksonRequirements(token, direction: .read, offset: offset)
