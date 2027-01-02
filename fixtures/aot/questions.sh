@@ -25,5 +25,6 @@ ask GET /async/Ada; ask GET /traced/Ada; ask GET /scoped; ask GET /scoped
 ask POST /authors/Ada/Notes; ask POST /authors/Grace/Bugs; ask POST /authors/Ada/Engines
 ask GET /authors; ask GET /authors/Ada; ask GET /authors/nobody; ask GET /authors/Ada/lazy
 ask GET /references/Grace
+ask GET /mapped; ask GET /annotations
 # Many at once: each tick of the clock is given out once.
 seq 40 | xargs -P 10 -I{} curl -s -m 10 "http://127.0.0.1:$PORT/greet?name=n" | grep -o 'UTC#[0-9]*' | sort -u | wc -l
