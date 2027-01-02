@@ -52,7 +52,7 @@ stress() { # name
   if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
 }
 
-for main in ClassPrint ClassUse BuiltinInterfaces RecordValues InitRace InitOrder; do
+for main in ClassPrint ClassUse BuiltinInterfaces RecordValues InitRace InitOrder ClassDescriptors; do
   check "$main" "$main"
   check "$main-reflection" "$main" --reflection=full
 done

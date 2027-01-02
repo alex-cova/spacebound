@@ -2219,6 +2219,11 @@ private func compileExecutable(
         library: request.swiftLibrary, exports: exports,
         mainMangled: mainMangled,
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
+        // The JDK's class descriptors have a cycle of initializers that only
+        // this order gets through. On the JVM the first lambda that is linked
+        // initializes this class early, which here happens at build time.
+        descriptorGuard: initGuardClass(for: "java/lang/constant/ConstantDescs", context: codegenContext)
+            .map(mangleGuard),
         context: codegenContext, generics: reachability.readsGenerics,
         charsets: reachability.convertsCharsets, otherCharsets: reachability.findsOtherCharsets, resources: resources,
         release: jdkRelease,
@@ -2859,7 +2864,7 @@ struct ResourceImage {
 
 private func launcherSource(
     library: SwiftLibrary?, exports: ExportedAPI,
-    mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool, otherCharsets: Bool,
+    mainMangled: String, mainGuard: String?, descriptorGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool, otherCharsets: Bool,
     resources: ResourceImage, release: JDKRelease?, messages: JDKMessages, outlines: [ClassOutline], sharedPackages: [SharedPackage],
     registrationSymbols: [String] = [], springAot: Bool = false
 ) -> String {
@@ -2877,6 +2882,9 @@ private func launcherSource(
     }
     if let mainGuard {
         lines.append("extern void \(mainGuard)(void);")
+    }
+    if let descriptorGuard, descriptorGuard != mainGuard {
+        lines.append("extern void \(descriptorGuard)(void);")
     }
     if generics {
         let names = GenericReflection.methods.map {
@@ -2978,6 +2986,12 @@ private func launcherSource(
             symbolOf: {
                 mangleMethod(className: $0.className, name: $0.name, descriptor: $0.descriptor)
             })).joined(separator: "\n") + "\n"
+    }
+    if let descriptorGuard {
+        lines += [
+            "    \(descriptorGuard)();",
+            "    if (spacebound_has_pending()) { spacebound_report(); spacebound_main_ended(); return 1; }",
+        ]
     }
     if let mainGuard {
         lines += [
