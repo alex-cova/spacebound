@@ -20,6 +20,44 @@ struct JDKRelease: Sendable {
     var platformSource: String = ""
 }
 
+/// What the JDK of a build says where its updates differ, for the runtime to
+/// say the same. A version number does not tell which update changed it.
+struct JDKMessages {
+    var execSaysErrorEquals = false
+    var viewAccessUnnamed = false
+    var viewHeapPlainOnly = false
+    var numberMessageKeepsBlanks = false
+}
+
+func jdkMessages(javaHome: String?, catalog: OnDemandJDKCatalog?) throws -> JDKMessages {
+    var messages = JDKMessages()
+    guard let javaHome else { return messages }
+    // The text is in the native library that starts programs.
+    for library in ["lib/libjava.dylib", "lib/libjava.so"] {
+        let url = URL(fileURLWithPath: javaHome).appendingPathComponent(library)
+        guard let data = try? Data(contentsOf: url) else { continue }
+        messages.execSaysErrorEquals = data.range(of: Data("error=%d, %s".utf8)) != nil
+    }
+    // A newer `VarForm` names the access mode in its exception.
+    if let form = try catalog?.declaration(of: "java/lang/invoke/VarForm") {
+        messages.viewAccessUnnamed = !form.pool.allEntries(source: form.thisClass).contains {
+            if case .utf8("valueFromOrdinal") = $0.entry { return true }
+            return false
+        }
+    }
+    // Every view class has the same check.
+    if let view = try catalog?.declaration(of: "java/lang/invoke/VarHandleByteArrayAsInts$ByteBufferHandle") {
+        messages.viewHeapPlainOnly = view.methods.contains { $0.name == "checkNullHeapBase" }
+    }
+    // A newer parser takes the type too, and quotes its input untrimmed.
+    if let parser = try catalog?.declaration(of: "jdk/internal/math/FloatingDecimal") {
+        messages.numberMessageKeepsBlanks = parser.methods.contains {
+            $0.name == "readJavaFormatString" && $0.descriptor.hasPrefix("(Ljava/lang/String;I)")
+        }
+    }
+    return messages
+}
+
 struct JDKAdmission: Sendable {
     var release: JDKRelease
     var provenance: [String: OpenJDKClassProvenance]
@@ -168,7 +206,6 @@ let withheldJDKPackages: [(prefix: String, reason: String)] = [
     ("jdk/internal/module/", "the runtime knows the modules of the JDK by name"),
     ("jdk/internal/loader/", "a native program loads no classes"),
     ("jdk/internal/reflect/", "the runtime calls methods for reflection"),
-    ("jdk/internal/classfile/", "writes class files, and there is no JVM to load them"),
     ("jdk/internal/org/objectweb/", "writes class files, and there is no JVM to load them"),
     ("jdk/internal/jimage/", "reads the JDK's runtime image"),
     ("jdk/internal/jrtfs/", "reads the JDK's runtime image"),

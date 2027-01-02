@@ -34,3 +34,5 @@ fixtures/post/target/
 fixtures/feed/target/
 
 springboot-demo.jar
+fixtures/aot/target/
+fixtures/aot/target-3.5/

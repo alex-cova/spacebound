@@ -63,6 +63,8 @@ private final class ParallelState<R: Sendable>: @unchecked Sendable {
     }
 }
 
+private let compilerStackSize = 16 << 20
+
 /// Run `work` over `items` with at most `width` in flight, collecting
 /// results in input order. A free worker takes the next item, so a slow one
 /// does not hold up the rest. Output and the reported error (the one of the
@@ -89,9 +91,37 @@ func parallelMap<T: Sendable, R: Sendable>(
             done.leave()
         }
         // Code generation needs more than the 512 KB of a secondary thread.
-        thread.stackSize = 16 << 20
+        thread.stackSize = compilerStackSize
         thread.start()
     }
     done.wait()
     return try state.collect()
+}
+
+/// What `onCompilerStack` hands to its thread and back, one side at a time.
+private final class StackCall<R>: @unchecked Sendable {
+    let work: () throws -> R
+    var result: Result<R, Error>?
+    init(_ work: @escaping () throws -> R) { self.work = work }
+}
+
+/// Run `work` on a thread with the stack that the compiler needs, and wait for
+/// it. The public entry points do: their caller can be a task or a test, whose
+/// thread has 512 KB, less than one frame of the unoptimized emitter and what
+/// it calls. The thread has no task-local values of the caller.
+func onCompilerStack<R>(_ work: @escaping () throws -> R) throws -> R {
+    let call = StackCall(work)
+    let done = DispatchSemaphore(value: 0)
+    let thread = Thread {
+        #if canImport(ObjectiveC)
+        autoreleasepool { call.result = Result { try call.work() } }
+        #else
+        call.result = Result { try call.work() }
+        #endif
+        done.signal()
+    }
+    thread.stackSize = compilerStackSize
+    thread.start()
+    done.wait()
+    return try call.result!.get()
 }

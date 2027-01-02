@@ -12,7 +12,6 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 import jdk.internal.util.StaticProperty;
-import sun.security.action.GetPropertyAction;
 
 /**
  * The certificates that a trust manager without a store of the program trusts:
@@ -42,10 +41,10 @@ final class TrustStoreManager {
     }
 
     private static Set<X509Certificate> read() throws Exception {
-        String name = GetPropertyAction.privilegedGetProperty("javax.net.ssl.trustStore");
+        String name = System.getProperty("javax.net.ssl.trustStore");
         if (name != null) {
-            return ofStore(name, GetPropertyAction.privilegedGetProperty("javax.net.ssl.trustStoreType", KeyStore.getDefaultType()),
-                    GetPropertyAction.privilegedGetProperty("javax.net.ssl.trustStorePassword", ""));
+            return ofStore(name, System.getProperty("javax.net.ssl.trustStoreType", KeyStore.getDefaultType()),
+                    System.getProperty("javax.net.ssl.trustStorePassword", ""));
         }
         Set<X509Certificate> all = new LinkedHashSet<>(
                 ofStore(StaticProperty.javaHome() + "/lib/security/cacerts", "PKCS12", ""));

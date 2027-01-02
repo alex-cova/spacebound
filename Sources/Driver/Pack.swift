@@ -454,6 +454,10 @@ private func jdkKeyParts(_ javaHome: String?, source: PlatformSource) -> [String
 /// then rooted into the pack's `.sbmeta`, so Spring framework code and its
 /// JDK dependencies are precompiled once and reused by other projects.
 public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutcome {
+    try onCompilerStack { try makePack(request) }
+}
+
+private func makePack(_ request: PackCreateRequest) throws -> PackCreateOutcome {
     let home = resolveJDKHome(explicit: request.jdkHome)
     return try ClassSource.$release.withValue(home.map { featureRelease(javaHome: $0) } ?? 21) {
         try createPack(request)

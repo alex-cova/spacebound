@@ -53,6 +53,69 @@ The [v9 contract](beta-subset-v9.md) says 681. That probe was never committed, s
 
 The build accepts class files of Java 5 through 27 (major 49–71). Libraries often still compile for Java 8 or earlier: `commons-logging`, `jspecify` and the copy of Objenesis in `spring-core` do. The frozen contracts named 17 and 21 only.
 
+## Ahead-of-time processed applications
+
+A Spring Boot application that the build processed ahead of time (the `process-aot` goal of the Maven plugin) builds with no options:
+
+```sh
+spacebound build -o app target/app.jar
+```
+
+`--spring-aot=auto`, the default, looks for the `__ApplicationContextInitializer` of the entry class. When it is there, the build takes `--reflection=app --missing-classes=runtime` unless they are given, and the program starts with `spring.aot.enabled=true`. Spring reads a `spring.properties` before that property: one that says `false` turns the generated code off. `enabled` fails the build without the generated code, and `disabled` leaves the program as any other.
+
+With Maven, on Spring Boot 4.0 or 3.5 (`fixtures/aot/pom.xml`):
+
+```xml
+<plugin>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-maven-plugin</artifactId>
+  <executions>
+    <execution>
+      <id>process-aot</id>
+      <goals><goal>process-aot</goal></goals>
+    </execution>
+  </executions>
+</plugin>
+```
+
+With Gradle, the AOT plugin generates the code, and the jar has to be told to hold it:
+
+```kotlin
+plugins {
+    java
+    id("org.springframework.boot") version "4.0.11"
+    id("org.springframework.boot.aot") version "4.0.11"
+}
+
+tasks.bootJar { classpath(sourceSets["aot"].output) }
+```
+
+The Gradle example was built once with Gradle 9 from the sources of `fixtures/aot` and compared with the JVM; no gate repeats it. No GraalVM is needed for either.
+
+### What is decided when
+
+Spring decides which beans exist while it generates the code. Give a profile that selects beans to the build, not to the program (`-Dspring-boot.aot.jvmArguments=-Dspring.profiles.active=formal` with Maven). Property values, `application-<profile>.properties` files of the profiles the program starts with, command line arguments and environment variables are read when the program starts, as on the JVM.
+
+The metadata and classes of the inputs decide what is in the program. Metadata for a class that only a running program can name goes to the inputs or to `--reflection-config`.
+
+### What is checked
+
+`scripts/check-spring-aot.sh` compares `fixtures/aot` with `java -Dspring.aot.enabled=true -jar` on Boot 4.0 and 3.5, on macOS arm64 with JDK 21.
+
+| Feature | State |
+|---|---|
+| Constructor injection, `@Bean` and CGLIB `@Configuration`, `@Profile` at build time, `@ConfigurationProperties` records, `@PostConstruct` | checked |
+| MVC: parameters, path variables, request bodies, exception handlers | checked |
+| Bean validation of bodies and parameters | checked |
+| Jackson records and `@JsonTypeInfo` subtypes | checked |
+| Message bundles, classpath resources, `ServiceLoader` | checked |
+| `@Transactional` with rollback, `@Async`, `@Cacheable`, aspects, JDK and scoped proxies, default methods | checked |
+| JDBC with H2, Spring Data JPA repositories, lazy collections | checked |
+| Lazy `@ManyToOne` and `@OneToOne` | not supported: Hibernate cannot define its proxy class. The build warns, and reading one before it is loaded throws `HibernateException` |
+| Spring Security, actuator, Thymeleaf, WebFlux, R2DBC, jjwt, Flyway | `check-app.sh` compares these, with hand-written options and no `--spring-aot` detection |
+| jOOQ and other libraries | not checked |
+| Libraries that need JNI entries or serialized lambdas from metadata | not supported, with a warning |
+
 ## Order of nested libraries
 
 When two libraries in a Spring Boot jar have the same class or file, Spacebound
@@ -155,6 +218,7 @@ Known limits:
 - The JDK's own classes read generic signatures. A program that asks for generic types keeps the ones that only a signature names. If the inputs do not have such a type, asking for it throws a `TypeNotPresentException`. Type-use annotations of classes, executables and type variables are not kept; asking for them returns no annotations instead of aborting.
 - `Class.getEnclosingMethod` and `getEnclosingConstructor` need metadata of the method.
 - A framework makes the objects of a program by reflection, so it needs `--reflection=app` or `--reflection=full`. `app` keeps the classes that annotations name, and one that a constant in a call of `Class.forName` names, or a text constant that is the name of a class in the inputs, but not one that only another text names, such as the class name in any other properties file. With `--reflection=app`, member and annotation tables are emitted only for the classes reflection can reach in that mode (the reflected classes, expression classes and annotation types); other classes keep their modifiers and nesting metadata but no member tables. A method that code finds by comparing its name with a constant, or looks up by a constant name on an object, stays in every class with objects. So does a method with an annotation of a library or of the program, and every member of a class that implements an annotation type. Calls through reflection of a proxy or an annotation need no code for the method. A class that the inputs name in a `.properties` file beside the class with the name of that file, after the name of a type, keeps its constructors. In a library it keeps the constructors and public setters of the classes that reachable code names. Stable framework rules keep Spring's metadata resources (`META-INF/spring.factories`, `META-INF/spring/*.imports`, and auto-configuration conditions), component-scan directories in jars, annotated handler and configuration entry points, `@ConfigurationProperties` types, Thymeleaf expression-object methods (`org.thymeleaf.expression/*` and the Spring 6 `Mvc`/`Fields`/`Themes`/`RequestDataValues` objects, plus `Mvc` delegate constructors), Spring Data repository target methods named by calls on repository interfaces, and public accessors of Spring Boot actuator/health response DTOs. `Class.getMethod` names on same-archive classes and Hibernate's validation-integrator lookup are kept by method name; the JDK's `MBeanServerBuilder` constructor remains a narrow one-off for `Class.newInstance`. Hibernate's ByteBuddy runtime-proxy provider is omitted because a native image cannot define classes, so Hibernate uses its no-proxy `BytecodeProvider`.
+- With a `--reflection` mode other than `minimal`, the build reads the metadata below `META-INF/native-image/` of every input and nested jar, and of the directories that `--reflection-config` names: `reachability-metadata.json`, `reflect-config.json`, `proxy-config.json`, `resource-config.json` and `serialization-config.json`. An entry with a condition, `typeReached` or `typeReachable`, counts once that class is in the program. A resource entry packages all resources of the inputs, whatever its pattern says. JNI entries, serialized lambdas and keys that Spacebound does not know are named in a warning and ignored. `native-image.properties` and feature classes are not run.
 - A Spring expression, as in `@Value("#{user.name.toUpperCase()}")`, can call the methods of the JDK. The build reads the names in the expressions of a program, and keeps the methods and properties with these names on the public classes of the JDK that the program has, and the classes in `T(...)` and after `new`. It finds expressions in annotations, in the strings of a class that uses `org.springframework.expression`, and between `#{` and `}` in the `.properties`, `.yml`, `.yaml` and `.xml` files of the inputs. One that the program puts together, or that comes from outside, such as an environment variable, may name a method that is not kept. A method of the JDK that Spacebound cannot compile throws `UnsupportedOperationException` when an expression calls it.
 - The value of `@Target` or `@Retention` can be read only if the program uses `ElementType` or `RetentionPolicy` itself. An annotation value that names a class outside the program throws `TypeNotPresentException` when it is read.
 - The JDK's `java.xml` stack supports the verified baseline from [`beta-subset-v12.md`](beta-subset-v12.md): DOM parsing, SAX, XPath, identity Transformer, StAX and W3C XML Schema validation (`SchemaFactory`/`Schema`/`Validator`) with default and custom providers, plus English message resources (`scripts/check-xml.sh`). DTD validation, XInclude, catalogs, non-English XML messages and other XML APIs are not verified and may trap naming the method; `--no-default-jdk` rejects XML classes as unloaded.

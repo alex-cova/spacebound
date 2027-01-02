@@ -696,6 +696,10 @@ void spacebound_channel_file_key(long long *key, int32_t *fd) {
     }
 }
 
+void spacebound_channel_file_key_array(int32_t *fd, void *key) {
+    spacebound_channel_file_key((long long *)ARRAY_DATA(key), fd);
+}
+
 // jdk.internal.access.JavaNioAccess. No buffer belongs to an arena.
 int spacebound_buffer_has_session(void *access, void *buffer) {
     (void)access;

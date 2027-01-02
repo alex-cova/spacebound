@@ -54,7 +54,7 @@ stress() { # name
   if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
 }
 
-for main in LangCore CollectionsCore ConcurrencyCore IdentityHashes MonitorNesting LocalizedDates UnicodeVersion PlatformPackages TextFiles JdkData; do
+for main in LangCore CollectionsCore ConcurrencyCore ThreadRelics IdentityHashes MonitorNesting LocalizedDates UnicodeVersion PlatformPackages TextFiles JdkData; do
   check "$main" "$main"
 done
 # Features that are final only in newer JDKs.

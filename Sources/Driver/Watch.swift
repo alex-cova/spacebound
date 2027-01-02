@@ -1,3 +1,4 @@
+import BuildSupport
 import Foundation
 
 #if canImport(Darwin)
@@ -6,7 +7,6 @@ import Dispatch
 #elseif canImport(Glibc)
 import Glibc
 import Dispatch
-import BuildSupport
 #endif
 
 /// One file's identity in a watch snapshot. Directory timestamps are
@@ -169,37 +169,6 @@ final class WatchChild: @unchecked Sendable {
     }
 }
 
-final class WatchSignalState: @unchecked Sendable {
-    private let lock = NSLock()
-    private var sources: [DispatchSourceSignal] = []
-    private var requested = false
-
-    var stopped: Bool {
-        lock.withLock { requested }
-    }
-
-    func install() {
-        for number in [SIGINT, SIGTERM] {
-            signal(number, SIG_IGN)
-            let source = DispatchSource.makeSignalSource(
-                signal: number, queue: DispatchQueue.global(qos: .utility))
-            source.setEventHandler { [weak self] in
-                guard let self else { return }
-                self.lock.withLock { self.requested = true }
-            }
-            source.resume()
-            sources.append(source)
-        }
-    }
-
-    func uninstall() {
-        for source in sources { source.cancel() }
-        sources.removeAll()
-        signal(SIGINT, SIG_DFL)
-        signal(SIGTERM, SIG_DFL)
-    }
-}
-
 /// Options for one watch/dev session. `build` is the normal build request;
 /// `programArguments` are passed to the built executable after `--`.
 public struct WatchRequest: Sendable {
@@ -250,11 +219,11 @@ public func runWatch(_ request: WatchRequest) -> Int32 {
     if let cache = build.cacheDir { excludedDirectories.append(cache) }
 
     let watcher = FileTreeWatcher(
-        paths: build.inputs + build.libs,
+        paths: build.inputs + build.libs + build.reflectionConfig,
         excludingFiles: excludedFiles, excludingDirectories: excludedDirectories)
-    let signals = WatchSignalState()
+    // The builds share this handler, and cancel themselves on the same signal.
+    let signals = BuildCancellation.shared
     signals.install()
-    defer { signals.uninstall() }
     let child = WatchChild()
     defer { child.stop(grace: request.stopTimeout) }
 
@@ -331,24 +300,24 @@ public func runWatch(_ request: WatchRequest) -> Int32 {
         if request.once {
             guard request.run else { return 0 }
             startProgram()
-            while child.isRunning && !signals.stopped {
+            while child.isRunning && signals.interruptedSignal == nil {
                 usleep(20_000)
             }
-            if signals.stopped {
+            if signals.interruptedSignal != nil {
                 child.stop(grace: request.stopTimeout)
                 return 0
             }
             let status = child.waitUntilExit()
             return status == 0 ? 0 : 1
         }
-        if !signals.stopped { handleProgramAfterBuild() }
+        if signals.interruptedSignal == nil { handleProgramAfterBuild() }
     } else if request.once {
         return 1
     }
 
     var pendingSnapshot: WatchSnapshot?
     var lastChange = Date()
-    while !signals.stopped {
+    while signals.interruptedSignal == nil {
         let now = Date()
         let current = watcher.snapshot()
         if current != baseline {
@@ -359,7 +328,7 @@ public func runWatch(_ request: WatchRequest) -> Int32 {
                 baseline = current
                 pendingSnapshot = nil
                 lastChange = now
-                if buildOnce(), !signals.stopped {
+                if buildOnce(), signals.interruptedSignal == nil {
                     handleProgramAfterBuild()
                 }
             }

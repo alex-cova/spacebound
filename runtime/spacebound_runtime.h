@@ -834,6 +834,7 @@ void spacebound_thread_run(void *thread);
 void spacebound_thread_start(void *thread);
 void spacebound_thread_set_name(void *thread, void *name);
 void spacebound_thread_set_daemon(void *thread, int daemon);
+void spacebound_thread_unsupported(void *thread);
 int spacebound_thread_is_daemon(void *thread);
 void spacebound_thread_set_priority(void *thread, int priority);
 int spacebound_thread_priority(void *thread);
@@ -1081,8 +1082,13 @@ void spacebound_print_flush(int stream);
 /// The JDK that the program was built with; the launcher gives it.
 typedef struct {
     const char *version, *runtime_version, *date, *vendor, *vendor_version;
+    // Messages that changed with an update of the JDK, so the build looks at it.
+    int exec_says_error_equals;  // "error=2, ..." for a program that does not start.
+    int view_access_unnamed; int view_heap_plain_only; int number_message_keeps_blanks;     // No message for an access that a view of bytes lacks.
 } spacebound_java_release_t;
 void spacebound_set_java_release(const spacebound_java_release_t *release);
+// A system property that the program starts with. The strings are kept.
+void spacebound_set_image_property(const char *name, const char *value);
 
 // What exported functions of a library call; see sb_library.h. The caller frees
 // the memory of buffers. In them, NULL data stands for null.

@@ -179,9 +179,7 @@ func runtimeReflectionCallClasses(
             let key = caller.name + "\t" + caller.descriptor
             guard selected.contains(key) || present.contains(key) || {
                 guard needed.contains(method.name), method.accessFlags & 0x0001 != 0,
-                    method.name != "<init>",
-                    // A call of one would end the build, as `Thread.stop` does.
-                    betaSubsetInvokeRejection(owner: name, name: method.name) == nil
+                    method.name != "<init>"
                 else { return false }
                 if isIntrinsic(
                     owner: name, name: method.name, descriptor: method.descriptor, isStatic: isStatic, isLoaded: false)
@@ -212,7 +210,6 @@ func runtimeReflectionCallClasses(
 /// has the class in C, and neither this method nor one in Java for it.
 func isMissingInRuntime(_ method: MethodRef, isStatic: Bool, catalog: OnDemandJDKCatalog) throws -> Bool {
     let (owner, name, descriptor) = (method.className, method.name, method.descriptor)
-    if owner == "java/lang/Thread", ["stop", "suspend", "resume"].contains(name) { return true }
     if try catalog.load(binary: owner) != nil { return false }
     if isIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) { return false }
     guard let added = addedMethod(caller: "", owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) else {

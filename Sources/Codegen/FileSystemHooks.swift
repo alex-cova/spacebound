@@ -80,7 +80,10 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
     case "sun/nio/ch/FileDispatcherImpl": return name == "force0" ? "spacebound_channel_force" : nil
     case "sun/nio/ch/IOUtil":
         return ["fdVal": "spacebound_channel_number", "setfdVal": "spacebound_channel_set_number"][name]
-    case fileKey: return name == "init" ? "spacebound_channel_file_key" : nil
+    // Up to JDK 24 it fills the object, and from 25 on an array that it is given.
+    case fileKey:
+        guard name == "init" else { return nil }
+        return descriptor.hasSuffix("[J)V") ? "spacebound_channel_file_key_array" : "spacebound_channel_file_key"
     case javaNioAccess:
         return [
             "hasSession": "spacebound_buffer_has_session", "isThreadConfined": "spacebound_buffer_has_session",

@@ -90,6 +90,8 @@ jobs:
       - run: swift build -c release --build-system native
       - name: Compare with the JVM
         run: scripts/check-boot.sh
+      - name: Applications that Spring processed ahead of time
+        run: scripts/check-spring-aot.sh
 
   # The public methods of java.base's classes with sample values, on the JVM
   # and natively.

@@ -2,6 +2,7 @@
 //
 
 #include "internal/common.h"
+#include "internal/core.h"
 #include "internal/gc.h"
 #include "internal/object.h"
 #include <fcntl.h>
@@ -149,7 +150,11 @@ static void exec_close(int fd) {
 
 static void exec_throw(int error, const char *what) {
     char message[256];
-    snprintf(message, sizeof message, "%s, error: %d (%s) ", what, error, strerror(error));
+    if (sb_java_release.exec_says_error_equals) {
+        snprintf(message, sizeof message, "error=%d, %s", error, strerror(error));
+    } else {
+        snprintf(message, sizeof message, "%s, error: %d (%s) ", what, error, strerror(error));
+    }
     spacebound_throw_builtin("java/io/IOException", message);
 }
 

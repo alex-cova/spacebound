@@ -533,6 +533,9 @@ static int parse_fp(void *sv, double *out_d, float *out_f, int as_float) {
     }
     const char *p = sb_string_utf8(s) + begin;
     int n = end - begin;
+    // What the message of a bad number quotes.
+    const char *shown = sb_java_release.number_message_keeps_blanks ? sb_string_utf8(s) : p;
+    int shown_n = sb_java_release.number_message_keeps_blanks ? sb_string_utf8_length(s) : n;
     if (n == 0) {
         spacebound_throw_builtin("java/lang/NumberFormatException", "empty String");
         return 0;
@@ -552,7 +555,7 @@ static int parse_fp(void *sv, double *out_d, float *out_f, int as_float) {
             }
             return 1;
         }
-        throw_fp_input(p, n);
+        throw_fp_input(shown, shown_n);
         return 0;
     }
     if (i < n && p[i] == 'I') {
@@ -564,13 +567,13 @@ static int parse_fp(void *sv, double *out_d, float *out_f, int as_float) {
             }
             return 1;
         }
-        throw_fp_input(p, n);
+        throw_fp_input(shown, shown_n);
         return 0;
     }
     int hex = i + 1 < n && p[i] == '0' && (p[i + 1] == 'x' || p[i + 1] == 'X');
     if (hex) {
         if (!fp_hex_ok(p, n)) {
-            throw_fp_input(p, n);
+            throw_fp_input(shown, shown_n);
             return 0;
         }
     } else {
@@ -580,7 +583,7 @@ static int parse_fp(void *sv, double *out_d, float *out_f, int as_float) {
             return 0;
         }
         if (ok != 1) {
-            throw_fp_input(p, n);
+            throw_fp_input(shown, shown_n);
             return 0;
         }
     }

@@ -2,7 +2,8 @@
 # python3 make.py <build directory> <JDK home> <spring-boot-loader jar>
 # Both libraries have the class `dup.Which` and the file `dup/which.txt`, and
 # the classpath index lists them the other way round than the jar has them.
-# The third library has classes and files for several releases of Java.
+# The third library has classes and files for several releases of Java. The
+# first has classes that only its reachability metadata names.
 import sys,zipfile,io,pathlib,subprocess,os,shutil
 S=pathlib.Path(__file__).resolve().parent
 P=pathlib.Path(sys.argv[1]); J=pathlib.Path(sys.argv[2])/'bin'; loader=sys.argv[3]

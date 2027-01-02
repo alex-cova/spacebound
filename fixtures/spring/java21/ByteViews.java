@@ -19,10 +19,11 @@ public class ByteViews {
     private static final VarHandle ARRAY_DOUBLE = MethodHandles.byteArrayViewVarHandle(double[].class, ByteOrder.BIG_ENDIAN);
 
     public static void main(String[] args) throws Exception {
-        buffer("heap", ByteBuffer.allocate(48));
+        // Newer JDKs refuse atomic access to a buffer in an array.
+        attempt("heap", () -> buffer("heap", ByteBuffer.allocate(48)));
         buffer("direct", ByteBuffer.allocateDirect(48));
-        buffer("slice", ByteBuffer.allocate(64).position(8).slice());
-        array();
+        attempt("slice", () -> buffer("slice", ByteBuffer.allocate(64).position(8).slice()));
+        attempt("array", () -> array());
         fails();
         order(args.length == 0 ? "BIG_ENDIAN" : args[0]);
         threads();
@@ -34,7 +35,7 @@ public class ByteViews {
         System.out.println(name + " " + HexFormat.of().formatHex(bytes));
     }
 
-    private static void buffer(String name, ByteBuffer buffer) {
+    private static String buffer(String name, ByteBuffer buffer) {
         SHORT_BIG.set(buffer, 1, (short) -2);
         CHAR_LITTLE.setVolatile(buffer, 4, 'é');
         INT_BIG.set(buffer, 7, 0x01020304);
@@ -57,9 +58,10 @@ public class ByteViews {
         INT_LITTLE.getAndAdd(buffer, 12, 1);
         LONG_BIG.set(buffer, 24, 'x');
         show(name, buffer);
+        return "done";
     }
 
-    private static void array() {
+    private static String array() {
         byte[] bytes = new byte[24];
         ARRAY_INT.set(bytes, 3, 0x0a0b0c0d);
         ARRAY_INT.setVolatile(bytes, 8, 40);
@@ -69,6 +71,7 @@ public class ByteViews {
         System.out.println((long) ARRAY_LONG.getAndSet(bytes, 16, 6L) + " " + (long) ARRAY_LONG.get(bytes, 16) + " " + read);
         ARRAY_DOUBLE.set(bytes, 16, 1.25f);
         System.out.println((double) ARRAY_DOUBLE.getVolatile(bytes, 16) + " " + HexFormat.of().formatHex(bytes));
+        return "done";
     }
 
     private interface Try {
@@ -95,6 +98,10 @@ public class ByteViews {
         attempt("not aligned in an array", () -> (int) ARRAY_INT.getAndAdd(bytes, 1, 1));
         attempt("adding to a short", () -> (short) SHORT_BIG.getAndAdd(buffer, 2, (short) 1));
         attempt("adding to a double", () -> (double) DOUBLE_LITTLE.getAndAdd(buffer, 0, 1.0));
+        attempt("volatile write to read only", () -> { INT_BIG.setVolatile(readOnly, 0, 1); return null; });
+        attempt("volatile past the limit", () -> (int) INT_BIG.getVolatile(buffer, 9));
+        attempt("plain compare on a heap buffer", () -> INT_BIG.weakCompareAndSetPlain(buffer, 0, 0, 1));
+        attempt("plain compare in an array", () -> ARRAY_INT.weakCompareAndSetPlain(bytes, 0, 0, 1));
         attempt("no buffer", () -> (int) INT_BIG.get((ByteBuffer) null, 0));
     }
 

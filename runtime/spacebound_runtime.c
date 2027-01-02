@@ -5751,8 +5751,37 @@ void *spacebound_class_for_name(void *nameStr) {
         slashed |= strcmp(buf, primitives[i]) == 0;
     }
     spacebound_class_t *found = slashed ? NULL : sb_lookup_class(buf);
-    if (!found && buf[0] == '[') {
-        found = spacebound_array_class(buf);
+    if (!found && !slashed && buf[0] == '[') {
+        // The name is one element after the brackets, and that class is there.
+        char *element = buf + strspn(buf, "[");
+        size_t length = strlen(element);
+        if (element[0] == 'L' && length > 2 && strchr(element, ';') == element + length - 1) {
+            element[length - 1] = '\0';
+            int primitive = 0;
+            for (int i = 0; i < (int)(sizeof(primitives) / sizeof(primitives[0])); i++) {
+                primitive |= strcmp(element + 1, primitives[i]) == 0;
+            }
+            if (!primitive && sb_lookup_class(element + 1)) {
+                element[length - 1] = ';';
+                found = spacebound_array_class(buf);
+            } else {
+                // The JVM names the element that is missing.
+                for (char *c = element + 1; *c; c++) {
+                    *c = *c == '/' ? '.' : *c;
+                }
+                spacebound_throw_builtin("java/lang/ClassNotFoundException", element + 1);
+                free(buf);
+                return NULL;
+            }
+        } else if (length == 1) {
+            found = spacebound_array_class(buf);
+        }
+        if (!found) {
+            // And a name that is not well formed with slashes.
+            spacebound_throw_builtin("java/lang/ClassNotFoundException", buf);
+            free(buf);
+            return NULL;
+        }
     }
     free(buf);
     if (!found) {
@@ -9726,6 +9755,12 @@ void spacebound_thread_set_name(void *thread, void *name) {
         spacebound_main_thread.name = NULL;
     }
     set_thread_name(thread, name);
+}
+
+// `stop`, `suspend` and `resume`.
+void spacebound_thread_unsupported(void *thread) {
+    (void)thread;
+    spacebound_throw_builtin("java/lang/UnsupportedOperationException", NULL);
 }
 
 int spacebound_thread_is_daemon(void *thread) {
@@ -19308,8 +19343,11 @@ int64_t spacebound_view_access(
         abort();
     }
     int width = sb_primitive_width(kind);
-    if ((width == 2 && operation > 1) || ((kind == 'F' || kind == 'D') && operation > 4)) {
-        spacebound_throw_builtin("java/lang/UnsupportedOperationException", method);
+    // Newer JDKs have plain access only for a view of a byte array.
+    if ((width == 2 && operation > 1) || ((kind == 'F' || kind == 'D') && operation > 4)
+        || (!is_buffer && (letters & 16) && sb_java_release.view_heap_plain_only)) {
+        spacebound_throw_builtin(
+            "java/lang/UnsupportedOperationException", sb_java_release.view_access_unnamed ? NULL : method);
         return 0;
     }
     field_value_t values[2] = {{kind, 0}, {kind, 0}};
@@ -19319,6 +19357,11 @@ int64_t spacebound_view_access(
         if (spacebound_pending) {
             return 0;
         }
+    }
+    // Newer JDKs give a buffer in an array plain access only, and look for that first.
+    if (is_buffer && bytes && (letters & 16) && sb_java_release.view_heap_plain_only) {
+        spacebound_throw_builtin("java/lang/IllegalStateException", "Atomic access not supported for heap buffer");
+        return 0;
     }
     if (!is_buffer) {
         start = MEMORY_BASE;

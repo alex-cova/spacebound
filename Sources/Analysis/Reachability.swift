@@ -1463,6 +1463,15 @@ public final class ReachabilitySession {
         }
         if hint.source == nil { noteInitialized(hint.type, makesObjects: false) }
         result.namedClasses.insert(hint.type)
+        if hint.relatedClasses, let file = hierarchy.classes[hint.type] {
+            for name in file.memberClasses + file.permittedSubclasses + file.nestMembers {
+                ensureLoaded(name)
+                guard hierarchy.isLoaded(name) else { continue }
+                noteClass(name)
+                result.namedClasses.insert(name)
+            }
+        }
+        if hint.allocates { noteObjects(of: hint.type) }
         if hint.allConstructors { rules.rootConfigurationMethods(of: hint.type) }
         if hint.allFields || hint.publicFields || !hint.fields.isEmpty {
             let names = Set(hint.fields)
@@ -2198,10 +2207,17 @@ public final class ReachabilitySession {
     /// to its own way to trace if `java.util.logging` cannot be used.
     func classForName(
         _ text: Int, at position: Int, in code: CodeAttribute, of classFile: ClassFile
-    ) -> String? {
-        guard let text = try? classFile.pool.utf8(at: text, source: classFile.thisClass), !text.hasPrefix("["),
+    ) -> (name: String, isElement: Bool)? {
+        guard var text = try? classFile.pool.utf8(at: text, source: classFile.thisClass),
             text != "org.aspectj.weaver.tools.Jdk14TraceFactory"
         else { return nil }
+        // The name of an array class needs the class of its elements.
+        let isElement = text.hasPrefix("[")
+        if isElement {
+            let element = text.drop { $0 == "[" }
+            guard element.count > 2, element.hasPrefix("L"), element.hasSuffix(";") else { return nil }
+            text = String(element.dropFirst().dropLast())
+        }
         let name = text.replacingOccurrences(of: ".", with: "/")
         // The program can pass the name on before something looks it up.
         // A framework library often contains class names as plain text, such
@@ -2212,7 +2228,7 @@ public final class ReachabilitySession {
             let sameInput = isSameArchive(classFile.thisClass, name) ?? false
             if fromApplication || sameInput {
                 ensureLoaded(name)
-                if hierarchy.isLoaded(name) { return name }
+                if hierarchy.isLoaded(name) { return (name, isElement) }
             }
         }
         // `forName(name, initialize, loader)` has the other arguments in between.
@@ -2221,7 +2237,7 @@ public final class ReachabilitySession {
             case (.invokestatic, .constantPool(let index)):
                 guard let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
                 else { return nil }
-                if target.owner == "java/lang/Class", target.name == "forName" { return name }
+                if target.owner == "java/lang/Class", target.name == "forName" { return (name, isElement) }
                 guard target.descriptor.hasPrefix("()") else { return nil }
             case (.invokevirtual, .constantPool(let index)):
                 guard let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
@@ -2229,7 +2245,7 @@ public final class ReachabilitySession {
                 if target.owner == "java/lang/ClassLoader", target.name == "loadClass",
                     target.descriptor.hasPrefix("(Ljava/lang/String;")
                 {
-                    return name
+                    return (name, isElement)
                 }
                 guard target.descriptor == "()Ljava/lang/ClassLoader;" else { return nil }
             case (.ldc, .constantPool(let index)), (.ldcW, .constantPool(let index)):
@@ -2973,7 +2989,11 @@ public final class ReachabilitySession {
                             follow(hint)
                         }
                     }
-                    if let name = classForName(text, at: position, in: code, of: classFile) {
+                    let named = classForName(text, at: position, in: code, of: classFile)
+                    if let named, named.isElement {
+                        // Nothing makes or initializes an element by this.
+                        if !isPlatformClassName(classFile.thisClass) { noteClass(named.name) }
+                    } else if let name = named?.name {
                         if keepsNamedConstructors {
                             noteClass(name)
                             keepConstructors(of: name)

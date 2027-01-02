@@ -44,6 +44,16 @@ public struct BuildRequest: Sendable {
     public var reflection: ReflectionMode
     /// In inferred mode, unresolved reflection sites fail instead of falling back.
     public var reflectionStrict: Bool
+    /// Directories with reachability metadata that the inputs do not have.
+    public var reflectionConfig: [String] = []
+    public var springAot: SpringAotMode = .disabled
+    /// Whether `reflection` and `missingClasses` were chosen, so that a Spring
+    /// application keeps them.
+    public var reflectionGiven = false
+    public var missingClassesGiven = false
+    /// The application that starts from Spring's generated code, as resolved
+    /// from `springAot`.
+    var springAotApplication: String?
     public var optimization: OptimizationLevel
     /// Which compilation profile (`--dev`, `--release`, or the established default) runs.
     public var profile: CompilationProfile
@@ -334,6 +344,10 @@ private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
 /// With a cache directory, a build whose inputs, options and tools are those
 /// of the last one to the same `-o` does nothing.
 public func runBuild(_ request: BuildRequest) throws {
+    try onCompilerStack { try build(request) }
+}
+
+private func build(_ request: BuildRequest) throws {
     BuildCancellation.shared.install()
     try BuildCancellation.shared.check()
     var request = request
@@ -399,6 +413,7 @@ public func runBuild(_ request: BuildRequest) throws {
             return
         }
         try BuildCancellation.shared.check()
+        if request.swiftLibrary == nil { try resolveSpringAot(&request, warn: { writeStandardError($0 + "\n") }) }
         BuildTrace.shared?.phase("fingerprint")
         let fingerprintStarted = Date()
         let digests = DigestCache(
@@ -697,6 +712,32 @@ private func computedClassNameWarning(_ sites: [ReflectionUnresolvedSite]) -> St
 }
 
 /// The build succeeds without these classes, so say which code cannot work.
+/// Associations of one entity that Hibernate loads lazily stand behind a proxy
+/// class, which it would have to define while the program runs.
+private func lazyProxyWarning(_ classes: [ClassFile]) -> String? {
+    var fields: [String] = []
+    for file in classes {
+        for field in file.fields {
+            let annotations = (try? runtimeAnnotations(
+                of: field.attributes, pool: file.pool, source: file.thisClass)) ?? []
+            let lazy = annotations.contains { annotation in
+                (annotation.type.hasSuffix("jakarta/persistence/ManyToOne")
+                    || annotation.type.hasSuffix("jakarta/persistence/OneToOne"))
+                    && annotation.members.contains {
+                        if case .enumConst(_, "LAZY") = $0.value { return $0.name == "fetch" }
+                        return false
+                    }
+            }
+            if lazy { fields.append("\(file.thisClass.replacingOccurrences(of: "/", with: ".")).\(field.name)") }
+        }
+    }
+    guard !fields.isEmpty else { return nil }
+    let more = fields.count > 5 ? " and \(fields.count - 5) more" : ""
+    return "spacebound: warning: Hibernate cannot make lazy proxies in a native program. Reading "
+        + "\(fields.prefix(5).joined(separator: ", "))\(more) before it is loaded throws HibernateException; "
+        + "fetch it with the query, or eagerly\n"
+}
+
 private func missingClassesWarning(_ names: Set<String>) -> String? {
     guard !names.isEmpty else { return nil }
     let shown = names.sorted().prefix(10).map(dotted).joined(separator: ", ")
@@ -936,7 +977,16 @@ private func compileExecutable(
     // that a framework later loads by that name. Library text can do the
     // same only in a direct `Class.forName` call.
     let applicationClasses = reflectedClasses
-    let metadataHints = request.reflection == .minimal ? [] : try reachabilityHints(request.inputs, catalog: resourceCatalog)
+    if request.reflection == .minimal && !request.reflectionConfig.isEmpty {
+        throw BuildError.io("--reflection-config needs --reflection=app, inferred or full")
+    }
+    var ignoredMetadata: [String] = []
+    let metadataHints = request.reflection == .minimal ? [] : try reachabilityHints(
+        request.inputs, catalog: resourceCatalog, configuration: request.reflectionConfig,
+        warn: {
+            ignoredMetadata.append($0)
+            writeStandardError($0 + "\n")
+        })
     let givenNames = Set(workingClasses.keys)
     lazy var inputNames = givenNames.union(resourceCatalog?.indexedBinaryNames() ?? [])
     if applicationInference {
@@ -1525,6 +1575,11 @@ private func compileExecutable(
             "reflection_requirements": reflectionReport(inferredRequirements),
             "reflection_all_roots": Set(allRequirements.keys.map(\.target)).count,
             "reflection_metadata_targets": metadataOnlyTargets.count,
+            "reachability_metadata": [
+                "files": Set(metadataHints.compactMap(\.source)).sorted(),
+                "ignored": ignoredMetadata,
+            ] as [String: Any],
+            "spring_aot": springAotReport(request, classes: reachability.classes),
             "reflection_application_methods": applicationRoots.map { ReflectionTarget.method($0).identity }.sorted(),
             "reflection_unresolved": reflectionUnresolvedReport(reachability.unresolvedReflection),
             "reflection_roots_by_reason": reflectionRootsByReason(allRequirements),
@@ -1766,6 +1821,12 @@ private func compileExecutable(
             writeStandardError(warning)
             warnings.append(warning)
         }
+    }
+    if reachability.classes.contains("org/hibernate/Hibernate"),
+        let warning = lazyProxyWarning(reachability.classes.sorted().compactMap { workingClasses[$0] })
+    {
+        writeStandardError(warning)
+        warnings.append(warning)
     }
     BuildTrace.shared?.phase("layout")
     let layoutStarted = Date()
@@ -2158,9 +2219,15 @@ private func compileExecutable(
         library: request.swiftLibrary, exports: exports,
         mainMangled: mainMangled,
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
+        // The JDK's class descriptors have a cycle of initializers that only
+        // this order gets through. On the JVM the first lambda that is linked
+        // initializes this class early, which here happens at build time.
+        descriptorGuard: initGuardClass(for: "java/lang/constant/ConstantDescs", context: codegenContext)
+            .map(mangleGuard),
         context: codegenContext, generics: reachability.readsGenerics,
         charsets: reachability.convertsCharsets, otherCharsets: reachability.findsOtherCharsets, resources: resources,
         release: jdkRelease,
+        messages: try jdkMessages(javaHome: jdkRelease?.javaHome, catalog: jdkCatalog),
         outlines: try codegenContext.hasMemberClasses
             ? jdkCatalog.map { try outlines(of: reachability.classes, classes: reachability.classes.compactMap { workingClasses[$0] }, catalog: $0) } ?? []
             : [],
@@ -2168,7 +2235,7 @@ private func compileExecutable(
         registrationSymbols: Array(Set(
             moduleNames.map { "sb_registration_\(mangleComponent($0))" }
             + universe.libNames.map { "sb_registration_\(mangleComponent($0))" }
-        )).sorted())
+        )).sorted(), springAot: request.springAotApplication != nil)
     BuildTrace.shared?.phase("resource-hash-and-support-digests")
     var resourceHash = SHA256.Digest()
     resources.data.withUnsafeBytes { resourceHash.update($0) }
@@ -2797,9 +2864,9 @@ struct ResourceImage {
 
 private func launcherSource(
     library: SwiftLibrary?, exports: ExportedAPI,
-    mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool, otherCharsets: Bool,
-    resources: ResourceImage, release: JDKRelease?, outlines: [ClassOutline], sharedPackages: [SharedPackage],
-    registrationSymbols: [String] = []
+    mainMangled: String, mainGuard: String?, descriptorGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool, otherCharsets: Bool,
+    resources: ResourceImage, release: JDKRelease?, messages: JDKMessages, outlines: [ClassOutline], sharedPackages: [SharedPackage],
+    registrationSymbols: [String] = [], springAot: Bool = false
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
         vtableIndex(of: name, descriptor: descriptor, in: context) ?? -1
@@ -2815,6 +2882,9 @@ private func launcherSource(
     }
     if let mainGuard {
         lines.append("extern void \(mainGuard)(void);")
+    }
+    if let descriptorGuard, descriptorGuard != mainGuard {
+        lines.append("extern void \(descriptorGuard)(void);")
     }
     if generics {
         let names = GenericReflection.methods.map {
@@ -2869,7 +2939,8 @@ private func launcherSource(
             release.javaVersion, release.javaRuntimeVersion, release.javaVersionDate, release.implementor,
             release.implementorVersion,
         ].map { "\"\(cEscape($0))\"" }
-        lines.append("static const spacebound_java_release_t java_release = {\(texts.joined(separator: ", "))};")
+        let flags = [messages.execSaysErrorEquals, messages.viewAccessUnnamed, messages.viewHeapPlainOnly, messages.numberMessageKeepsBlanks].map { $0 ? "1" : "0" }
+        lines.append("static const spacebound_java_release_t java_release = {\((texts + flags).joined(separator: ", "))};")
     }
     let beforeMain = lines.count
     lines += [
@@ -2880,6 +2951,7 @@ private func launcherSource(
         lines.append("    spacebound_keep_registrations(sb_keep_registrations, \(registrationSymbols.count));")
     }
     if release != nil { lines.append("    spacebound_set_java_release(&java_release);") }
+    if springAot { lines.append("    spacebound_set_image_property(\"spring.aot.enabled\", \"true\");") }
     if generics { lines.append("    spacebound_register_generics(&generics);") }
     if charsets {
         let all = converters + [otherCharsets ? finder : "NULL"]
@@ -2914,6 +2986,12 @@ private func launcherSource(
             symbolOf: {
                 mangleMethod(className: $0.className, name: $0.name, descriptor: $0.descriptor)
             })).joined(separator: "\n") + "\n"
+    }
+    if let descriptorGuard {
+        lines += [
+            "    \(descriptorGuard)();",
+            "    if (spacebound_has_pending()) { spacebound_report(); spacebound_main_ended(); return 1; }",
+        ]
     }
     if let mainGuard {
         lines += [

@@ -15,5 +15,9 @@ public class Main {
         for (Named named : ServiceLoader.load(Named.class)) System.out.println("service " + named.name());
         System.out.println("release " + mr.Version.value() + " " + new mr.Holder().value());
         System.out.println("release resource " + text(loader.getResourceAsStream("mr/version.txt")));
+        // The names are made while running, so only the library's metadata keeps the classes.
+        System.out.println("metadata " + Class.forName(String.join(".", "hidden", "Reached")).getDeclaredConstructor().newInstance());
+        var sent = Class.forName(String.join(".", "hidden", "Sent"));
+        System.out.println("serializable " + ObjectStreamClass.lookup(sent).getSerialVersionUID());
     }
 }

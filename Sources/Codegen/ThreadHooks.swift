@@ -37,6 +37,8 @@ func threadFunction(name: String, descriptor: String) -> String? {
     case ("start", "()V"): return "spacebound_thread_start"
     case ("join", "(J)V"): return "spacebound_thread_join_millis"
     case ("interrupt", "()V"): return "spacebound_thread_interrupt"
+    // The JDK refuses all three since release 20.
+    case ("stop", "()V"), ("suspend", "()V"), ("resume", "()V"): return "spacebound_thread_unsupported"
     case ("isInterrupted", "()Z"): return "spacebound_thread_is_interrupted"
     case ("getId", "()J"), ("threadId", "()J"): return "spacebound_thread_id"
     case ("getContextClassLoader", "()Ljava/lang/ClassLoader;"): return "spacebound_thread_context_class_loader"

@@ -158,6 +158,8 @@ struct SummaryWriter {
         bool(value.queryMethods)
         bool(value.queryPublicMethods)
         bool(value.queryConstructors)
+        bool(value.relatedClasses)
+        bool(value.allocates)
         bool(value.queryPublicConstructors)
         bool(value.requestsResources)
         strings(value.resourcePatterns)
@@ -264,6 +266,7 @@ struct SummaryReader {
         }
         guard let fields = strings(), let allFields = bool(), let publicFields = bool(),
             let queryMethods = bool(), let queryPublicMethods = bool(), let queryConstructors = bool(),
+            let relatedClasses = bool(), let allocates = bool(),
             let queryPublicConstructors = bool(), let requestsResources = bool(),
             let resourcePatterns = strings(), let proxyInterfaces = strings()
         else { return nil }
@@ -282,6 +285,8 @@ struct SummaryReader {
         hint.queryMethods = queryMethods
         hint.queryPublicMethods = queryPublicMethods
         hint.queryConstructors = queryConstructors
+        hint.relatedClasses = relatedClasses
+        hint.allocates = allocates
         hint.queryPublicConstructors = queryPublicConstructors
         hint.requestsResources = requestsResources
         hint.resourcePatterns = resourcePatterns
