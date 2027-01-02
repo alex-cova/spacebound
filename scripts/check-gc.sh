@@ -120,6 +120,18 @@ if [ -x "$NATIVE_OUT/InlineAlloc" ]; then
   run "heap limit" InlineAlloc SPACEBOUND_MAX_HEAP=32M
 fi
 
+# Blocking calls while the world stops, with the lock on the way into and out
+# of them and without it.
+check GcTransitions
+if [ -x "$NATIVE_OUT/GcTransitions" ]; then
+  run "stress=1000" GcTransitions GC_TRANSITIONS_SMALL=1 SPACEBOUND_GC_STRESS=1000 SPACEBOUND_GC_VERIFY=1
+fi
+if [ -x "$NATIVE_OUT/GcTransitions" ]; then
+  run "fast safe regions" GcTransitions SPACEBOUND_GC_FAST_SAFE=1
+  run "fast safe regions, verify" GcTransitions SPACEBOUND_GC_FAST_SAFE=1 SPACEBOUND_GC_VERIFY=1
+  run "fast safe regions, stress=1000" GcTransitions GC_TRANSITIONS_SMALL=1 SPACEBOUND_GC_FAST_SAFE=1 SPACEBOUND_GC_STRESS=1000 SPACEBOUND_GC_VERIFY=1
+fi
+
 # A heap limit raises a catchable OutOfMemoryError and collection recovers.
 "$SPACEBOUND" build -o "$NATIVE_OUT/HeapLimit" --main-class HeapLimit \
   --jdk "$JAVA_HOME" "$CLASSES" >"$NATIVE_OUT/HeapLimit.build.log" 2>&1 || {

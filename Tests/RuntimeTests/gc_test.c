@@ -5,7 +5,52 @@
 #define _GNU_SOURCE
 #endif
 #define SB_GC_TESTING // sb_gc_test_map_limit
+// Stalls a thread between the two steps of entering or leaving a safe region,
+// where the collector must not miss it. See SB_GC_RACE in sb_gc.h.
+#include <errno.h>
+#include <sched.h>
+#include <stdlib.h>
+#include <unistd.h>
+static _Thread_local unsigned race_seed = 1;
+static int races; // stall now
+static _Thread_local int stall_until_stop; // in the next transition
+static int stop_has_begun(void);
+
+// Ends the test when it hangs. A sanitizer needs more time: GC_TEST_SLOW=10.
+static void watchdog(unsigned seconds) {
+    const char *slow = getenv("GC_TEST_SLOW");
+    alarm(seconds * (slow ? (unsigned)atoi(slow) : 1));
+}
+static void race(void) {
+    if (stall_until_stop) {
+        int saved = errno;
+        stall_until_stop = 0;
+        while (!stop_has_begun()) {
+            sched_yield();
+        }
+        usleep(2000); // until the collector waits for this thread
+        errno = saved;
+        return;
+    }
+    if (!races) {
+        return;
+    }
+    int saved = errno; // the test below is of the collector's code, not of this
+    race_seed = race_seed * 1103515245u + 12345u;
+    switch (race_seed >> 16 & 15) {
+    case 0: usleep(20); break;
+    case 1: case 2: case 3: sched_yield(); break;
+    default: break;
+    }
+    errno = saved;
+}
+#define SB_GC_RACE() race()
+
 #include "sb_gc.h"
+
+static int stop_has_begun(void) {
+    return atomic_load(&sb_gc_collecting);
+}
 #include <unistd.h>
 
 typedef struct node {
@@ -686,6 +731,191 @@ static void test_threads(void) {
     check(sb_gc_live == 0, "cells that threads owned and did not use are free again");
 }
 
+// Threads go in and out of safe regions, as around blocking calls, while the
+// world is stopped over and over. None may run while it is stopped, and what
+// one keeps on its stack survives, moved or not. With and without the lock on
+// the way (SPACEBOUND_GC_FAST_SAFE).
+static atomic_int world_is_stopped, ran_while_stopped, transients;
+
+static void still_stopped(void) {
+    if (atomic_load(&world_is_stopped)) {
+        atomic_fetch_add(&ran_while_stopped, 1);
+    }
+}
+
+static void *blocker(void *arg) {
+    sb_gc_thread_t *t = arg;
+    void *volatile base = NULL;
+    sb_gc_thread_begin(t, (char *)__builtin_frame_address(0) + 2 * sizeof(void *));
+    race_seed = (unsigned)(uintptr_t)t;
+    for (int round = 0; round < 30; round++) {
+        int64_t seed = (int64_t)(uintptr_t)t + round;
+        node_t *volatile list = numbered_list(seed);
+        base = list;
+        for (int call = 0; call < 40; call++) {
+            still_stopped();
+            sb_gc_enter_safe();
+            if (call % 7 == 0) {
+                sb_gc_enter_safe(); // one region in another
+                sb_gc_leave_safe();
+            }
+            if (call % 13 == 0) {
+                usleep(30);
+            }
+            errno = call;
+            sb_gc_leave_safe();
+            if (errno != call) {
+                atomic_fetch_add(&transients, 1);
+            }
+            still_stopped();
+            sb_gc_check();
+        }
+        sb_gc_alloc((size_t)(round * 97 % 4000), SB_GC_ATOMIC);
+        int i = LIST;
+        for (node_t *n = base; n; n = n->next) {
+            damaged |= n->value != seed + --i;
+        }
+        damaged |= i != 0;
+    }
+    sb_gc_remove_thread(t);
+    return NULL;
+}
+
+static atomic_int blockers_left;
+
+static void *counted_blocker(void *arg) {
+    blocker(arg);
+    atomic_fetch_sub(&blockers_left, 1);
+    return NULL;
+}
+
+static void test_safe_regions(int fast) {
+    sb_gc_self->stack_base = NULL;
+    sb_gc_fast_safe = fast; // no other thread now
+    sb_gc_moves = 1;
+    races = 1;
+    damaged = 0;
+    atomic_store(&ran_while_stopped, 0);
+    atomic_store(&transients, 0);
+    watchdog(120); // a lost wakeup hangs
+    size_t before = sb_gc_cycles, stops = 0;
+    for (int batch = 0; batch < 3; batch++) {
+        pthread_t threads[WORKERS];
+        atomic_store(&blockers_left, WORKERS);
+        for (int i = 0; i < WORKERS; i++) {
+            if (pthread_create(&threads[i], NULL, counted_blocker, sb_gc_add_thread(NULL)) != 0) {
+                check(0, "threads start");
+                return;
+            }
+        }
+        while (atomic_load(&blockers_left) > 0) {
+            if (stops++ % 4 == 0) {
+                sb_gc_collect();
+            } else if (sb_gc_pause_world()) {
+                atomic_store(&world_is_stopped, 1);
+                usleep(40);
+                atomic_store(&world_is_stopped, 0);
+                sb_gc_resume_world();
+            }
+            if (stops % 3 == 0) {
+                sched_yield();
+            }
+        }
+        sb_gc_enter_safe();
+        for (int i = 0; i < WORKERS; i++) {
+            pthread_join(threads[i], NULL);
+        }
+        sb_gc_leave_safe();
+    }
+    alarm(0);
+    races = 0;
+    sb_gc_moves = 0;
+    check(!atomic_load(&ran_while_stopped), "no thread runs while the world is stopped");
+    check(!atomic_load(&transients), "leaving a safe region keeps errno");
+    check(!damaged, "what a blocked thread holds survives");
+    check(sb_gc_cycles > before + 10 && stops > 40, "the world stopped often meanwhile");
+    check(atomic_load(&sb_gc_running) == 1, "the count of running threads is exact");
+}
+
+// The orders that a transition and a stop can take, one thread and one stop at
+// a time, so that a missing wakeup or a missing look at the flag shows every
+// time: as a hang that the alarm ends, or as a thread that went on.
+enum { ENTERS_DURING_STOP, LEAVES_DURING_STOP, LEAVES_AS_STOP_BEGINS, HANDSHAKES };
+static int to_thread[2];
+static atomic_int handshake, thread_ready, went_on;
+
+static void *partner(void *arg) {
+    sb_gc_thread_t *t = arg;
+    sb_gc_thread_begin(t, (char *)__builtin_frame_address(0) + 2 * sizeof(void *));
+    int order = atomic_load(&handshake);
+    char byte;
+    if (order == ENTERS_DURING_STOP) {
+        atomic_store(&thread_ready, 1);
+        while (!stop_has_begun()) {
+        }
+        usleep(2000); // the collector waits by now
+        sb_gc_enter_safe();
+        (void)!read(to_thread[0], &byte, 1); // written once the world was stopped
+        sb_gc_leave_safe();
+    } else {
+        sb_gc_enter_safe();
+        atomic_store(&thread_ready, 1);
+        (void)!read(to_thread[0], &byte, 1);
+        stall_until_stop = order == LEAVES_AS_STOP_BEGINS;
+        sb_gc_leave_safe();
+        stall_until_stop = 0;
+        atomic_store(&went_on, 1);
+    }
+    sb_gc_remove_thread(t);
+    return NULL;
+}
+
+static void test_handshakes(int fast) {
+    sb_gc_fast_safe = fast;
+    check(pipe(to_thread) == 0, "a pipe");
+    watchdog(60);
+    for (int order = 0; order < HANDSHAKES; order++) {
+        if (order == LEAVES_AS_STOP_BEGINS && !fast) {
+            continue; // the lock allows no such order
+        }
+        for (int round = 0; round < 5; round++) {
+            atomic_store(&handshake, order);
+            atomic_store(&thread_ready, 0);
+            atomic_store(&went_on, 0);
+            pthread_t thread;
+            if (pthread_create(&thread, NULL, partner, sb_gc_add_thread(NULL)) != 0) {
+                check(0, "threads start");
+                return;
+            }
+            while (!atomic_load(&thread_ready)) {
+                sched_yield();
+            }
+            if (order == LEAVES_AS_STOP_BEGINS) {
+                (void)!write(to_thread[1], "x", 1);
+                usleep(2000); // it counts as running now, and stalls
+            }
+            check(sb_gc_pause_world(), "the world stops");
+            if (order == LEAVES_DURING_STOP) {
+                (void)!write(to_thread[1], "x", 1);
+            }
+            usleep(3000);
+            if (order != ENTERS_DURING_STOP) {
+                check(!atomic_load(&went_on), "a thread that returns from a blocking call waits for the world");
+            }
+            sb_gc_resume_world();
+            if (order == ENTERS_DURING_STOP) {
+                (void)!write(to_thread[1], "x", 1);
+            }
+            sb_gc_enter_safe();
+            pthread_join(thread, NULL);
+            sb_gc_leave_safe();
+        }
+    }
+    alarm(0);
+    close(to_thread[0]);
+    close(to_thread[1]);
+}
+
 // Threads that end early must not hide memory from the threshold.
 static void test_budget(void) {
     collect();
@@ -791,6 +1021,21 @@ int main(void) {
     unsetenv("SPACEBOUND_GC_LOG");
     sb_gc_start(NULL);
     sb_gc_moves = 0; // most tests know objects by their address
+    // GC_TEST_ONLY=stops runs just the tests of stopping the world, for a
+    // sanitizer that makes the others slow.
+    const char *only = getenv("GC_TEST_ONLY");
+    if (only && strcmp(only, "stops") == 0) {
+        sb_gc_self->stack_base = NULL;
+        test_handshakes(0);
+        test_handshakes(1);
+        test_safe_regions(0);
+        test_safe_regions(1);
+        if (failures) {
+            return 1;
+        }
+        puts("stop tests passed");
+        return 0;
+    }
     test_cells();
     test_classes();
     test_graph();
@@ -803,6 +1048,11 @@ int main(void) {
     test_old_limit();
     test_exhaustion();
     test_threads();
+    test_handshakes(0);
+    test_handshakes(1);
+    test_safe_regions(0);
+    test_safe_regions(1);
+    sb_gc_fast_safe = 0;
     test_budget();
     test_phase_log();
     if (failures) {

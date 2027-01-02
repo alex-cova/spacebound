@@ -1,6 +1,6 @@
 # Garbage collection
 
-Compiled programs free unreachable objects. The collector is part of the C runtime: [`runtime/sb_gc.h`](../runtime/sb_gc.h) holds the heap and the algorithm, [`runtime/internal/gc.h`](../runtime/internal/gc.h) what other units of the runtime use of it, and the end of [`runtime/spacebound_runtime.c`](../runtime/spacebound_runtime.c) tells it about roots and runtime tables.
+Compiled programs free unreachable objects. The collector is part of the C runtime: [`runtime/sb_gc.h`](../runtime/sb_gc.h) holds the heap and the algorithm ([how threads stop](gc-synchronization.md)), [`runtime/internal/gc.h`](../runtime/internal/gc.h) what other units of the runtime use of it, and the end of [`runtime/spacebound_runtime.c`](../runtime/spacebound_runtime.c) tells it about roots and runtime tables.
 
 The [v10 contract](beta-subset-v10.md) includes the collector.
 
@@ -49,6 +49,8 @@ Environment variables of the compiled program:
 | `SPACEBOUND_GC_VERIFY=1` | Mark everything again after each young collection, and stop at the first object it would have freed by mistake, or at a reference from the heap to an object on a stack. The message names the object and the one that refers to it |
 | `SPACEBOUND_GC_THREADS=N` | Number of marking workers (default min(8, CPUs); `1` disables parallel marking) |
 | `SPACEBOUND_GC_PARALLEL_MIN=N` | Mark in parallel only when a drain starts with at least N gray objects (default 512). Tests set it low so that small heaps are marked on several threads too |
+| `SPACEBOUND_GC_FAST_SAFE=1` | Experimental: blocking calls take no lock unless the world is being stopped. See [gc-synchronization.md](gc-synchronization.md) |
+| `SPACEBOUND_GC_LOCK_STATS=1` | At exit, print how often each transition took the collector's lock and waited for it or for a collection, and the total pauses |
 | `SPACEBOUND_MAX_HEAP=16M` | Limit the managed heap; accepts bytes or a `K`, `M` or `G` suffix (with optional `B`). Crossing it after a full collection and one that clears soft references raises catchable `OutOfMemoryError: Java heap space` |
 
 `System.gc()` runs a full collection at once.

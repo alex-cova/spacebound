@@ -246,13 +246,24 @@ static pthread_mutex_t sb_gc_heap_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t sb_gc_world_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t sb_gc_world_cv = PTHREAD_COND_INITIALIZER;
 static sb_gc_thread_t *sb_gc_threads = NULL;
-static int sb_gc_running = 0; // registered threads that are not stopped
+// Registered threads that are not stopped. Atomic, like sb_gc_collecting,
+// for the safe regions that don't take the lock; see docs/gc-synchronization.md.
+static _Atomic int sb_gc_running = 0;
 static _Atomic int sb_gc_multi = 0; // registered threads; heap lock needed above 1
 static _Thread_local sb_gc_thread_t *sb_gc_self = NULL;
 
 static int sb_gc_enabled = 0;
-static int sb_gc_collecting = 0;
+static _Atomic int sb_gc_collecting = 0;
 static int sb_gc_log = 0;
+// SPACEBOUND_GC_FAST_SAFE=1, experimental: sb_gc_enter_safe and
+// sb_gc_leave_safe take the lock only while the world is being stopped. Set
+// before there is a second thread, and not changed then.
+static int sb_gc_fast_safe = 0;
+// A test makes threads stall between the two steps of a transition, where a
+// wrong order would let a collection and a thread miss each other.
+#ifndef SB_GC_RACE
+#define SB_GC_RACE() ((void)0)
+#endif
 static long sb_gc_stress = 0; // collect every N allocations; poisons freed cells
 static long sb_gc_stress_count = 0;
 static size_t sb_gc_min_threshold = (size_t)32 << 20;
@@ -1604,6 +1615,84 @@ static size_t sb_gc_sweep(void) {
 // Threads and stopping the world.
 // ---------------------------------------------------------------------------
 
+// SPACEBOUND_GC_LOCK_STATS=1 counts who takes sb_gc_world_mu and how long they
+// wait for it, and prints that when the program ends. Without it, each of these
+// costs a test of one variable.
+enum {
+    SB_GC_AT_ENTER_SAFE,
+    SB_GC_AT_LEAVE_SAFE,
+    SB_GC_AT_POLL,
+    SB_GC_AT_COLLECT,
+    SB_GC_AT_THREADS, // a thread starting or ending
+    SB_GC_SITES
+};
+#define SB_GC_BUCKETS 40 // of waits by the power of two of their nanoseconds
+static int sb_gc_lock_stats = 0;
+static struct {
+    // A wait for the lock that a collector holds is a wait for its collection,
+    // not for the lock: counted apart, and not in `wait`.
+    _Atomic uint64_t taken, contended, wait_ns, parked, parked_ns, wait[SB_GC_BUCKETS];
+} sb_gc_sites[SB_GC_SITES];
+static _Atomic uint64_t sb_gc_pause_ns, sb_gc_pause_cpu_ns, sb_gc_pauses;
+
+static uint64_t sb_gc_ns(clockid_t clock) {
+    struct timespec ts;
+    clock_gettime(clock, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
+static void sb_gc_world_lock(int site) {
+    if (__builtin_expect(!sb_gc_lock_stats, 1)) {
+        pthread_mutex_lock(&sb_gc_world_mu);
+        return;
+    }
+    atomic_fetch_add_explicit(&sb_gc_sites[site].taken, 1, memory_order_relaxed);
+    if (pthread_mutex_trylock(&sb_gc_world_mu) == 0) {
+        return;
+    }
+    int stopping = sb_gc_collecting;
+    uint64_t start = sb_gc_ns(CLOCK_MONOTONIC);
+    pthread_mutex_lock(&sb_gc_world_mu);
+    uint64_t waited = sb_gc_ns(CLOCK_MONOTONIC) - start;
+    if (stopping) {
+        atomic_fetch_add_explicit(&sb_gc_sites[site].parked, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&sb_gc_sites[site].parked_ns, waited, memory_order_relaxed);
+        return;
+    }
+    atomic_fetch_add_explicit(&sb_gc_sites[site].contended, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&sb_gc_sites[site].wait_ns, waited, memory_order_relaxed);
+    int bucket = waited ? 63 - __builtin_clzll(waited) : 0;
+    atomic_fetch_add_explicit(
+        &sb_gc_sites[site].wait[bucket < SB_GC_BUCKETS ? bucket : SB_GC_BUCKETS - 1], 1, memory_order_relaxed);
+}
+
+// The upper bound of the bucket that holds the waits' `percent` quantile.
+static uint64_t sb_gc_wait_quantile(int site, int percent) {
+    uint64_t total = atomic_load(&sb_gc_sites[site].contended), seen = 0;
+    for (int b = 0; b < SB_GC_BUCKETS; b++) {
+        seen += atomic_load(&sb_gc_sites[site].wait[b]);
+        if (total && seen * 100 >= total * (uint64_t)percent) {
+            return (uint64_t)2 << b;
+        }
+    }
+    return 0;
+}
+
+static void sb_gc_print_lock_stats(void) {
+    static const char *const names[SB_GC_SITES] = {"enter_safe", "leave_safe", "poll", "collect", "threads"};
+    for (int i = 0; i < SB_GC_SITES; i++) {
+        fprintf(stderr,
+                "spacebound: gc lock %s: taken=%llu contended=%llu wait_ms=%.3f p50_us=%.1f p95_us=%.1f p99_us=%.1f"
+                " parked=%llu parked_ms=%.3f\n",
+                names[i], (unsigned long long)sb_gc_sites[i].taken, (unsigned long long)sb_gc_sites[i].contended,
+                (double)sb_gc_sites[i].wait_ns / 1e6, (double)sb_gc_wait_quantile(i, 50) / 1e3,
+                (double)sb_gc_wait_quantile(i, 95) / 1e3, (double)sb_gc_wait_quantile(i, 99) / 1e3,
+                (unsigned long long)sb_gc_sites[i].parked, (double)sb_gc_sites[i].parked_ns / 1e6);
+    }
+    fprintf(stderr, "spacebound: gc pauses: count=%llu wall_ms=%.3f process_cpu_ms=%.3f\n",
+            (unsigned long long)sb_gc_pauses, (double)sb_gc_pause_ns / 1e6, (double)sb_gc_pause_cpu_ns / 1e6);
+}
+
 // Save callee-saved registers, which can hold the only copy of a reference
 // that an optimized caller keeps across the call.
 #if defined(__aarch64__)
@@ -1648,6 +1737,16 @@ static void sb_gc_wait_for_world(void) {
     }
 }
 
+// The same for a thread that a collection keeps from running, which is counted.
+static void sb_gc_park(int site) {
+    uint64_t start = sb_gc_lock_stats && sb_gc_collecting ? sb_gc_ns(CLOCK_MONOTONIC) : 0;
+    sb_gc_wait_for_world();
+    if (start) {
+        atomic_fetch_add_explicit(&sb_gc_sites[site].parked, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&sb_gc_sites[site].parked_ns, sb_gc_ns(CLOCK_MONOTONIC) - start, memory_order_relaxed);
+    }
+}
+
 static void sb_gc_set_stopped(sb_gc_thread_t *t, int stopped) {
     if (t->stopped != stopped) {
         t->stopped = stopped;
@@ -1662,12 +1761,12 @@ __attribute__((noinline)) void spacebound_gc_poll(void) {
     if (!t) {
         return;
     }
-    pthread_mutex_lock(&sb_gc_world_mu);
+    sb_gc_world_lock(SB_GC_AT_POLL);
     if (sb_gc_collecting) {
         sb_gc_save_context(t);
         t->frame = (uintptr_t)__builtin_frame_address(0);
         sb_gc_set_stopped(t, 1);
-        sb_gc_wait_for_world();
+        sb_gc_park(SB_GC_AT_POLL);
         sb_gc_set_stopped(t, 0);
     }
     pthread_mutex_unlock(&sb_gc_world_mu);
@@ -1684,12 +1783,31 @@ __attribute__((noinline)) void sb_gc_enter_safe(void) {
     if (!t || t->safe_depth++ > 0) {
         return;
     }
-    pthread_mutex_lock(&sb_gc_world_mu);
+    if (!sb_gc_fast_safe) {
+        sb_gc_world_lock(SB_GC_AT_ENTER_SAFE);
+    }
     sb_gc_save_context(t);
     // This function returns while the thread waits, but its caller doesn't.
     t->frame = *(uintptr_t *)__builtin_frame_address(0);
-    sb_gc_set_stopped(t, 1);
-    pthread_mutex_unlock(&sb_gc_world_mu);
+    if (!sb_gc_fast_safe) {
+        sb_gc_set_stopped(t, 1);
+        pthread_mutex_unlock(&sb_gc_world_mu);
+        return;
+    }
+    // Publishes what was saved above. Then, if a collector may have counted
+    // this thread as running, wake it. Both operations are sequentially
+    // consistent, like the collector's store of the flag and load of the
+    // count: either it sees the new count or this sees the flag.
+    t->stopped = 1;
+    atomic_fetch_sub(&sb_gc_running, 1);
+    SB_GC_RACE();
+    if (atomic_load(&sb_gc_collecting)) {
+        // The collector holds the lock from its load of the count until it
+        // waits, so this signal cannot come in between.
+        sb_gc_world_lock(SB_GC_AT_ENTER_SAFE);
+        pthread_cond_broadcast(&sb_gc_world_cv);
+        pthread_mutex_unlock(&sb_gc_world_mu);
+    }
 }
 
 // Preserves errno, which callers read after the blocking call.
@@ -1698,9 +1816,24 @@ __attribute__((noinline)) void sb_gc_leave_safe(void) {
     if (!t || --t->safe_depth > 0) {
         return;
     }
+    if (sb_gc_fast_safe) {
+        // First count as running, then look: a collection that does not see
+        // this thread in the count has set the flag before.
+        t->stopped = 0;
+        atomic_fetch_add(&sb_gc_running, 1);
+        SB_GC_RACE();
+        if (!atomic_load(&sb_gc_collecting)) {
+            return;
+        }
+    }
     int saved = errno;
-    pthread_mutex_lock(&sb_gc_world_mu);
-    sb_gc_wait_for_world();
+    sb_gc_world_lock(SB_GC_AT_LEAVE_SAFE);
+    if (sb_gc_fast_safe && sb_gc_collecting) {
+        // Take the step back. The saved registers stay as they are: the
+        // collection may be reading them.
+        sb_gc_set_stopped(t, 1);
+    }
+    sb_gc_park(SB_GC_AT_LEAVE_SAFE);
     sb_gc_set_stopped(t, 0);
     pthread_mutex_unlock(&sb_gc_world_mu);
     errno = saved;
@@ -1717,7 +1850,7 @@ static sb_gc_thread_t *sb_gc_add_thread(void *object) {
     t->object = object;
     t->stopped = 1;
     // Adding while a collection runs is impossible: the creator is running.
-    pthread_mutex_lock(&sb_gc_world_mu);
+    sb_gc_world_lock(SB_GC_AT_THREADS);
     t->next = sb_gc_threads;
     sb_gc_threads = t;
     atomic_fetch_add(&sb_gc_multi, 1);
@@ -1736,7 +1869,7 @@ static void sb_gc_add_thread_root(sb_gc_thread_t *t, void **address) {
 // First call on the new thread itself.
 static void sb_gc_thread_begin(sb_gc_thread_t *t, void *stack_base) {
     sb_gc_self = t;
-    pthread_mutex_lock(&sb_gc_world_mu);
+    sb_gc_world_lock(SB_GC_AT_THREADS);
     sb_gc_wait_for_world();
     t->stack_base = stack_base;
     sb_gc_cache_t *cache = sb_gc_idle_caches;
@@ -1760,7 +1893,7 @@ static void sb_gc_thread_begin(sb_gc_thread_t *t, void *stack_base) {
 
 // Last call on a finished thread, or by the creator when it never started.
 static void sb_gc_remove_thread(sb_gc_thread_t *t) {
-    pthread_mutex_lock(&sb_gc_world_mu);
+    sb_gc_world_lock(SB_GC_AT_THREADS);
     t->stack_base = NULL; // nothing left on this stack to scan
     sb_gc_set_stopped(t, 1);
     sb_gc_wait_for_world();
@@ -1875,7 +2008,7 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
     if (!sb_gc_enabled || !self) {
         return;
     }
-    pthread_mutex_lock(&sb_gc_world_mu);
+    sb_gc_world_lock(SB_GC_AT_COLLECT);
     if (sb_gc_collecting) {
         // Another thread got here first; its collection serves this one too.
         pthread_mutex_unlock(&sb_gc_world_mu);
@@ -1884,6 +2017,8 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
     }
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
+    // With the world stopped, the process does little but collect.
+    uint64_t cpu0 = sb_gc_lock_stats ? sb_gc_ns(CLOCK_PROCESS_CPUTIME_ID) : 0;
     memset(sb_gc_phase_ns, 0, sizeof(sb_gc_phase_ns));
     sb_gc_markers = 1;
     uint64_t t = sb_gc_phase_begin();
@@ -1947,6 +2082,14 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
     sb_gc_collecting = 0;
     sb_gc_ask_to_stop(0);
     pthread_cond_broadcast(&sb_gc_world_cv);
+    if (sb_gc_lock_stats) {
+        atomic_fetch_add_explicit(&sb_gc_pauses, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(
+            &sb_gc_pause_ns, sb_gc_ns(CLOCK_MONOTONIC) - ((uint64_t)t0.tv_sec * 1000000000u + (uint64_t)t0.tv_nsec),
+            memory_order_relaxed);
+        atomic_fetch_add_explicit(
+            &sb_gc_pause_cpu_ns, sb_gc_ns(CLOCK_PROCESS_CPUTIME_ID) - cpu0, memory_order_relaxed);
+    }
     if (sb_gc_log) {
         clock_gettime(CLOCK_MONOTONIC, &t1);
         fprintf(stderr, "spacebound: gc %zu: %s, %zu KB allocated, %zu KB live, %zu moved, %.2f ms\n", sb_gc_cycles,
@@ -2265,6 +2408,11 @@ static void sb_gc_start(void *stack_base) {
         }
     }
     const char *off = getenv("SPACEBOUND_GC");
+    const char *lockStats = getenv("SPACEBOUND_GC_LOCK_STATS");
+    sb_gc_lock_stats = lockStats && strcmp(lockStats, "0") != 0;
+    if (sb_gc_lock_stats) {
+        atexit(sb_gc_print_lock_stats);
+    }
     const char *log = getenv("SPACEBOUND_GC_LOG");
     const char *stress = getenv("SPACEBOUND_GC_STRESS");
     const char *maxHeap = getenv("SPACEBOUND_MAX_HEAP");
@@ -2280,6 +2428,8 @@ static void sb_gc_start(void *stack_base) {
     sb_gc_verify = verify && strcmp(verify, "0") != 0;
     const char *moves = getenv("SPACEBOUND_GC_MOVE");
     sb_gc_moves = !(moves && strcmp(moves, "0") == 0);
+    const char *fastSafe = getenv("SPACEBOUND_GC_FAST_SAFE");
+    sb_gc_fast_safe = fastSafe && strcmp(fastSafe, "0") != 0;
     sb_gc_max_heap = sb_gc_parse_size(maxHeap);
     const char *percent = getenv("SPACEBOUND_GC_PERCENT");
     if (percent) {
