@@ -80,6 +80,14 @@ All on 2027-01-01: macOS 27.3 on an Apple M5 Max (18 cores), JDK and HotSpot 27.
 
 These are counts of sites, not of how often they run. A release build of the Boot program takes 43 s, peaks at 5.2 GB and gives a binary of 112 MB.
 
+## Guarded devirtualization: deferred
+
+Not rejected. A guard is not limited to one receiver class: a call site can test for one or a few likely classes, or for one method in the receiver's table, call those directly, and keep today's dispatch as the fallback, which stays correct for every other receiver, including lambdas, proxies and classes the guess missed.
+
+The counts below cannot say what that is worth. One receiver class with an inlinable body covers 1,228 of 73,753 table and interface sites in the Boot program (1.7%), but a count of sites says nothing about how often each one runs, and a guess among several classes is not counted at all.
+
+Revisit it when profiles are available (PGO): they say which sites are hot and which receivers they see.
+
 ## ThinLTO: rejected for now
 
 An experiment outside the product: the IR of a `--release` build (`--emit-ir`), compiled and linked again with LLVM 22 and `lld`, three ways. `plain` makes the same objects as today, `thin` uses ThinLTO for the Java modules, and `thin-rt` for the C runtime as well. The driver's link command and runtime objects were taken with a wrapper given to `--clang`.
