@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs gates on Linux arm64 in Docker (swift:6.2-noble with JDK 21), against
+# Runs gates on Linux arm64 in Docker (swift:6.2-noble with JDK 21 and 25), against
 # the checkout that this script is in.
 #
 #   scripts/linux-check.sh <gate...>
@@ -15,7 +15,7 @@
 # (sb-linux-build-<hash of the checkout path>), so the Linux build neither
 # touches the macOS .build nor starts from nothing on the next run; the image
 # (spacebound-linux-check:swift-6.2-noble, from scripts/linux/Dockerfile) keeps
-# the installed packages. Files that gates write into the checkout itself, such
+# the installed packages, and the volume sb-linux-m2 keeps Maven's repository. Files that gates write into the checkout itself, such
 # as fixtures/*/build, are shared with macOS runs of the same checkout.
 #
 # LINUX_CHECK_CPUS (default 4) and LINUX_CHECK_MEMORY (default: Docker's limit)
@@ -38,7 +38,7 @@ BUILD_VOLUME=sb-linux-build-$arch-$key
 docker build --quiet --platform "$PLATFORM" -t "$IMAGE" scripts/linux >/dev/null
 
 run_args=(--rm --init --platform "$PLATFORM" --cpus "${LINUX_CHECK_CPUS:-4}"
-  -v "$ROOT:/work" -v "$BUILD_VOLUME:/work/.build" -w /work
+  -v "$ROOT:/work" -v "$BUILD_VOLUME:/work/.build" -v sb-linux-m2:/root/.m2 -w /work
   -e LANG=C.UTF-8 -e SPACEBOUND=.build/release/spacebound -e SB_CHECK_TMP=/tmp/sb-check)
 [ -z "${LINUX_CHECK_MEMORY:-}" ] || run_args+=(--memory "$LINUX_CHECK_MEMORY")
 for name in ${LINUX_CHECK_ENV:-}; do
