@@ -107,7 +107,7 @@ func parseMetadata(_ content: Any, as file: MetadataFile) -> ParsedMetadata {
         for (key, value) in object.sorted(by: { $0.key < $1.key }) {
             switch key {
             // Exclusions only narrow what is packaged, and everything is.
-            case "resources": parser.resources((value as? [String: Any])?["includes"] ?? value)
+            case "resources": parser.resources((value as? [String: Any])?["includes"] ?? value, legacyRegex: true)
             case "globs": parser.resources(value)
             case "bundles": parser.bundles(value)
             default: parser.ignore("key '\(key)'")
@@ -273,12 +273,15 @@ private struct MetadataParser {
 
     /// A marker for resources of any kind. All resources of the inputs are
     /// packaged, whatever the patterns say.
-    mutating func resources(_ value: Any) {
+    mutating func resources(_ value: Any, legacyRegex: Bool = false) {
         var patterns: [String] = []
         var found = false
         for entry in objects(value, "resources") {
-            if let pattern = entry["pattern"] as? String ?? entry["glob"] as? String {
-                patterns.append(pattern)
+            if let pattern = entry["pattern"] as? String {
+                patterns.append(contentsOf: legacyRegex ? legacyRegexGlobs(pattern) : [pattern])
+                found = true
+            } else if let glob = entry["glob"] as? String {
+                patterns.append(glob)
                 found = true
             } else if entry["bundle"] != nil {
                 bundle(entry["bundle"] as? String, condition: condition(of: entry))
@@ -310,11 +313,62 @@ private struct MetadataParser {
         }
         // A module can be named first.
         if let colon = name.firstIndex(of: ":") { name = String(name[name.index(after: colon)...]) }
-        marker([])
-        var hint = ReachabilityHint(type: binaryName(name), condition: condition)
+        let base = binaryName(name)
+        // Resource bundles are property/resource files by base name and
+        // locale suffix; retain their resource entries as well as the class
+        // hint used by reflection.
+        marker([base + "*.properties", base + "*.class"])
+        var hint = ReachabilityHint(type: base, condition: condition)
         hint.publicConstructors = true
         parsed.hints.append(hint)
     }
+}
+
+/// Older `resource-config.json` patterns are Java regular expressions.
+/// Convert the common forms to resource globs without treating the whole
+/// pattern as a literal filename. Unsupported regex constructs stay literal
+/// and are retained by the ordinary exact-path rule.
+private func legacyRegexGlobs(_ pattern: String) -> [String] {
+    var text = pattern
+    if text.hasPrefix("^") { text.removeFirst() }
+    if text.hasSuffix("$") { text.removeLast() }
+    // Expand simple top-level alternation groups into separate globs.
+    if let open = text.firstIndex(of: "("),
+        let close = text[text.index(after: open)...].firstIndex(of: ")")
+    {
+        let inside = text[text.index(after: open)..<close]
+        if inside.contains("|") && !inside.contains("(") {
+            let prefix = String(text[..<open])
+            let suffix = String(text[text.index(after: close)...])
+            return inside.split(separator: "|", omittingEmptySubsequences: false).flatMap {
+                legacyRegexGlobs(prefix + String($0) + suffix)
+            }
+        }
+    }
+    var result = ""
+    let chars = Array(text)
+    var index = 0
+    while index < chars.count {
+        let c = chars[index]
+        if c == "\\", index + 1 < chars.count {
+            let next = chars[index + 1]
+            if next == "Q" || next == "E" {
+                index += 2
+                continue
+            }
+            result.append(next)
+            index += 2
+            continue
+        }
+        if c == ".", index + 1 < chars.count, chars[index + 1] == "*" || chars[index + 1] == "+" {
+            result += "**"
+            index += 2
+            continue
+        }
+        result.append(c)
+        index += 1
+    }
+    return [result]
 }
 
 private let primitiveNames: Set<String> = [

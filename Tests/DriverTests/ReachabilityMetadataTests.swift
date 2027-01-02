@@ -87,6 +87,24 @@ import Testing
         }
     }
 
+    @Test func convertsLegacyResourceRegexAndAddsBundlePatterns() throws {
+        let parsed = try parse(.resourceConfig, """
+            {"resources": {"includes": [
+                {"pattern": "\\\\QMETA-INF/mailcap\\\\E"},
+                {"pattern": "^org/apache/tomcat/.*\\\\.properties$"},
+                {"pattern": "log4j2\\\\.(component|simplelog)\\\\.properties"}
+             ]},
+             "bundles": [{"name": "jakarta.servlet.http.LocalStrings"}]}
+            """)
+        let patterns = parsed.hints.flatMap(\.resourcePatterns)
+        #expect(patterns.contains("META-INF/mailcap"))
+        #expect(patterns.contains("org/apache/tomcat/**.properties"))
+        #expect(patterns.contains("log4j2.component.properties"))
+        #expect(patterns.contains("log4j2.simplelog.properties"))
+        #expect(patterns.contains("jakarta/servlet/http/LocalStrings*.properties"))
+        #expect(patterns.contains("jakarta/servlet/http/LocalStrings*.class"))
+    }
+
     @Test func reportsWhatItDoesNotDo() throws {
         let parsed = try parse(.reachabilityMetadata, """
             {"reflection": [{"type": "a.B", "jniAccessible": true, "surprise": 1}, {"type": {"lambda": {}}}],
