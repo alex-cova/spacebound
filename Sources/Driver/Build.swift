@@ -714,7 +714,7 @@ private func computedClassNameWarning(_ sites: [ReflectionUnresolvedSite]) -> St
 /// The build succeeds without these classes, so say which code cannot work.
 /// Associations of one entity that Hibernate loads lazily stand behind a proxy
 /// class, which it would have to define while the program runs.
-private func lazyProxyWarning(_ classes: [ClassFile]) -> String? {
+private func lazyAssociations(_ classes: [ClassFile]) -> [String] {
     var fields: [String] = []
     for file in classes {
         for field in file.fields {
@@ -731,6 +731,10 @@ private func lazyProxyWarning(_ classes: [ClassFile]) -> String? {
             if lazy { fields.append("\(file.thisClass.replacingOccurrences(of: "/", with: ".")).\(field.name)") }
         }
     }
+    return fields
+}
+
+private func lazyProxyWarning(_ fields: [String]) -> String? {
     guard !fields.isEmpty else { return nil }
     let more = fields.count > 5 ? " and \(fields.count - 5) more" : ""
     return "spacebound: warning: Hibernate cannot make lazy proxies in a native program. Reading "
@@ -981,12 +985,16 @@ private func compileExecutable(
         throw BuildError.io("--reflection-config needs --reflection=app, inferred or full")
     }
     var ignoredMetadata: [String] = []
+    var unsupportedMetadata: [String: Int] = [:]
+    // Filled when all that is unsupported is known; the statistics are made after that.
+    var metadataSummary = MetadataSummary(hints: [], unsupported: [:])
     let metadataHints = request.reflection == .minimal ? [] : try reachabilityHints(
         request.inputs, catalog: resourceCatalog, configuration: request.reflectionConfig,
         warn: {
             ignoredMetadata.append($0)
             writeStandardError($0 + "\n")
-        })
+        },
+        ignored: { unsupportedMetadata.merge($0, uniquingKeysWith: +) })
     let givenNames = Set(workingClasses.keys)
     lazy var inputNames = givenNames.union(resourceCatalog?.indexedBinaryNames() ?? [])
     if applicationInference {
@@ -1583,6 +1591,8 @@ private func compileExecutable(
             "reachability_metadata": [
                 "files": Set(metadataHints.compactMap(\.source)).sorted(),
                 "ignored": ignoredMetadata,
+                "requirements": metadataSummary.requirements,
+                "unsupported": metadataSummary.unsupported,
             ] as [String: Any],
             "spring_aot": springAotReport(request, classes: reachability.classes),
             "reflection_application_methods": applicationRoots.map { ReflectionTarget.method($0).identity }.sorted(),
@@ -1837,11 +1847,17 @@ private func compileExecutable(
             warnings.append(warning)
         }
     }
-    if reachability.classes.contains("org/hibernate/Hibernate"),
-        let warning = lazyProxyWarning(reachability.classes.sorted().compactMap { workingClasses[$0] })
-    {
+    let lazy = reachability.classes.contains("org/hibernate/Hibernate")
+        ? lazyAssociations(reachability.classes.sorted().compactMap { workingClasses[$0] }) : []
+    if let warning = lazyProxyWarning(lazy) {
         writeStandardError(warning)
         warnings.append(warning)
+    }
+    if !lazy.isEmpty { unsupportedMetadata["lazy associations"] = lazy.count }
+    metadataSummary = MetadataSummary(hints: metadataHints, unsupported: unsupportedMetadata)
+    if request.springAotApplication != nil {
+        writeStandardError(metadataSummary.line)
+        warnings.append(metadataSummary.line)
     }
     BuildTrace.shared?.phase("layout")
     let layoutStarted = Date()

@@ -95,12 +95,28 @@ func resolveSpringAot(_ request: inout BuildRequest, warn: (String) -> Void) thr
     warn("spacebound: \(application) was processed by Spring ahead of time\(with) (--spring-aot=disabled to turn off)")
 }
 
-/// For `--stats-json`: what the build found of Spring's generated code.
+/// The suffixes of the classes that Spring's processing generates, by what they do.
+private let generatedSuffixes = [
+    "initializers": springAotInitializerSuffix, "bean_factory_registrations": "__BeanFactoryRegistrations",
+    "bean_definitions": "__BeanDefinitions", "autowiring": "__Autowiring",
+]
+
+/// For `--stats-json`: what the build found of Spring's generated code, and the options it was built with.
 func springAotReport(_ request: BuildRequest, classes: Set<String>) -> [String: Any] {
     var report: [String: Any] = ["mode": request.springAot.rawValue, "active": request.springAotApplication != nil]
     guard let application = request.springAotApplication else { return report }
     report["application"] = application
     report["initializer"] = application + springAotInitializerSuffix
+    report["reflection"] = request.reflection.rawValue
+    report["reflection_chosen_by"] = request.reflectionGiven ? "command line" : "detection"
+    report["missing_classes"] = request.missingClasses == .runtime ? "runtime" : "error"
+    report["missing_classes_chosen_by"] = request.missingClassesGiven ? "command line" : "detection"
+    var generated: [String: [String]] = [:]
+    for (kind, suffix) in generatedSuffixes {
+        generated[kind] = classes.filter { $0.hasSuffix(suffix) }
+            .map { $0.replacingOccurrences(of: "/", with: ".") }.sorted()
+    }
+    report["generated"] = generated
     report["bean_definition_classes"] = classes.count { $0.contains("__BeanDefinitions") }
     report["generated_proxy_classes"] = classes.count { $0.contains("$$SpringCGLIB$$") }
     return report

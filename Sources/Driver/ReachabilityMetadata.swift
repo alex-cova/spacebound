@@ -27,7 +27,7 @@ struct ParsedMetadata {
 /// does not do.
 func reachabilityHints(
     _ inputs: [String], catalog: LazyClassCatalog?, configuration: [String] = [],
-    warn: (String) -> Void = { _ in }
+    warn: (String) -> Void = { _ in }, ignored: ([String: Int]) -> Void = { _ in }
 ) throws -> [ReachabilityHint] {
     var hints: [ReachabilityHint] = []
     func read(_ files: [Resource]) throws {
@@ -48,6 +48,7 @@ func reachabilityHints(
             if !parsed.ignored.isEmpty {
                 let list = parsed.ignored.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" }
                 warn("spacebound: warning: \(source): not supported, and ignored: \(list.joined(separator: ", "))")
+                ignored(parsed.ignored)
             }
         }
     }

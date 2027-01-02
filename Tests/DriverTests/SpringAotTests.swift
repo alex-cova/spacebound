@@ -89,6 +89,20 @@ import Testing
         }
     }
 
+    @Test func reportsTheOptionsAndTheGeneratedClasses() throws {
+        let root = try directory(classes)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (request, _) = try resolve(root, .auto)
+        let report = springAotReport(request, classes: ["a/App__ApplicationContextInitializer", "a/B__BeanDefinitions", "a/B"])
+        #expect(report["reflection"] as? String == "app")
+        #expect(report["reflection_chosen_by"] as? String == "detection")
+        #expect(report["missing_classes"] as? String == "runtime")
+        let generated = report["generated"] as? [String: [String]]
+        #expect(generated?["initializers"] == ["a.App__ApplicationContextInitializer"])
+        #expect(generated?["bean_definitions"] == ["a.B__BeanDefinitions"])
+        #expect(generated?["autowiring"] == [])
+    }
+
     @Test func refusesEnabledWithoutGeneratedClasses() throws {
         let root = try directory(["a/App.class": ""])
         defer { try? FileManager.default.removeItem(at: root) }

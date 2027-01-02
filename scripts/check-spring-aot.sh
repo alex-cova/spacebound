@@ -55,7 +55,8 @@ says() {
 }
 # report NAME EXPRESSION: what the statistics of the build say of Spring.
 report() {
-  python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1]))["spring_aot"]; sys.exit(not eval(sys.argv[2]))' \
+  python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); s=r["spring_aot"]; m=r["reachability_metadata"]
+sys.exit(not eval(sys.argv[2]))' \
     "$OUT/$1.json" "$2" && echo "ok $1" || no "$1: $(cat "$OUT/$1.json" | head -c 300)"
 }
 
@@ -71,7 +72,12 @@ says incomplete "says that Spring processed the application ahead of time" "$OUT
 mkdir -p "$OUT/broken" && echo '[{' >"$OUT/broken/reflect-config.json"
 says malformed "broken!reflect-config.json is not valid JSON" --reflection-config "$OUT/broken" "$OUT/boot40.jar"
 
-for case in "enabled:$OUT/boot40.jar:s['active'] and s['bean_definition_classes'] > 0 and s['generated_proxy_classes'] > 0" \
+enabled="s['active'] and s['bean_definition_classes'] > 0 and s['generated_proxy_classes'] > 0"
+enabled+=" and s['reflection'] == 'app' and s['reflection_chosen_by'] == 'command line'"
+enabled+=" and s['generated']['initializers'] and s['generated']['bean_definitions']"
+enabled+=" and m['requirements']['reflection_types'] > 0 and m['requirements']['resource_patterns'] > 0"
+enabled+=" and m['requirements']['proxies'] > 0 and m['unsupported']['lazy associations'] > 0"
+for case in "enabled:$OUT/boot40.jar:$enabled" \
   "disabled:$OUT/boot40.jar:not s['active']" "auto:$OUT/plain.jar:not s['active']"; do
   IFS=: read -r mode file expected <<<"$case"
   name=stats-$mode
@@ -79,6 +85,11 @@ for case in "enabled:$OUT/boot40.jar:s['active'] and s['bean_definition_classes'
     --stats-json "$OUT/$name.json" "$file" >"$OUT/$name.log" 2>&1 || { no "$name does not build"; continue; }
   report "$name" "$expected"
 done
+# What the build says of the metadata, and that detection chose the options of a build without them.
+grep -q "spacebound: Spring AOT metadata: [1-9]" "$OUT/stats-enabled.log" && echo "ok summary line" || no "no summary line"
+"$SPACEBOUND" build -o "$OUT/detected" --stats-json "$OUT/detected.json" "$OUT/boot40.jar" >"$OUT/detected.log" 2>&1 &&
+  report detected "s['reflection'] == 'app' and s['reflection_chosen_by'] == 'detection' and s['missing_classes'] == 'runtime'" ||
+  no "detected does not build"
 # The lazy association of an entity is one that a native program cannot stand in for.
 grep -qF "cannot make lazy proxies" "$OUT/stats-enabled.log" && echo "ok lazy-proxy warning" || no "no lazy-proxy warning"
 

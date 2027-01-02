@@ -24,6 +24,24 @@ import Testing
         #expect(parsed.ignored.isEmpty)
     }
 
+    @Test func summarizesWhatIsAskedForAndWhatIsNotDone() throws {
+        let parsed = try parse(.reachabilityMetadata, """
+            {"reflection": [
+               {"type": "a.B", "methods": [{"name": "run", "parameterTypes": []}], "fields": [{"name": "size"}]},
+               {"type": "a.B", "allDeclaredFields": true}, {"type": {"proxy": ["b.First"]}}],
+             "resources": [{"glob": "messages/*.properties"}],
+             "jni": [{"type": "a.C"}]}
+            """)
+        let summary = MetadataSummary(hints: parsed.hints, unsupported: parsed.ignored)
+        #expect(summary.requirements == [
+            "reflection_types": 1, "reflection_methods": 1, "reflection_fields": 1,
+            "resource_patterns": 1, "proxies": 1,
+        ])
+        #expect(summary.unsupported == ["JNI entries": 1])
+        #expect(summary.line.contains("not supported: 1 JNI entries"))
+        #expect(MetadataSummary(hints: [], unsupported: [:]).line.contains("nothing unsupported"))
+    }
+
     @Test func readsTheModernFile() throws {
         let parsed = try parse(.reachabilityMetadata, """
             {"reflection": [
