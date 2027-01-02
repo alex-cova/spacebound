@@ -41,6 +41,9 @@ using namespace llvm;
 
 struct sb_llvm_compiler {
     Triple triple;
+    std::string name;
+    const Target *target = nullptr;
+    bool fastIsel = false;
     std::unique_ptr<TargetMachine> machine;
     int optimization = 0;
     bool verify = false;
@@ -123,6 +126,26 @@ void optimize(Module &module, sb_llvm_compiler &compiler) {
     passes.run(module, modules);
 }
 
+std::unique_ptr<TargetMachine> createMachine(const sb_llvm_compiler &compiler) {
+    TargetOptions targetOptions;
+    targetOptions.FunctionSections = true;
+    targetOptions.DebuggerTuning = compiler.triple.isOSDarwin() ? DebuggerKind::LLDB : DebuggerKind::GDB;
+    targetOptions.EmitAddrsig = compiler.triple.isOSBinFormatELF();
+    targetOptions.EnableTLSDESC = compiler.triple.isAArch64() && compiler.triple.isOSLinux();
+    std::unique_ptr<TargetMachine> machine(compiler.target->createTargetMachine(
+        compiler.triple, sb_llvm_cpu(compiler.name.c_str()), "", targetOptions, Reloc::PIC_, std::nullopt,
+        compiler.optimization > 0 ? CodeGenOptLevel::Default : CodeGenOptLevel::None));
+    // GlobalISel, LLVM's choice for AArch64 at -O0, cannot select
+    // llvm.threadlocal.address or llvm.frameaddress, which most methods call.
+    // It gives up on them, and they are selected a second time.
+    if (machine && compiler.optimization == 0 && compiler.fastIsel) {
+        machine->setGlobalISel(false);
+        machine->setO0WantsFastISel(true);
+        machine->setFastISel(true);
+    }
+    return machine;
+}
+
 } // namespace
 
 extern "C" const char *sb_llvm_version(void) {
@@ -130,7 +153,7 @@ extern "C" const char *sb_llvm_version(void) {
 }
 
 extern "C" int sb_llvm_revision(void) {
-    return 2;
+    return 3;
 }
 
 extern "C" const char *sb_llvm_cpu(const char *name) {
@@ -152,25 +175,13 @@ extern "C" sb_llvm_compiler *sb_llvm_create(const sb_llvm_options *options, char
         *error = copyString("LLVM cannot compile for " + std::string(options->triple) + ": " + message);
         return nullptr;
     }
-    TargetOptions targetOptions;
-    targetOptions.FunctionSections = true;
-    targetOptions.DebuggerTuning = compiler->triple.isOSDarwin() ? DebuggerKind::LLDB : DebuggerKind::GDB;
-    targetOptions.EmitAddrsig = compiler->triple.isOSBinFormatELF();
-    targetOptions.EnableTLSDESC = compiler->triple.isAArch64() && compiler->triple.isOSLinux();
-    compiler->machine.reset(target->createTargetMachine(
-        compiler->triple, sb_llvm_cpu(options->triple), "", targetOptions, Reloc::PIC_, std::nullopt,
-        options->optimization > 0 ? CodeGenOptLevel::Default : CodeGenOptLevel::None));
+    compiler->name = options->triple;
+    compiler->fastIsel = options->fast_isel != 0;
+    compiler->target = target;
+    compiler->machine = createMachine(*compiler);
     if (!compiler->machine) {
         *error = copyString("LLVM has no target machine for " + std::string(options->triple));
         return nullptr;
-    }
-    // GlobalISel, LLVM's choice for AArch64 at -O0, cannot select
-    // llvm.threadlocal.address or llvm.frameaddress, which most methods call.
-    // It gives up on them, and they are selected a second time.
-    if (options->optimization == 0 && options->fast_isel) {
-        compiler->machine->setGlobalISel(false);
-        compiler->machine->setO0WantsFastISel(true);
-        compiler->machine->setFastISel(true);
     }
     return compiler.release();
 }
@@ -203,6 +214,10 @@ extern "C" int sb_llvm_compile(sb_llvm_compiler *compiler, const char *ir, size_
         *error = copyString(text);
         return 1;
     }
+    // The ELF writer of a TargetMachine remembers the globals of each module's @llvm.used, by address, and
+    // never forgets them. A later module's string at such an address would get a section of its own, so that
+    // the same IR would not always give the same object.
+    if (compiler->triple.isOSBinFormatELF()) compiler->machine = createMachine(*compiler);
     module->setTargetTriple(compiler->triple);
     module->setDataLayout(compiler->machine->createDataLayout());
     if (compiler->verify) {
