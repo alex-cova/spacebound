@@ -134,6 +134,7 @@ at `-O2`, and each later one from 33 to 5 ms and from 4 to 1 ms.
 | Gap | Phase |
 |---|---|
 | `ExtendedOpenOption.DIRECT` | 3 |
+| Hibernate cannot define the proxy of a lazy `@ManyToOne` or `@OneToOne`; the build warns | not planned yet |
 | `ftp` and `mailto` URLs; `isReachable` of a local address is false | 3 |
 | `HotSpotDiagnosticMXBean` options, `jar:` resource URLs, `MethodHandle.describeConstable` | 5 |
 | Conservative registers/C frames and dead locals in live frames can still retain stale garbage (compiled reference frame slots are now cleared) | GC/runtime (partly mitigated) |

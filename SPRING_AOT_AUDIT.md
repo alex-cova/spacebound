@@ -16,7 +16,7 @@ Started 2027-01-01, on `476eba4` (`beta/readiness`, then equal to `main` and `pe
 Today a user must write `spring.properties` with `spring.aot.enabled=true` into an input, and pass
 `--reflection=app --missing-classes=runtime`.
 
-## Gaps
+## Gaps at the start
 
 | Gap | Detail |
 |---|---|
@@ -69,11 +69,14 @@ These are not fixed, and need a decision on whether Beta covers them.
 | P0-03 classes of a jar that nothing names | `full` | `ClassNotFoundException` |
 | P0-05 computed names in dependency jars | `inferred` | `ClassNotFoundException` |
 
-## Backlog
+## After the batches
 
-1. Metadata importer: every format, with provenance and warnings.
-2. Detection and `--spring-aot`.
-3. Proxies, frameworks and configuration fixtures.
-4. Incremental tests, diagnostics, `check-spring-aot.sh`, documentation.
-5. Cache write design (no code).
-6. Acceptance matrix, Linux included.
+The gaps above are closed, except that the console prints no AOT summary beyond the detection line. Fixed since the
+table of Batch 1:
+
+| Defect | Commit |
+|---|---|
+| Builds and `watch` could not be interrupted on Linux | `2df4a04` |
+| Spring Boot 4.0 did not start with JDK 25 | `3a4ab4d` |
+
+The state of each check, and what is left, is in [docs/beta-readiness.md](docs/beta-readiness.md).
